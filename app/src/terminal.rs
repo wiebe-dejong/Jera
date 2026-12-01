@@ -4,13 +4,15 @@
 use std::{
     borrow::Cow,
     collections::HashMap,
+    fs::File,
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use alacritty_terminal::{
-    event::{Event as TermEvent, EventListener, WindowSize},
+    event::{Event as TermEvent, EventListener, OnResize, WindowSize},
     event_loop::{EventLoop, EventLoopSender, Msg},
     grid::{Dimensions, Scroll},
     index::{Column, Line, Point as CellPoint, Side},
@@ -25,6 +27,8 @@ use alacritty_terminal::{
 };
 use gpui_kit::{prelude::FluentBuilder, *};
 
+use crate::osc7501::{self, Bericht, Zoeker};
+use crate::status::Gelezen;
 use crate::thema::{self, Thema};
 
 #[derive(Clone)]
@@ -112,6 +116,8 @@ pub struct TerminalView {
     pub title: String,
     /// Het pid van de shell die het programma start. Leeg als de terminal niet is gestart.
     pub pid: Option<u32>,
+    /// De stand die het programma zelf meldt met OSC 7501. Leeg zolang het niets meldde.
+    gemeld: Arc<Mutex<Option<Gelezen>>>,
     scroll_rest: f32,
     /// Het thema van de laatste keer tekenen, voor antwoorden op kleurvragen.
     thema: &'static Thema,
@@ -142,8 +148,9 @@ impl TerminalView {
             ]),
         };
         let size = WindowSize { num_lines: 30, num_cols: 100, cell_width: 8, cell_height: 16 };
+        let gemeld = Arc::new(Mutex::new(None));
         // Start de terminal niet, dan staat de fout in deze terminal; de andere sessies draaien door.
-        let (pty, pid) = match start(&options, size, term.clone(), proxy) {
+        let (pty, pid) = match start(&options, size, term.clone(), proxy, gemeld.clone()) {
             Ok((pty, pid)) => (Some(pty), Some(pid)),
             Err(fout) => {
                 let tekst = format!("{} {fout}\r\n", crate::taal::t("De terminal start niet:", "The terminal does not start:"));
@@ -171,6 +178,7 @@ impl TerminalView {
             focus: cx.focus_handle(),
             title: String::new(),
             pid,
+            gemeld,
             scroll_rest: 0.0,
             thema: &thema::DONKER,
             knippert: false,
@@ -198,6 +206,11 @@ impl TerminalView {
                 }
             }
         });
+    }
+
+    /// De stand die het programma zelf meldt met OSC 7501. Leeg zolang het niets meldde.
+    pub fn gemeld(&self) -> Option<Gelezen> {
+        *self.gemeld.lock().unwrap()
     }
 
     /// Stopt het programma: de pty gaat dicht en de shell krijgt SIGHUP.
@@ -449,15 +462,83 @@ fn shell_args(command: &str) -> Vec<String> {
     vec!["-ilc".into(), format!("{command}\n:")]
 }
 
+/// De pty, met een eigen lezer. De rest doet de pty van `alacritty_terminal`.
+struct Pty {
+    pty: tty::Pty,
+    lezer: Lezer,
+}
+
+/// Leest de uitvoer van het programma voor de terminal, en zoekt daarin de statuscode OSC 7501:
+/// de stand bewaart hij in `gemeld`, de vraag of de terminal de code kent beantwoordt hij.
+struct Lezer {
+    /// Dezelfde pty, een tweede keer geopend.
+    bestand: File,
+    zoeker: Zoeker,
+    gemeld: Arc<Mutex<Option<Gelezen>>>,
+    proxy: Proxy,
+}
+
+impl Read for Lezer {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.bestand.read(buf)?;
+        let (gemeld, proxy) = (&self.gemeld, &self.proxy);
+        self.zoeker.voer(&buf[..n], |bericht| match bericht {
+            Bericht::Vraag => proxy.send_event(TermEvent::PtyWrite(osc7501::ANTWOORD.into())),
+            Bericht::Stand(stand) => *gemeld.lock().unwrap() = stand,
+        });
+        Ok(n)
+    }
+}
+
+impl tty::EventedReadWrite for Pty {
+    type Reader = Lezer;
+    type Writer = File;
+
+    unsafe fn register(&mut self, poll: &Arc<polling::Poller>, event: polling::Event, mode: polling::PollMode) -> io::Result<()> {
+        unsafe { self.pty.register(poll, event, mode) }
+    }
+
+    fn reregister(&mut self, poll: &Arc<polling::Poller>, event: polling::Event, mode: polling::PollMode) -> io::Result<()> {
+        self.pty.reregister(poll, event, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<polling::Poller>) -> io::Result<()> {
+        self.pty.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Lezer {
+        &mut self.lezer
+    }
+
+    fn writer(&mut self) -> &mut File {
+        self.pty.writer()
+    }
+}
+
+impl tty::EventedPty for Pty {
+    fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
+        self.pty.next_child_event()
+    }
+}
+
+impl OnResize for Pty {
+    fn on_resize(&mut self, size: WindowSize) {
+        self.pty.on_resize(size)
+    }
+}
+
 /// Opent de pty met de shell en start de lus die hem leest. Geeft de zender en het pid van de shell.
 fn start(
     options: &tty::Options,
     size: WindowSize,
     term: Arc<FairMutex<Term<Proxy>>>,
     proxy: Proxy,
+    gemeld: Arc<Mutex<Option<Gelezen>>>,
 ) -> std::io::Result<(EventLoopSender, u32)> {
     let pty = tty::new(options, size, 0)?;
     let pid = pty.child().id();
+    let lezer = Lezer { bestand: pty.file().try_clone()?, zoeker: Zoeker::default(), gemeld, proxy: proxy.clone() };
+    let pty = Pty { pty, lezer };
     let event_loop = EventLoop::new(term, proxy, pty, false, false)?;
     let sender = event_loop.channel();
     event_loop.spawn();

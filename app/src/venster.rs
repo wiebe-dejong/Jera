@@ -402,15 +402,20 @@ impl Jera {
         let open = self.gekozen_id();
         let mut veranderd = false;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
-            let pid = sessie.terminal.read(cx).pid;
+            let terminal = sessie.terminal.read(cx);
+            // Wat het programma zelf meldt met OSC 7501.
+            let (pid, gemeld) = (terminal.pid, terminal.gemeld());
             let (stand, mut agents) = match sessie.soort {
+                // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
                 Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
                     Some((stand, agents)) => (Some(stand), agents),
-                    None => (None, Vec::new()),
+                    None => (gemeld, Vec::new()),
                 },
-                Soort::Codex => (codex::stand(&sessie.terminal.read(cx).title), Vec::new()),
-                // Van een terminal en van Antigravity leest Jera geen stand: die staan op idle.
-                Soort::Terminal | Soort::Antigravity => (Some(Gelezen::Klaar), Vec::new()),
+                // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
+                Soort::Codex => (gemeld.or_else(|| codex::stand(&terminal.title)), Vec::new()),
+                // Zolang Antigravity niets meldt, staat het op idle.
+                Soort::Antigravity => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
+                Soort::Terminal => (Some(Gelezen::Klaar), Vec::new()),
             };
             let status = match stand {
                 Some(Gelezen::Bezig) => Status::Bezig,

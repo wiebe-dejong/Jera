@@ -15,6 +15,7 @@ mod git;
 mod gitpaneel;
 mod instellingen;
 mod openen;
+mod osc7501;
 mod oud;
 mod poorten;
 mod status;

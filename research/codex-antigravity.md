@@ -29,7 +29,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - Een vraag aan mij (`request_user_input`, alleen in plan mode) en een vraag van een MCP-server geven dezelfde titel `Action Required` (b). Niet gemeten. Aan de titel is dus niet te zien of het een vraag of een verzoek om toestemming is. In de standaardmodus stelt Codex geen aparte vraag: hij eindigt zijn beurt, en dat is klaar.
 - De bestanden: `~/.codex/sessions/JJJJ/MM/DD/rollout-<tijd>-<id>.jsonl` (het sessiebestand) en `~/.codex/thread_history_1.sqlite` (tabel `thread_turns`) ✓.
 - **Meldingen:** geen OSC 9 in tmux ✓. Wel een losse bel bij klaar en bij toestemming, nadat ik de focus had weggehaald (`ESC [ O`) ✓. Codex vraagt focusmeldingen aan (`ESC [ ? 1004 h`) ✓ en meldt standaard alleen zonder focus (b). `tui.notification_method = auto` kiest OSC 9 alleen in Ghostty, iTerm2, Kitty, Warp en WezTerm, anders een bel (b).
-- **OSC 7501:** niet in 0.154.0, niet in de uitvoer ✓ en niet in de bron (b). Wel in 0.172.0 ✓ 0.172.0, zonder dat de terminal erom vraagt: `state=idle:app=codex`, `state=working:app=codex` en bij het verzoek om toestemming `state=blocked:app=codex:kind=permission`. Na het weigeren kwam er geen `idle` meer, terwijl de titel wel terugging: één meting. Claude Code en Antigravity sturen dezelfde code; Jera leest haar nog niet.
+- **OSC 7501:** niet in 0.154.0, niet in de uitvoer ✓ en niet in de bron (b). Wel in 0.172.0 ✓ 0.172.0, zonder dat de terminal erom vraagt. Jera leest de stand daar eerst uit en valt terug op de titel; de meting staat in `osc-7501.md`.
 - **Hooks:** twaalf, gezien in `/hooks` ✓: PreToolUse, PermissionRequest, PostToolUse, PreCompact, PostCompact, SessionStart, SessionEnd, UserPromptSubmit, SubagentStart, SubagentStop, Stop, Interrupt.
   - PermissionRequest loopt voordat het verzoek in beeld komt (b). Er is geen hook voor een vraag (b).
   - Elke hook krijgt `session_id`, `cwd`, `transcript_path` en `model` op stdin (b).
@@ -80,10 +80,10 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 
 - Bestaan niet in de CLI. De vlag `artifact` is in ontwikkeling en wordt in 0.154.0 nergens gebruikt (b).
 
-## Antigravity (niet gemeten)
+## Antigravity (alleen de start gemeten)
 
-- **Er is een terminal-versie:** Antigravity CLI, commando `agy` (1.5.21). Het is de opvolger van Gemini CLI, die op 2026-06-18 stopte voor Google AI Pro en Ultra (d).
-- **Installeren:** `brew install --cask antigravity-cli`, of het script van antigravity.google (d).
+- **Er is een terminal-versie:** Antigravity CLI, commando `agy`. Het is de opvolger van Gemini CLI, die op 2026-06-18 stopte voor Google AI Pro en Ultra (d).
+- **Geïnstalleerd** op 2026-12-01 met `brew install --cask antigravity-cli`: 1.5.20, in `/opt/homebrew/bin/agy` ✓. Niet ingelogd: `agy` toont "You are currently not signed in" en meldt `blocked` met `kind=auth` ✓ (`osc-7501.md`). Verder is er niets gemeten.
 - **Starten en voortzetten:** `agy` in de map; `agy --resume <id>` zet een gesprek voort (d).
 - **Status:** OSC 7501 in de uitvoer van de terminal, sinds 1.4.0 (d): `state=idle|working|blocked|done|error`, met bij `blocked` `kind=permission|question|auth`.
   - `agy` stuurt het alleen als de terminal antwoordt op de vraag `OSC 7501 ; ? ST`, of met `AGY_CLI_OSC7501=on` in de omgeving.
@@ -99,9 +99,9 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 
 | | Claude Code | Codex | Antigravity |
 |---|---|---|---|
-| Bezig, klaar | sessiebestand | terminaltitel ✓ | OSC 7501 (d) |
-| Wacht op toestemming | sessiebestand | terminaltitel ✓ | OSC 7501 (d) |
-| Wacht op antwoord | sessiebestand | alleen in plan mode, zelfde titel als toestemming (b) | OSC 7501 (d) |
+| Bezig, klaar | sessiebestand, OSC 7501 ✓ | OSC 7501 ✓, terminaltitel ✓ | OSC 7501 (d) |
+| Wacht op toestemming | sessiebestand, OSC 7501 ✓ | OSC 7501 ✓, terminaltitel ✓ | OSC 7501 (d) |
+| Wacht op antwoord | sessiebestand, OSC 7501 ✓ | alleen in plan mode; in de titel hetzelfde als toestemming (b) | OSC 7501 (d) |
 | OSC 7501 | vanaf 2.1.295 (`sessies.md`) | vanaf een versie tussen 0.154.0 en 0.172.0 ✓ | vanaf 1.4.0 (d) |
 | Naam | terminaltitel | terminaltitel ✓, `threads.name` ✓ | `agy conversations list` (d) |
 | Model | het gesprek (`message.model`) ✓ | `threads.model` ✓ | `statusLine` (d) |
