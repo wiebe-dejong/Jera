@@ -8,6 +8,7 @@ mod agents;
 mod artifacts;
 mod bestandsicoon;
 mod claude;
+mod codex;
 mod bewerk;
 mod documenten;
 mod git;

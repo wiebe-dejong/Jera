@@ -20,5 +20,10 @@ Geef het pad waarop geklikt is en wat er op het klembord van macOS staat.
 **Bij een sessie** (voorstel, 15 november 2026): een twee-vingerklik op een sessieregel.
 
 - Bovenaan wat er over de sessie te weten is, een regel per feit: het woord in `mute` links, de waarde rechts in `ink`. Nu alleen `looptijd` (`40 s`, `12 min`, `1 u 12 min`).
+- Een lijn in `line`, dan wat ik in de map van de sessie kan starten naast Claude Code, elk met het plusteken: `terminal`, `codex`, `antigravity` (1 december 2026).
 - Een lijn in `line`, dan `naam wijzigen` (potlood) en `stoppen` (vierkantje), `stoppen` in `bad`.
 - Naam wijzigen opent het naamveld in de sessieregel, met de titel gekozen. Stoppen stopt Claude meteen; de sessie staat daarna bij oud.
+
+**Bij de + van een map** (voorstel, 1 december 2026): een twee-vingerklik op het plusteken in de sessielijst.
+
+- Alleen de drie regels `terminal`, `codex`, `antigravity`, elk met het plusteken. Een gewone klik op de + start Claude Code.

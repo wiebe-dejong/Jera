@@ -80,8 +80,18 @@ pub(super) fn titel(sessie: &Sessie, cx: &App) -> String {
     if let Some(naam) = &sessie.naam {
         return naam.clone();
     }
-    let titel = sessie.terminal.read(cx).title.trim_start_matches(|c: char| !c.is_alphanumeric());
-    if titel.is_empty() || titel == "Claude Code" { naam(&sessie.map) } else { titel.to_string() }
+    let titel = &sessie.terminal.read(cx).title;
+    let soort = sessie.soort.woord();
+    match sessie.soort {
+        Soort::Claude => {
+            let titel = titel.trim_start_matches(|c: char| !c.is_alphanumeric());
+            if titel.is_empty() || titel == "Claude Code" { naam(&sessie.map) } else { titel.to_string() }
+        }
+        Soort::Codex => codex::naam(titel).unwrap_or(soort).to_string(),
+        // De titel van een shell is zijn map; die staat al boven de sessies.
+        Soort::Terminal => soort.to_string(),
+        Soort::Antigravity => if titel.is_empty() { soort.to_string() } else { titel.clone() },
+    }
 }
 
 /// Hoe lang iets loopt: `40 s`, `12 min`, `1 u 12 min`.
@@ -137,7 +147,7 @@ impl Jera {
             return;
         }
         let oud = tab.oud.remove(index);
-        self.start_met(oud.map, &format!("{STARTCOMMANDO} --resume {}", oud.id), window, cx);
+        self.start_met(oud.map, Soort::Claude, &format!("{STARTCOMMANDO} --resume {}", oud.id), window, cx);
     }
 
     /// De sessies van de tab, per map: de hoofdmap eerst, dan de submappen.
@@ -151,7 +161,7 @@ impl Jera {
 
         let groepen = mappen.into_iter().map(|map| {
             let label = map_label(map, &tab.root);
-            let map_buf = map.to_path_buf();
+            let (map_buf, map_menu) = (map.to_path_buf(), map.to_path_buf());
             let kop = div()
                 .flex()
                 .items_center()
@@ -172,7 +182,14 @@ impl Jera {
                         .child("+")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.start(map_buf.clone(), window, cx)
-                        })),
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                this.plus_menu = Some((map_menu.clone(), e.position));
+                                cx.notify();
+                            }),
+                        ),
                 );
             let rijen = tab.sessies.iter().enumerate().filter(|(_, s)| s.map == map).map(
                 |(index, sessie)| {
@@ -361,7 +378,50 @@ impl Jera {
             .when(regels > 0, |d| d.child(lijst.h(px(t::H_RIJ * regels.min(OUD_ZICHTBAAR) as f32))))
     }
 
-    /// Het menu van een twee-vingerklik op een sessie: hoe lang hij loopt, dan naam wijzigen en stoppen.
+    /// De regels waarmee ik in `map` iets anders dan Claude Code start: een terminal, Codex of Antigravity.
+    fn start_regels(&self, map: &Path, th: &Thema, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        Soort::ANDERS
+            .into_iter()
+            .map(|soort| {
+                let map = map.to_path_buf();
+                div()
+                    .id(soort.woord())
+                    .flex()
+                    .items_center()
+                    .gap(px(t::GAP))
+                    .h(px(t::H_RIJ))
+                    .px(px(t::PAD))
+                    .hover(|d| d.bg(rgb(th.sel)))
+                    .child(actie_icoon(NIEUW, th))
+                    .child(soort.woord())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.sessie_menu = None;
+                        this.plus_menu = None;
+                        this.start_soort(map.clone(), soort, window, cx);
+                    }))
+            })
+            .collect()
+    }
+
+    /// Het menu van een twee-vingerklik op de + van een map: wat ik daar naast Claude Code kan starten.
+    pub(super) fn plus_menu_vak(&self, map: &Path, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+        deferred(
+            anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(
+                menuvak(th)
+                    .id("plusmenu")
+                    .min_w(px(180.0))
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.plus_menu = None;
+                        cx.notify();
+                    }))
+                    .children(self.start_regels(map, th, cx)),
+            ),
+        )
+        .with_priority(1)
+    }
+
+    /// Het menu van een twee-vingerklik op een sessie: hoe lang hij loopt, wat ik in zijn map
+    /// kan starten, dan naam wijzigen en stoppen.
     pub(super) fn sessie_menu_vak(&self, id: usize, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let sessie = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id)?;
         let regel = |label: &'static str| div().id(label).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
@@ -380,6 +440,8 @@ impl Jera {
                             cx.notify();
                         }))
                         .child(info(t("looptijd", "runtime"), duur(sessie.gestart.elapsed())))
+                        .child(scheiding(th))
+                        .children(self.start_regels(&sessie.map, th, cx))
                         .child(scheiding(th))
                         .child(
                             regel("naam wijzigen")

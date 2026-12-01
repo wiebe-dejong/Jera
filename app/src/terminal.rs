@@ -441,8 +441,11 @@ impl Render for TerminalView {
 /// Wat zsh meekrijgt. Een gewoon commando dat als laatste staat, voert zsh uit in plaats van
 /// zichzelf: het programma heeft dan het pid van de shell. Alleen met een functie `claude` in
 /// `.zshrc` bleef de shell de ouder. Met een regel erna blijft hij dat altijd; daar zoeken
-/// `status.rs` en `poorten.rs` het sessiebestand op.
+/// `status.rs` en `poorten.rs` het sessiebestand op. Zonder commando is de terminal de shell zelf.
 fn shell_args(command: &str) -> Vec<String> {
+    if command.is_empty() {
+        return vec!["-il".into()];
+    }
     vec!["-ilc".into(), format!("{command}\n:")]
 }
 

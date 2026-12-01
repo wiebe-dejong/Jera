@@ -31,6 +31,7 @@ use crate::agents::{self, Agent};
 use crate::artifacts::{self, Artifact};
 use crate::bestandsicoon;
 use crate::bewerk;
+use crate::codex;
 use crate::gitpaneel::GitPaneel;
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
@@ -42,6 +43,40 @@ use crate::thema::{self as t, Thema};
 
 /// Het commando waarmee elke sessie start, via de eigen shell.
 pub const STARTCOMMANDO: &str = "claude";
+
+/// Wat er in een sessie draait. Claude Code is de standaard.
+#[derive(Clone, Copy, PartialEq)]
+enum Soort {
+    Claude,
+    Terminal,
+    Codex,
+    Antigravity,
+}
+
+impl Soort {
+    /// Wat ik naast Claude Code kan starten, in de volgorde van het menu.
+    const ANDERS: [Soort; 3] = [Soort::Terminal, Soort::Codex, Soort::Antigravity];
+
+    /// Het commando waarmee de sessie start, via de eigen shell. Een terminal is de shell zelf.
+    fn commando(self) -> &'static str {
+        match self {
+            Soort::Claude => STARTCOMMANDO,
+            Soort::Terminal => "",
+            Soort::Codex => "codex",
+            Soort::Antigravity => "agy",
+        }
+    }
+
+    /// Het woord in het menu, en de naam van de sessie zolang het programma er geen geeft.
+    fn woord(self) -> &'static str {
+        match self {
+            Soort::Claude => "claude code",
+            Soort::Terminal => "terminal",
+            Soort::Codex => "codex",
+            Soort::Antigravity => "antigravity",
+        }
+    }
+}
 
 /// Tussen een pijl, icoon of woord en wat ernaast staat: krapper dan `GAP`.
 const GAP_KLEIN: f32 = 6.0;
@@ -66,6 +101,7 @@ enum Stand {
 
 struct Sessie {
     id: usize,
+    soort: Soort,
     map: PathBuf,
     terminal: Entity<TerminalView>,
     status: Status,
@@ -123,6 +159,8 @@ pub struct Jera {
     menu: Option<Menu>,
     /// Het menu van een twee-vingerklik op de sessie met dit id, op die plek.
     sessie_menu: Option<(usize, Point<Pixels>)>,
+    /// Het menu van een twee-vingerklik op de + van deze map, op die plek.
+    plus_menu: Option<(PathBuf, Point<Pixels>)>,
     /// De tab met deze hoofdmap wacht op het antwoord of hij dicht mag.
     sluiten: Option<PathBuf>,
     naam_veld: Option<NaamVeld>,
@@ -174,6 +212,7 @@ impl Jera {
             volgende_id: 0,
             menu: None,
             sessie_menu: None,
+            plus_menu: None,
             sluiten: None,
             naam_veld: None,
             openen,
@@ -194,10 +233,15 @@ impl Jera {
 
     /// Start een sessie in `map`, in de tab van zijn repo.
     pub fn start(&mut self, map: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_met(map, STARTCOMMANDO, window, cx);
+        self.start_soort(map, Soort::Claude, window, cx);
     }
 
-    fn start_met(&mut self, map: PathBuf, commando: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Start in `map` een sessie van deze soort.
+    fn start_soort(&mut self, map: PathBuf, soort: Soort, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_met(map, soort, soort.commando(), window, cx);
+    }
+
+    fn start_met(&mut self, map: PathBuf, soort: Soort, commando: &str, window: &mut Window, cx: &mut Context<Self>) {
         let root = repo_root(&map);
         // De thuismap heeft haar eigen tab en staat niet bij de recente mappen.
         if root != crate::thuis() {
@@ -229,6 +273,7 @@ impl Jera {
         let tab = &mut self.tabs[index];
         tab.sessies.push(Sessie {
             id,
+            soort,
             map,
             terminal,
             status: Status::Bezig,
@@ -358,9 +403,14 @@ impl Jera {
         let mut veranderd = false;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
             let pid = sessie.terminal.read(cx).pid;
-            let (stand, mut agents) = match pid.and_then(|pid| gelezen.remove(&pid)) {
-                Some((stand, agents)) => (Some(stand), agents),
-                None => (None, Vec::new()),
+            let (stand, mut agents) = match sessie.soort {
+                Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
+                    Some((stand, agents)) => (Some(stand), agents),
+                    None => (None, Vec::new()),
+                },
+                Soort::Codex => (codex::stand(&sessie.terminal.read(cx).title), Vec::new()),
+                // Van een terminal en van Antigravity leest Jera geen stand: die staan op idle.
+                Soort::Terminal | Soort::Antigravity => (Some(Gelezen::Klaar), Vec::new()),
             };
             let status = match stand {
                 Some(Gelezen::Bezig) => Status::Bezig,
@@ -413,7 +463,7 @@ impl Jera {
     /// Openen, "nieuw" opent het met het naamveld, "zoek tekst" typt in het veld, "github" toont de
     /// repo's van GitHub. "agents" klapt
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
-    /// het menu van de gekozen sessie, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
+    /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
     /// klikt op de vaste tab van de Jera-sessie.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -435,6 +485,9 @@ impl Jera {
                 self.wissel_agents(id, sessie.agents_open.unwrap_or(true), cx);
             }
             "sessiemenu" => self.sessie_menu = self.gekozen_id().map(|id| (id, point(px(160.0), px(110.0)))),
+            "plusmenu" => {
+                self.plus_menu = self.tabs.get(self.actief).map(|tab| (tab.root.clone(), point(px(160.0), px(110.0))))
+            }
             "sluit" => {
                 if let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.clone()) {
                     self.sluit_tab(root, window, cx);
@@ -992,6 +1045,7 @@ impl Render for Jera {
             .when(self.poorten_open, |d| d.child(self.lade(th, cx)))
             .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, cx)))
             .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, cx)))
+            .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, cx)))
             .children(self.sluiten.as_deref().and_then(|root| self.sluit_vraag(root, th, cx)))
             .when(self.openen_open, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
