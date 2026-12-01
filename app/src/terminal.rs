@@ -118,6 +118,8 @@ pub struct TerminalView {
     pub pid: Option<u32>,
     /// De stand die het programma zelf meldt met OSC 7501. Leeg zolang het niets meldde.
     gemeld: Arc<Mutex<Option<Gelezen>>>,
+    /// Ik heb in deze terminal getypt of geplakt.
+    pub getypt: bool,
     scroll_rest: f32,
     /// Het thema van de laatste keer tekenen, voor antwoorden op kleurvragen.
     thema: &'static Thema,
@@ -179,6 +181,7 @@ impl TerminalView {
             title: String::new(),
             pid,
             gemeld,
+            getypt: false,
             scroll_rest: 0.0,
             thema: &thema::DONKER,
             knippert: false,
@@ -305,6 +308,7 @@ impl TerminalView {
             term.selection = None;
         }
         self.alles = false;
+        self.getypt = true;
         self.write(bytes);
         // Tijdens het typen blijft de cursor aan.
         self.knipper(cx);

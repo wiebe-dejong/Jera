@@ -54,8 +54,8 @@ enum Soort {
 }
 
 impl Soort {
-    /// Wat ik naast Claude Code kan starten, in de volgorde van het menu.
-    const ANDERS: [Soort; 3] = [Soort::Terminal, Soort::Codex, Soort::Antigravity];
+    /// Wat ik kan starten, in de volgorde van het menu.
+    const ALLE: [Soort; 4] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity];
 
     /// Het commando waarmee de sessie start, via de eigen shell. Een terminal is de shell zelf.
     fn commando(self) -> &'static str {
@@ -74,6 +74,16 @@ impl Soort {
             Soort::Terminal => "terminal",
             Soort::Codex => "codex",
             Soort::Antigravity => "antigravity",
+        }
+    }
+
+    /// Het icoon in het menu: het teken van het merk, bij een terminal de prompt.
+    fn icoon(self) -> &'static [u8] {
+        match self {
+            Soort::Claude => include_bytes!("../iconen/merk/claude.svg"),
+            Soort::Terminal => include_bytes!("../iconen/terminal.svg"),
+            Soort::Codex => include_bytes!("../iconen/merk/codex.svg"),
+            Soort::Antigravity => include_bytes!("../iconen/merk/antigravity.svg"),
         }
     }
 }
@@ -611,6 +621,22 @@ impl Jera {
         }
         self.verwijder(id, cx);
         self.focus(window, cx);
+    }
+
+    /// Vervangt de sessie `id` door een van deze soort, in dezelfde map en op dezelfde plek in de lijst.
+    fn vervang_sessie(&mut self, id: usize, soort: Soort, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(map) = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id).map(|s| s.map.clone()) else { return };
+        // De nieuwe sessie komt achteraan in de tab; daarna neemt ze de plek van de oude.
+        self.start_soort(map, soort, window, cx);
+        let tab = &mut self.tabs[self.actief];
+        let Some(plek) = tab.sessies.iter().position(|s| s.id == id) else { return };
+        let oud = tab.sessies.swap_remove(plek);
+        tab.gekozen = plek;
+        let root = tab.root.clone();
+        self.ruim_op(&oud, cx);
+        oud.terminal.read(cx).stop();
+        // Een hervatte sessie staat weer bij oud.
+        self.laad_oud(root, cx);
     }
 
     /// Sluit de tab met `root`, met de poorten en browsers die de sessies daarin startten.

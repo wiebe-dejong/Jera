@@ -55,6 +55,7 @@ Elke sessie toont één icoon van `icoon` groot, voor de titel, zonder woord. He
 - Iconen zijn lijntekeningen van 14 px op een raster van 16, lijn 1.8 tot 2.2 dik, ronde uiteinden.
 - Uitzondering: de iconen van bestanden en mappen in de bestandsboom komen uit Zed, in `mute`, of in kleur uit GitLab en Catppuccin.
 - Er zijn alleen statusiconen, het kruis, het pijltje van een map, het plusteken en de iconen van bestanden en mappen in de bestandsboom. Voeg geen icoon toe als een woord volstaat.
+- Uitzondering: in het Contextmenu staat voor een soort sessie het teken van zijn merk (Claude, Codex, Antigravity), gevuld, `icoon` groot, in `ink`. Een terminal heeft de prompt als lijntekening.
 - Geen emoji.
 
 ## Beweging

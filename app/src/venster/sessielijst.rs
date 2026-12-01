@@ -378,10 +378,17 @@ impl Jera {
             .when(regels > 0, |d| d.child(lijst.h(px(t::H_RIJ * regels.min(OUD_ZICHTBAAR) as f32))))
     }
 
-    /// De regels waarmee ik in `map` iets anders dan Claude Code start: een terminal, Codex of Antigravity.
-    fn start_regels(&self, map: &Path, th: &Thema, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        Soort::ANDERS
-            .into_iter()
+    /// Een regel per soort, met het icoon van zijn merk in `ink`. Een klik start die soort in `map`;
+    /// met `vervang` komt hij in de plaats van de sessie met dat id.
+    fn start_regels(
+        &self,
+        soorten: impl Iterator<Item = Soort>,
+        map: &Path,
+        vervang: Option<usize>,
+        th: &Thema,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        soorten
             .map(|soort| {
                 let map = map.to_path_buf();
                 div()
@@ -392,18 +399,21 @@ impl Jera {
                     .h(px(t::H_RIJ))
                     .px(px(t::PAD))
                     .hover(|d| d.bg(rgb(th.sel)))
-                    .child(actie_icoon(NIEUW, th))
+                    .child(svg().data(soort.icoon()).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
                     .child(soort.woord())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.sessie_menu = None;
                         this.plus_menu = None;
-                        this.start_soort(map.clone(), soort, window, cx);
+                        match vervang {
+                            Some(id) => this.vervang_sessie(id, soort, window, cx),
+                            None => this.start_soort(map.clone(), soort, window, cx),
+                        }
                     }))
             })
             .collect()
     }
 
-    /// Het menu van een twee-vingerklik op de + van een map: wat ik daar naast Claude Code kan starten.
+    /// Het menu van een twee-vingerklik op de + van een map: wat ik daar kan starten.
     pub(super) fn plus_menu_vak(&self, map: &Path, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         deferred(
             anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(
@@ -414,14 +424,14 @@ impl Jera {
                         this.plus_menu = None;
                         cx.notify();
                     }))
-                    .children(self.start_regels(map, th, cx)),
+                    .children(self.start_regels(Soort::ALLE.into_iter(), map, None, th, cx)),
             ),
         )
         .with_priority(1)
     }
 
-    /// Het menu van een twee-vingerklik op een sessie: hoe lang hij loopt, wat ik in zijn map
-    /// kan starten, dan naam wijzigen en stoppen.
+    /// Het menu van een twee-vingerklik op een sessie: hoe lang hij loopt, de andere soorten
+    /// waardoor ik hem kan vervangen zolang ik er niets in typte, dan naam wijzigen en stoppen.
     pub(super) fn sessie_menu_vak(&self, id: usize, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let sessie = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id)?;
         let regel = |label: &'static str| div().id(label).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
@@ -429,6 +439,11 @@ impl Jera {
             regel(label).child(div().flex_1().text_color(rgb(th.mute)).child(label)).child(waarde)
         };
         let titel = titel(sessie, cx);
+        let soort = sessie.soort;
+        let vervang = match sessie.terminal.read(cx).getypt {
+            true => Vec::new(),
+            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort), &sessie.map, Some(id), th, cx),
+        };
         Some(
             deferred(
                 anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(
@@ -441,8 +456,7 @@ impl Jera {
                         }))
                         .child(info(t("looptijd", "runtime"), duur(sessie.gestart.elapsed())))
                         .child(scheiding(th))
-                        .children(self.start_regels(&sessie.map, th, cx))
-                        .child(scheiding(th))
+                        .when(!vervang.is_empty(), |d| d.children(vervang).child(scheiding(th)))
                         .child(
                             regel("naam wijzigen")
                                 .hover(|d| d.bg(rgb(th.sel)))
