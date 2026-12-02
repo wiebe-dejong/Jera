@@ -38,11 +38,17 @@ pub fn bij_start() {
 
 /// Haalt een nieuwere versie op en zet hem neer. `true` als Jera.app vervangen is.
 fn haal() -> self_update::Result<bool> {
-    let Some(nieuw) = updater(VRAAG).build()?.is_update_available()? else {
+    // De nieuwste release vraagt Jera op `releases/latest`, waar ook het installatiescript
+    // vandaan komt. De lijst met alle releases loopt bij GitHub soms minuten achter.
+    let nieuwste = updater(VRAAG).build()?.get_latest_release()?;
+    let Some(versie) = nieuwste.latest().map(|release| release.version().to_string()) else {
         return Ok(false);
     };
-    let versie = nieuw.version().to_string();
+    if !nieuwste.is_update_available()? {
+        return Ok(false);
+    }
     let status = updater(OPHALEN)
+        .release_tag(format!("v{versie}"))
         // De nieuwe build moet hier draaien en zijn eigen versie noemen voor hij de oude vervangt.
         .verify_binary(move |app: &Path| {
             let uit = Command::new(app.join("Contents/MacOS/Jera")).arg("--version").output()?;
