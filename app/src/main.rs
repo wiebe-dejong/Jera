@@ -22,6 +22,7 @@ mod status;
 mod taal;
 mod terminal;
 mod thema;
+mod update;
 mod venster;
 
 use std::{borrow::Cow, path::PathBuf};
@@ -50,6 +51,12 @@ const LETTERS: [&[u8]; 5] = [
 ];
 
 fn main() {
+    // `--version` noemt de versie. De updater vraagt die aan een nieuwe build voor hij hem neerzet.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{}", update::VERSIE);
+        return;
+    }
+
     // Start Jera vanuit een Claude-sessie, dan erven de sessies de kenmerken van die sessie,
     // en bewaart Claude Code hun gesprek niet.
     for (naam, _) in std::env::vars() {
@@ -58,6 +65,8 @@ fn main() {
             unsafe { std::env::remove_var(naam) };
         }
     }
+
+    update::bij_start();
 
     let mappen: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
 

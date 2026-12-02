@@ -1,10 +1,13 @@
 #!/bin/sh
-# Bouwt Jera.app, met het icoon, en zet hem in /Applications.
+# Bouwt Jera.app, met het icoon, en zet hem in /Applications, of in de map die ik noem.
+# Gebruik: app/bundel.sh [map]
 set -e
+map="$(cd "${1:-/Applications}" && pwd)"
 cd "$(dirname "$0")"
 ~/.cargo/bin/cargo build --release
 
-app=/Applications/Jera.app
+app="$map/Jera.app"
+versie="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 iconset="$(mktemp -d)/Jera.iconset"
 mkdir -p "$iconset"
 for m in 16 32 128 256 512; do
@@ -27,11 +30,13 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundleIdentifier</key><string>local.jera</string>
   <key>CFBundleIconFile</key><string>Jera</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$versie</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 EOF
 codesign --force --sign - "$app"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+# Alleen de Jera in /Applications is de app die macOS moet kennen.
+[ "$map" != /Applications ] ||
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
 echo "$app"

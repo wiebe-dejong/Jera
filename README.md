@@ -72,7 +72,17 @@ Switch to the file tree and the Sessions tab gets a dot as soon as a session nee
 
 Jera works out what a session is doing by reading the files Claude Code itself writes. It needs no hooks, no wrapper and no changes to your setup. How that works is measured and written down in [`research/sessies.md`](research/sessies.md) and [`research/agents.md`](research/agents.md).
 
-## Getting started
+## Install
+
+On a Mac with Apple silicon, with [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on your `PATH`):
+
+```sh
+curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/installeer.sh | sh
+```
+
+That puts Jera.app in `/Applications` and opens it. From then on Jera updates itself every time it starts.
+
+## Build from source
 
 Requirements: macOS, [Rust](https://rustup.rs), [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude` on your `PATH`), and optionally the [GitHub CLI](https://cli.github.com) for cloning.
 
