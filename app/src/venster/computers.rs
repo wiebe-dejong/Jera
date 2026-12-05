@@ -22,7 +22,10 @@ impl Soort {
 impl Jera {
     /// De thuismap van deze computer; van een andere zodra Jera die weet, tot dan die van hier.
     pub(super) fn thuis_van(&self, computer: Option<&str>) -> PathBuf {
-        computer.and_then(|c| self.thuis_daar.get(c).cloned()).unwrap_or_else(crate::thuis)
+        match computer {
+            Some(c) => plek::daar(c, self.thuis_daar.get(c).map(PathBuf::as_path).unwrap_or(&crate::thuis())),
+            None => crate::thuis(),
+        }
     }
 
     /// Zet een computer in de lijst en koppelt aan wat daar draait.

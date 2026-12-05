@@ -37,6 +37,7 @@ use crate::codex;
 use crate::gitpaneel::GitPaneel;
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
+use crate::plek;
 use crate::poorten;
 use crate::status::{Gelezen, Lezer, Status};
 use crate::taal::t;
@@ -153,8 +154,7 @@ struct Tab {
 
 impl Tab {
     fn new(root: PathBuf, git: Entity<GitPaneel>, computer: Option<String>) -> Self {
-        // Bestanden van een andere computer leest Jera hier nog niet.
-        let open = if computer.is_some() { HashMap::new() } else { HashMap::from([(root.clone(), lees_map(&root))]) };
+        let open = HashMap::from([(root.clone(), lees_map(&root))]);
         Self { root, sessies: Vec::new(), gekozen: 0, open, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new(), computer }
     }
 
@@ -165,10 +165,9 @@ impl Tab {
 
     /// Leest de open mappen opnieuw. Een map die er niet meer is, gaat dicht.
     fn ververs(&mut self) {
-        if !self.hier() {
-            return;
+        if self.hier() {
+            self.open.retain(|map, _| map.is_dir());
         }
-        self.open.retain(|map, _| map.is_dir());
         for (map, items) in &mut self.open {
             *items = lees_map(map);
         }
@@ -222,7 +221,8 @@ impl Jera {
             OpenenEvent::Gekozen(map) if this.computer.is_some() => {
                 this.openen_open = false;
                 let computer = this.computer.clone().unwrap_or_default();
-                match this.tabs.iter().position(|tab| tab.computer == this.computer && tab.root == *map) {
+                let daar = plek::daar(&computer, map);
+                match this.tabs.iter().position(|tab| tab.computer == this.computer && daar.starts_with(&tab.root)) {
                     Some(index) => {
                         this.actief = index;
                         this.focus(window, cx);
@@ -330,15 +330,19 @@ impl Jera {
     /// Zet een sessie in de tab van haar map, en maakt die tab actief als hij op de computer
     /// staat die het venster toont.
     fn voeg_sessie_toe(&mut self, map: PathBuf, soort: Soort, commando: &str, daar: Option<Daar>, cx: &mut Context<Self>) {
-        // Een map op een andere computer is haar eigen tab; git leest Jera daar nog niet.
-        let root = if daar.is_some() { map.clone() } else { repo_root(&map) };
+        // Een pad op een andere computer draagt die computer mee, zie `plek.rs`.
+        let map = match &daar {
+            Some(d) => plek::daar(&d.computer, &plek::kaal(&map)),
+            None => map,
+        };
+        let root = repo_root(&map);
         // De thuismap heeft haar eigen tab en staat niet bij de recente mappen.
         if daar.is_none() && root != crate::thuis() {
             crate::openen::onthoud(&root);
         }
         let computer = daar.as_ref().map(|d| d.computer.clone());
         let nummer = daar.as_ref().map(|d| d.sessie);
-        let terminal = cx.new(|cx| TerminalView::new(map.clone(), commando, daar.clone(), cx));
+        let terminal = cx.new(|cx| TerminalView::new(plek::kaal(&map), commando, daar.clone(), cx));
         let id = self.volgende_id;
         self.volgende_id += 1;
         cx.subscribe(&terminal, move |this, _, event, cx| match event {
@@ -354,9 +358,7 @@ impl Jera {
                 let hier = daar.is_none();
                 let git = cx.new(|cx| {
                     let mut git = GitPaneel::new(root.clone());
-                    if hier {
-                        git.ververs(cx);
-                    }
+                    git.ververs(cx);
                     git
                 });
                 self.tabs.push(Tab::new(root.clone(), git, computer.clone()));
@@ -549,11 +551,11 @@ impl Jera {
             cx.notify();
         }
         // zolang Claude bezig is in een repo, kan het git-paneel daar geen checkout doen
-        for tab in self.tabs.iter().filter(|tab| tab.hier()) {
+        for tab in &self.tabs {
             let bezig = tab.sessies.iter().any(|s| s.status == Status::Bezig && s.map.starts_with(&tab.root));
             tab.git.update(cx, |git, cx| git.zet_claude_bezig(bezig, cx));
         }
-        if let Some(tab) = self.tabs.get(self.actief).filter(|tab| tab.hier()) {
+        if let Some(tab) = self.tabs.get(self.actief) {
             let open = self.git_open;
             tab.git.update(cx, |git, cx| {
                 git.zet_zichtbaar(open);
@@ -1244,7 +1246,14 @@ fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (Gelezen, Vec
 }
 
 /// De hoofdmap van de repo van `map`. Een worktree valt onder zijn repo.
-fn repo_root(map: &Path) -> PathBuf {
+pub(crate) fn repo_root(map: &Path) -> PathBuf {
+    // Op een andere computer zoekt de dienst daar het.
+    if let Some((computer, kaal)) = plek::splits(map) {
+        return plek::vraag(&computer, serde_json::json!({ "plek": "repo_root", "pad": kaal }))
+            .ok()
+            .and_then(|a| a["pad"].as_str().map(|p| plek::daar(&computer, Path::new(p))))
+            .unwrap_or_else(|| map.to_path_buf());
+    }
     let uit = std::process::Command::new("git")
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .current_dir(map)

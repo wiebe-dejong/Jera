@@ -11,6 +11,7 @@ alacritty_terminal = "0.26.0"
 polling = "3"
 flume = "0.12"
 serde_json = { version = "1", features = ["preserve_order"] }
+serde = { version = "1", features = ["derive"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 gpui-pre = { version = "=0.3.12", features = ["test-support"], optional = true }
 gpui-pre-platform = { version = "=0.3.12", features = ["test-support"], optional = true }

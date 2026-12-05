@@ -175,6 +175,15 @@ fn beantwoord(json: &str, terminals: &Terminals) -> serde_json::Value {
             .collect();
         return json!({ "sessies": sessies, "thuis": thuis });
     }
+    if vraag.get("plek").is_some() {
+        return crate::plek::beantwoord(&vraag);
+    }
+    if vraag.get("git").is_some() {
+        return crate::git::beantwoord(&vraag);
+    }
+    if vraag.get("bewerk").is_some() {
+        return crate::bewerk::beantwoord(&vraag);
+    }
     if let Some(pad) = vraag.get("mappen").and_then(|p| p.as_str()) {
         let pad = if pad.is_empty() { thuis.clone() } else { PathBuf::from(pad) };
         let Ok(lezer) = std::fs::read_dir(&pad) else {

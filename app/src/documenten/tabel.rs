@@ -38,7 +38,7 @@ pub fn lees(pad: &Path) -> Result<Vec<Blad>, String> {
 }
 
 fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
-    let bytes = std::fs::read(pad).map_err(|f| f.to_string())?;
+    let bytes = crate::plek::lees(pad).map_err(|f| f.to_string())?;
     let tekst = String::from_utf8_lossy(&bytes);
     // Een Nederlandse Excel schrijft csv met puntkomma's.
     let eerste = tekst.lines().next().unwrap_or_default();
@@ -60,7 +60,8 @@ fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
 }
 
 fn lees_werkboek(pad: &Path) -> Result<Vec<Blad>, String> {
-    let mut boek = calamine::open_workbook_auto(pad).map_err(|f| f.to_string())?;
+    let pad = crate::plek::lokaal(pad).map_err(|f| f.to_string())?;
+    let mut boek = calamine::open_workbook_auto(&pad).map_err(|f| f.to_string())?;
     let mut bladen = Vec::new();
     for naam in boek.sheet_names() {
         let Ok(bereik) = boek.worksheet_range(&naam) else { continue };

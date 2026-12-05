@@ -3433,6 +3433,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "polling",
  "self_update",
+ "serde",
  "serde_json",
 ]
 

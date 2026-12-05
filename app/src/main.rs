@@ -19,6 +19,7 @@ mod instellingen;
 mod openen;
 mod osc7501;
 mod oud;
+mod plek;
 mod poorten;
 mod status;
 mod taal;

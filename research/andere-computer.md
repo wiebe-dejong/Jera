@@ -52,7 +52,19 @@ Gekozen op het bord: A, de kernel-tab wisselt (https://claude.ai/artifact/QVCeDQ
 - `+ map` bladert op de andere computer door de mappen daar: `open ~` voor de map waar ik ben, `map hoger`, zoeken in de map.
 - Lijn weg (`jera --koppel` daar gestopt): het laatste beeld gedempt met `Geen verbinding met macbook-pro-2. Staat hij aan?`, na 3 s opnieuw gekoppeld en het scherm weer zoals het was.
 - Bij opnieuw koppelen start een sessie die daar weg is niet opnieuw: een Start zonder map is alleen koppelen.
-- Nog niet op een andere computer: Bestanden, git, oude sessies, agents, Documenten en poorten. Het teken van een andere computer in de kernel-tab is gebouwd, maar nog niet in beeld gezien met een sessie die daar wacht.
+- Nog niet op een andere computer: oude sessies, agents en poorten. Het teken van een andere computer in de kernel-tab is gebouwd, maar nog niet in beeld gezien met een sessie die daar wacht.
+
+## Gebouwd: Bestanden, git en Documenten (2026-12-05)
+
+Een pad op een andere computer staat in Jera als `/@computer/pad` (`plek.rs`); een tab daar heeft zo'n pad als hoofdmap. Wat zo'n pad leest of verandert, doet de dienst daar met dezelfde functies (`git::beantwoord`, `bewerk::beantwoord`, `plek::beantwoord`): één rondgang per handeling.
+
+- De bestandsboom van `hidde-harness` daar, met mappen open en dicht, en het git-paneel met `main`, de commits en `fetched` (opgehaald op de andere computer).
+- Bestand maken, hernoemen en naar de prullenmand gezet op de andere computer. `trash` daar doet er een paar seconden over.
+- `CLAUDE.md` van daar opent in Documenten; bewaren schrijft daar terug. Een pdf of werkboek leest Jera uit een kopie in de gegevensmap.
+- Commit, wijzigingen en `heeft_remote` gemeten tegen een wegwerp-repo in `/tmp` daar. Push, update, checkout en verwijderen gaan langs dezelfde weg, maar zijn niet apart gemeten.
+- Plakken uit Finder in een map daar zet de bestanden en mappen over de lijn neer. Kopiëren naar Finder en openen in een andere app kunnen niet voor een bestand daar.
+- Wat nog wacht op de lijn in plaats van ernaast: een map openklikken en de boom verversen lezen op de hoofddraad; bij een trage lijn hapert het venster even.
+- `op GitHub zetten` in het git-paneel gebruikt `gh` hier en werkt niet voor een repo daar.
 
 ## Nog te meten
 
