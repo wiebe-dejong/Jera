@@ -315,7 +315,6 @@ impl Jera {
             .id("thuis")
             .flex_none()
             .child(svg().data(LOGO).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
-            .child("kernel")
             .children(thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min()).map(|status| {
                 let woord = status.woord();
                 div()
