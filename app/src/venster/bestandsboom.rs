@@ -465,6 +465,17 @@ impl Jera {
         let tekst = match (hernoem, waar) {
             (Some(veld), _) => self.naam_invoer(veld, th, cx),
             (None, None) => div().flex_1().min_w_0().truncate().child(naam).into_any_element(),
+            // Op een andere computer: de projectmap vet, de naam van de computer rechts.
+            (None, Some(waar)) if tab.computer.is_some() => div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(GAP_KLEIN))
+                .pr(px(t::PAD))
+                .child(div().min_w_0().truncate().font_weight(FontWeight::BOLD).child(naam))
+                .child(div().flex_1())
+                .child(div().flex_none().font_weight(FontWeight::NORMAL).text_color(rgb(th.mute)).child(waar))
+                .into_any_element(),
             (None, Some(waar)) => div()
                 .flex()
                 .flex_1()

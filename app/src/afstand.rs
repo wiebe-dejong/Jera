@@ -255,6 +255,44 @@ pub fn voeg_toe(computer: &str) {
     let _ = std::fs::write(computers_pad(), serde_json::json!(alle).to_string());
 }
 
+/// Haalt een computer uit de lijst.
+pub fn haal_weg(computer: &str) {
+    let alle: Vec<String> = computers().into_iter().filter(|c| c != computer).collect();
+    let _ = std::fs::write(computers_pad(), serde_json::json!(alle).to_string());
+}
+
+/// De korte naam in beeld: macbook-pro-2 wordt mbp-2, mac-mini wordt mini. De volle naam staat in de tooltip.
+pub fn kort(computer: &str) -> String {
+    let naam = computer.split('.').next().unwrap_or(computer).to_lowercase();
+    for (lang, kort) in [("macbook-pro", "mbp"), ("macbook-air", "mba"), ("macbook", "mb"), ("mac-mini", "mini"), ("mac-studio", "studio")] {
+        if let Some(rest) = naam.strip_prefix(lang).filter(|r| r.is_empty() || r.starts_with('-')) {
+            return format!("{kort}{rest}");
+        }
+    }
+    naam
+}
+
+/// De andere Macs op mijn Tailscale, met hun naam daar (het eerste deel van de DNS-naam).
+pub fn macs_op_tailscale() -> Vec<String> {
+    // Ook als Jera buiten de shell start en /usr/local/bin niet in het PATH staat.
+    let pad = ["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists())
+        .unwrap_or("tailscale");
+    let Ok(uit) = Command::new(pad).args(["status", "--json"]).stderr(Stdio::null()).output() else { return Vec::new() };
+    let json: serde_json::Value = serde_json::from_slice(&uit.stdout).unwrap_or_default();
+    let mut macs: Vec<String> = json["Peer"]
+        .as_object()
+        .into_iter()
+        .flat_map(|peers| peers.values())
+        .filter(|p| p["OS"] == "macOS")
+        .filter_map(|p| Some(p["DNSName"].as_str()?.split('.').next()?.to_string()))
+        .filter(|n| !n.is_empty())
+        .collect();
+    macs.sort();
+    macs
+}
+
 /// Een sessie die de dienst op een andere computer draait.
 pub struct Lopend {
     pub sessie: u64,
@@ -297,6 +335,16 @@ pub fn nieuw_nummer() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn korte_namen() {
+        assert_eq!(kort("macbook-pro-2"), "mbp-2");
+        assert_eq!(kort("macbook-pro"), "mbp");
+        assert_eq!(kort("mac-mini"), "mini");
+        assert_eq!(kort("macbook-pro-2.tailcdc82a.ts.net"), "mbp-2");
+        assert_eq!(kort("macbookpro"), "macbookpro");
+        assert_eq!(kort("server"), "server");
+    }
 
     #[test]
     fn heen_en_terug() {

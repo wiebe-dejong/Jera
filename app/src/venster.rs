@@ -216,6 +216,8 @@ pub struct Jera {
     /// De andere computers, en per computer de thuismap daar zodra Jera die weet.
     computers: Vec<String>,
     thuis_daar: HashMap<String, PathBuf>,
+    /// Per andere computer hoe de lijn erbij stond bij de laatste vraag.
+    lijn_daar: HashMap<String, computers::Lijn>,
     /// Per computer de hoofdmap van de tab die het laatst actief was.
     laatste: HashMap<Option<String>, PathBuf>,
     /// Het menu met de computers staat open.
@@ -291,6 +293,7 @@ impl Jera {
             computer: None,
             computers: afstand::computers(),
             thuis_daar: HashMap::new(),
+            lijn_daar: HashMap::new(),
             laatste: HashMap::new(),
             computer_menu: false,
             lijn_weg: false,
@@ -600,7 +603,7 @@ impl Jera {
     /// repo's van GitHub. "agents" klapt
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
     /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
-    /// klikt op de vaste tab van de Jera-sessie. "computers" opent het menu met de computers,
+    /// klikt op de vaste tab van de Jera-sessie. "computers" opent het menu met de computers, "andere" de dialoog voor een andere naam,
     /// "computer naam" toont die computer, "hier" deze Mac.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -632,6 +635,7 @@ impl Jera {
             }
             "thuis" => self.open_thuis(window, cx),
             "computers" => self.computer_menu = !self.computer_menu,
+            "andere" => window.dispatch_action(Box::new(crate::instellingen::AndereComputer), cx),
             "hier" => self.toon_computer(None, window, cx),
             _ if stap.starts_with("computer ") => self.toon_computer(Some(stap[9..].to_string()), window, cx),
             // "tunnel 8787" legt een tunnel naar die poort op de computer van de actieve tab, "stop jera" stopt Jera.
@@ -809,9 +813,10 @@ impl Jera {
     }
 
     fn titelbalk(&self, th: &Thema, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // De vaste tab van de Jera-sessie, voor de projecten: het teken, de naam en de status van de sessie.
-        // Zo breed dat de lijn erachter op de lijn van de linkerkolom staat.
+        // Links de wisselaar, zo breed dat de lijn erachter op de lijn van de linkerkolom staat;
+        // dan de vaste tab van de Jera-sessie, voor de projecten.
         let thuis = self.thuis_van(self.computer.as_deref());
+        let wisselaar = self.wisselaar(th, cx);
         let jera = self.kernel_tab(th, cx);
         let tabs = self.tabs.iter().enumerate().filter(|(_, tab)| tab.computer == self.computer && tab.root != thuis).map(|(index, tab)| {
             let actief = index == self.actief;
@@ -876,6 +881,7 @@ impl Jera {
             .bg(rgb(th.bar))
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
+            .child(wisselaar)
             .child(lijn(th))
             .child(jera)
             .children(tabs.flat_map(|tab| [lijn(th).into_any_element(), tab.into_any_element()]))
@@ -952,7 +958,9 @@ impl Jera {
             (Stand::Sessies, Some(tab)) => self.sessielijst(tab, th, cx).into_any_element(),
             (Stand::Bestanden, Some(tab)) => {
                 let hoofdmap = Item { pad: tab.root.clone(), map: true };
-                let mut rijen = vec![self.boom_rij(tab, &hoofdmap, 0, Some(kort_pad(&tab.root)), th, cx)];
+                // Bij de hoofdmap staat waar hij staat: hier de map erboven, op een andere computer de naam daarvan.
+                let waar = tab.computer.as_deref().map(afstand::kort).unwrap_or_else(|| kort_pad(&tab.root));
+                let mut rijen = vec![self.boom_rij(tab, &hoofdmap, 0, Some(waar), th, cx)];
                 self.boom(tab, &tab.root, 1, th, cx, &mut rijen);
                 // Neerzetten onder de regels gaat in de hoofdmap.
                 let root = tab.root.clone();
@@ -1160,6 +1168,10 @@ impl Render for Jera {
             .bg(rgb(th.bg))
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
             .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
+            .on_action(cx.listener(|this, a: &crate::instellingen::KiesComputer, window, cx| this.kies_computer(&a.0, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::instellingen::AndereComputer, window, cx| {
+                this.start_naam(Doel::Computer, "", 0..0, window, cx)
+            }))
             .text_color(rgb(th.ink))
             .font_family(t::LETTER)
             .text_size(px(t::TEKST))
@@ -1196,6 +1208,7 @@ impl Render for Jera {
             .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, cx)))
             .children(self.sluiten.as_deref().and_then(|root| self.sluit_vraag(root, th, cx)))
             .when(self.computer_menu, |d| d.child(self.computer_menu_vak(th, cx)))
+            .children(self.computer_dialoog(th, cx))
             .when(self.openen_open, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
             })

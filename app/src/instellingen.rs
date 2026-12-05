@@ -3,7 +3,11 @@
 
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
 use gpui_kit::*;
@@ -11,7 +15,18 @@ use gpui_kit::*;
 use crate::openen::{NieuwProject, OpenProject};
 use crate::taal::{self, t};
 
-actions!(jera, [IconenKleur, IconenZed, TaalNederlands, TaalEngels, Stop]);
+actions!(jera, [IconenKleur, IconenZed, TaalNederlands, TaalEngels, Stop, AndereComputer]);
+
+/// Zet een andere computer in de wisselaar, of haalt hem eruit. Het venster doet het.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = jera, no_json)]
+pub struct KiesComputer(pub String);
+
+/// De andere Macs op Tailscale, voor het menu Computers.
+static MACS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Zo vaak kijkt Jera welke Macs er op Tailscale staan.
+const TAILSCALE_ELKE: Duration = Duration::from_secs(60);
 
 /// De iconen in de bestandsboom: van Zed (de standaard) of in kleur (GitLab en Catppuccin).
 static ZED: AtomicBool = AtomicBool::new(true);
@@ -66,6 +81,44 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
     ]);
     menu(cx);
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        loop {
+            let macs = cx.background_executor().spawn(async { crate::afstand::macs_op_tailscale() }).await;
+            if *MACS.lock().unwrap() != macs {
+                *MACS.lock().unwrap() = macs;
+                cx.update(menu);
+            }
+            cx.background_executor().timer(TAILSCALE_ELKE).await;
+        }
+    })
+    .detach();
+}
+
+/// Zet het menu opnieuw, als de computers in de wisselaar veranderden.
+pub fn ververs_menu(cx: &mut App) {
+    menu(cx);
+}
+
+/// Computers: de Macs op Tailscale en die ik met de hand toevoegde, met een vinkje als ze in de wisselaar staan.
+fn computers_menu() -> Menu {
+    let gekozen = crate::afstand::computers();
+    let mut alle = MACS.lock().unwrap().clone();
+    alle.extend(gekozen.iter().filter(|c| !alle.contains(c)).cloned().collect::<Vec<_>>());
+    let mut items = vec![MenuItem::Action {
+        name: "mac".into(),
+        action: Box::new(AndereComputer),
+        os_action: None,
+        checked: true,
+        disabled: true,
+    }];
+    items.extend(alle.into_iter().map(|c| {
+        let kort = crate::afstand::kort(&c);
+        let naam = if kort == c { c.clone() } else { format!("{kort}   {c}") };
+        keuze(&naam, KiesComputer(c.clone()), gekozen.contains(&c))
+    }));
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action(t("andere naam…", "other name…"), AndereComputer));
+    Menu::new(t("Computers", "Computers")).items(items)
 }
 
 fn kies_iconen(zed: bool, cx: &mut App) {
@@ -99,6 +152,7 @@ fn menu(cx: &mut App) {
             keuze("Nederlands", TaalNederlands, !taal::engels()),
             keuze("English", TaalEngels, taal::engels()),
         ])),
+        MenuItem::submenu(computers_menu()),
         MenuItem::separator(),
         MenuItem::action(t("Stop Jera", "Quit Jera"), Stop),
     ])]);
