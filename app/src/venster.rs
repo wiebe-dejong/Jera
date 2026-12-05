@@ -634,6 +634,12 @@ impl Jera {
             "computers" => self.computer_menu = !self.computer_menu,
             "hier" => self.toon_computer(None, window, cx),
             _ if stap.starts_with("computer ") => self.toon_computer(Some(stap[9..].to_string()), window, cx),
+            // "tunnel 8787" legt een tunnel naar die poort op de computer van de actieve tab, "stop jera" stopt Jera.
+            _ if stap.starts_with("tunnel ") => {
+                let (op, nummer) = (self.tabs.get(self.actief).and_then(|tab| tab.computer.clone()), stap[7..].parse().unwrap_or(0));
+                cx.background_executor().spawn(async move { op.map(|c| poorten::tunnel(&c, nummer)) }).detach();
+            }
+            "stop jera" => cx.quit(),
             "openen" => self.toon_openen(false, window, cx),
             "nieuw" => self.toon_openen(true, window, cx),
             _ if stap.starts_with("zoek ") => {

@@ -352,7 +352,7 @@ pub fn stop(op: &Option<String>, pid: u32) {
 }
 
 /// De tunnels naar een poort op een andere computer die Jera al opende.
-static TUNNELS: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
+static TUNNELS: Mutex<Vec<(String, u16, std::process::Child)>> = Mutex::new(Vec::new());
 
 /// Opent de poort in de standaardbrowser. Een poort op een andere computer komt over een
 /// SSH-tunnel op hetzelfde nummer hier; is dat nummer hier bezet, dan opent Jera hem bij naam.
@@ -368,9 +368,9 @@ pub fn open(op: &Option<String>, nummer: u16) {
 }
 
 /// Een tunnel van `nummer` hier naar `nummer` op `computer`. Of hij er staat.
-fn tunnel(computer: &str, nummer: u16) -> bool {
+pub fn tunnel(computer: &str, nummer: u16) -> bool {
     let mut tunnels = TUNNELS.lock().unwrap();
-    if tunnels.iter().any(|(c, n)| c == computer && *n == nummer) {
+    if tunnels.iter().any(|(c, n, _)| c == computer && *n == nummer) {
         return true;
     }
     let vooruit = format!("{nummer}:localhost:{nummer}");
@@ -386,8 +386,16 @@ fn tunnel(computer: &str, nummer: u16) -> bool {
     if ssh.try_wait().ok().flatten().is_some() {
         return false;
     }
-    tunnels.push((computer.into(), nummer));
+    tunnels.push((computer.into(), nummer, ssh));
     true
+}
+
+/// Sluit de tunnels die `open` legde. Voor als Jera stopt.
+pub fn sluit_tunnels() {
+    for (_, _, mut ssh) in TUNNELS.lock().unwrap().drain(..) {
+        let _ = ssh.kill();
+        let _ = ssh.wait();
+    }
 }
 
 /// `agent-browser`, ook als Jera buiten de shell start en Homebrew niet in het PATH staat.

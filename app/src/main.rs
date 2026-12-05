@@ -155,6 +155,8 @@ fn main() {
         })
         .expect("venster openen");
         // Jera stopt als het hoofdvenster dichtgaat, niet als Documenten dichtgaat.
+        // De tunnels naar poorten op een andere computer gaan dicht met Jera.
+        cx.on_app_quit(|_| async { poorten::sluit_tunnels() }).detach();
         cx.on_window_closed(move |cx, venster| {
             if venster == hoofd.window_id() {
                 cx.quit();

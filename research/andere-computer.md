@@ -71,7 +71,7 @@ Een pad op een andere computer staat in Jera als `/@computer/pad` (`plek.rs`); e
 - De dienst beantwoordt `oud` (met `oud::lees` daar) en `staat`: per sessie het pid van de shell daar, de stand uit het sessiebestand en de agents (`lees_sessies` daar). Met `"poorten": true` ook `poorten::lees()` daar. Jera vraagt dat elke seconde per computer, de poorten elke derde keer.
 - In beeld met `hidde-harness` daar: `old 4` met de titels van daar, en `ports 2` (8787 en 8788 van `server.mjs`, bij de sessie `hidde-harness-14` die Jera niet startte).
 - De stand van een sessie die Jera daar startte, kwam als `Klaar` terug. Agents gaan langs dezelfde weg, maar zijn niet gezien: er draaide daar geen sessie met agents.
-- Stoppen en Sluiten doet de dienst daar. Openen legt een SSH-tunnel van het nummer hier naar `localhost` daar en opent `localhost:<nummer>`; is het nummer hier bezet, dan opent Jera `http://<computer>:<nummer>`. Gemeten: 8787 gaf via de tunnel hetzelfde antwoord als daar (403). Een tunnel blijft open zolang Jera draait, en ook daarna: Jera ruimt hem nog niet op.
+- Stoppen en Sluiten doet de dienst daar. Openen legt een SSH-tunnel van het nummer hier naar `localhost` daar en opent `localhost:<nummer>`; is het nummer hier bezet, dan opent Jera `http://<computer>:<nummer>`. Gemeten: 8787 gaf via de tunnel hetzelfde antwoord als daar (403). Een tunnel blijft open zolang Jera draait en gaat dicht als Jera stopt (gemeten met `stop jera`). Wordt Jera hard gestopt, dan blijft hij staan.
 - Een plaatje van een agent-browser daar maakt Jera niet.
 
 ## Nog te meten
