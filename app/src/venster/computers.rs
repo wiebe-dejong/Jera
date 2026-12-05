@@ -12,7 +12,10 @@ const LIJST_ELKE: Duration = Duration::from_secs(10);
 const STAAT_ELKE: Duration = Duration::from_secs(1);
 const POORTEN_RONDES: u64 = 3;
 
-/// Hoe de lijn naar een andere computer erbij staat, voor het bolletje in de wisselaar.
+const LAPTOP: &[u8] = include_bytes!("../../iconen/laptop.svg");
+const WERELDBOL: &[u8] = include_bytes!("../../iconen/wereldbol.svg");
+
+/// Hoe de lijn naar een andere computer erbij staat, voor de kleur van zijn wereldbol.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Lijn {
     Verbonden,
@@ -221,14 +224,16 @@ impl Jera {
         computer.map(afstand::kort).unwrap_or_else(|| "mac".into())
     }
 
-    /// Het bolletje van de lijn: groen verbonden, een hol grijs ringetje bij verbinden, een hol rood ringetje als hij weg is.
-    fn bolletje(lijn: Lijn, th: &Thema) -> Div {
-        let d = div().flex_none().size(px(8.0)).rounded_full();
-        match lijn {
-            Lijn::Verbonden => d.bg(rgb(th.ok)),
-            Lijn::Verbinden => d.border(px(1.5)).border_color(rgb(th.mute)),
-            Lijn::Weg => d.border(px(1.5)).border_color(rgb(th.bad)),
-        }
+    /// Het icoon van een computer: een laptop voor deze Mac in `kleur`, een wereldbol voor een
+    /// andere in de kleur van de lijn: groen verbonden, grijs bij verbinden, rood als hij weg is.
+    fn computer_icoon(&self, computer: Option<&str>, kleur: u32, th: &Thema) -> Svg {
+        let (data, kleur) = match computer.map(|c| self.lijn_van(c)) {
+            None => (LAPTOP, kleur),
+            Some(Lijn::Verbonden) => (WERELDBOL, th.ok),
+            Some(Lijn::Verbinden) => (WERELDBOL, th.mute),
+            Some(Lijn::Weg) => (WERELDBOL, th.bad),
+        };
+        svg().data(data).flex_none().size(px(t::ICOON)).text_color(rgb(kleur))
     }
 
     /// De andere computer die het dringendst op mij wacht, met die status.
@@ -276,7 +281,7 @@ impl Jera {
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(th.ink))
             .when(self.computer_menu, |d| d.bg(rgb(th.sel)))
-            .children(self.computer.as_deref().map(|c| Self::bolletje(self.lijn_van(c), th)))
+            .child(self.computer_icoon(self.computer.as_deref(), th.ink, th))
             .child(div().min_w_0().truncate().child(Self::naam_van(self.computer.as_deref())))
             .child(pijl(PIJL_OPEN, th))
             .tooltip(move |_, cx| cx.new(|_| Tip(vec![volle.clone()])).into())
@@ -293,6 +298,7 @@ impl Jera {
                     .font_weight(FontWeight::NORMAL)
                     .text_color(rgb(th.mute))
                     .hover(|d| d.text_color(rgb(th.ink)))
+                    .child(self.computer_icoon(computer.as_deref(), th.mute, th))
                     .child(Self::naam_van(computer.as_deref()))
                     .child(icoon(status, "tekendraai", th))
                     .tooltip(move |_, cx| cx.new(|_| Tip(vec![regel.clone()])).into())
@@ -333,8 +339,7 @@ impl Jera {
         let rijen = self.alle_computers().into_iter().enumerate().map(|(i, computer)| {
             let gekozen = computer == self.computer;
             let status = self.status_van(computer.as_deref()).unwrap_or(Status::Idle);
-            let lijn = computer.as_deref().map(|c| self.lijn_van(c));
-            let rechts = match lijn {
+            let rechts = match computer.as_deref().map(|c| self.lijn_van(c)) {
                 Some(Lijn::Weg) => t("geen verbinding", "not connected").to_string(),
                 _ => self.aantal_van(computer.as_deref()).to_string(),
             };
@@ -345,7 +350,7 @@ impl Jera {
                 .when(gekozen, |d| d.bg(rgb(th.sel)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent)))
                 .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
                 .child(icoon(status, ("computerdraai", i), th))
-                .children(lijn.map(|l| Self::bolletje(l, th)))
+                .child(self.computer_icoon(computer.as_deref(), th.ink, th))
                 .child(div().flex_1().min_w_0().truncate().child(Self::naam_van(computer.as_deref())))
                 .child(div().flex_none().font_weight(FontWeight::NORMAL).text_color(rgb(th.mute)).child(rechts))
                 .tooltip(move |_, cx| cx.new(|_| Tip(vec![volle.clone()])).into())

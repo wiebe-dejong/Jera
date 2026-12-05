@@ -3,15 +3,15 @@
 Bord: https://claude.ai/artifact/TdkeyANFRxEKq4Z7UMjtjT
 Bron: `keuzebord.html` hiernaast. Ronde 2 van `stijl/andere-computer/`: daar koos ik C, de wisselaar op de kernel-tab. In gebruik (2026-12-05) was die onduidelijk: kernel opent een sessie en het menu ▾ wisselt van computer. Het naamveld bij `+ computer` was afgekapt, en Bestanden op de always on laptop was onduidelijk.
 
-## Stand na ronde 2
+## Stand na ronde 3
 
-Open 0 · deels 0 · later 0 · vast 5. Bouwen.
+Open 0 · deels 0 · later 0 · vast 6. Gebouwd.
 
 ## Vast zonder bord
 
 - Geen vanzelf updaten van Jera op de andere computer.
 - Afgekorte namen (2026-12-05): deze mac wordt `mac`, macbook-pro-2 wordt `mbp-2`, mac-mini wordt `mini`; de volle naam in de tooltip. Ook in de padregel en de foutregel.
-- Het bolletje komt van de pagina van Hidde (`hidde-harness/channels/pagina/pagina.html`, `.verb`): 8 px, `ok` gevuld als er verbinding is, een hol ringetje van 1,5 px in `bad` als die weg is.
+- Het bolletje (sinds 06 D de wereldbol) kwam van de pagina van Hidde (`hidde-harness/channels/pagina/pagina.html`, `.verb`): 8 px, `ok` gevuld als er verbinding is, een hol ringetje van 1,5 px in `bad` als die weg is.
 
 ## 01 Plek van de schakelaar: vast D
 
@@ -25,7 +25,7 @@ Gekozen op 2026-12-05: D, de wisselaar zoals C (blok links, gekozen computer met
 
 ## 02 Verbinding van de gekozen computer: vast A
 
-Gekozen op 2026-12-05: A, het bolletje altijd: groen verbonden, hol grijs ringetje bij verbinden, hol rood ringetje verbroken.
+Gekozen op 2026-12-05: A, het bolletje altijd: groen verbonden, hol grijs ringetje bij verbinden, hol rood ringetje verbroken. Sinds 06 D is het bolletje de wereldbol in dezelfde kleuren.
 
 Ronde 2 (2026-12-05): de oude 02 (bolletje en status) was niet goed genoeg en is opgesplitst in 02 en 03.
 
@@ -51,3 +51,15 @@ Gekozen op 2026-12-05: A, in de menubalk onder Jera › Computers, met de Macs o
 ## 05 Bestanden op de andere computer: vast B
 
 Gekozen op 2026-12-05: B, de projectmap vet als eerste regel van de boom met de korte naam van de computer in mute rechts. Paden in beeld als `~/…`, nooit `/@computer/…`; Openen daar begint in `~/PycharmProjects`.
+
+## 06 Icoon bij de naam: vast D
+
+Gekozen op 2026-12-05: D, een laptop voor deze Mac en een wereldbol voor een andere computer, in ok, mute of bad naar de lijn. De wereldbol neemt de plaats in van het bolletje uit 02.
+
+Ronde 3 (2026-12-05): een icoon voor deze Mac en een voor elke andere computer, in de wisselaar, rechts bij de andere computer en in het menu ▾. 14 px, lijn 1,5 px, in de kleur van de naam.
+
+| | A Laptop en wereldbol (voorstel) | B Laptop en schakel | C Scherm en scherm met pijl | D Wereldbol in plaats van het bolletje | E Zoals nu |
+|---|---|---|---|---|---|
+| mac | laptop | laptop | scherm | laptop | geen |
+| Andere | wereldbol | twee schakels | scherm met pijl ↗ | wereldbol in ok, mute of bad | geen |
+| Bolletje | blijft ervoor | blijft ervoor | blijft ervoor | vervalt: 02 verandert mee | blijft |

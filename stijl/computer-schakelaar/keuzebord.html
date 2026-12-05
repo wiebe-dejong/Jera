@@ -172,7 +172,7 @@ body{margin:0;background:var(--c-bg);color:var(--c-fg);font-family:var(--c-ui);p
 </style>
 <body>
 <div class="app">
-  <header class="top"><h1>Stijl Jera computer-schakelaar</h1><span class="round">Ronde 2</span><span class="prog" id="prog" role="img"></span></header>
+  <header class="top"><h1>Stijl Jera computer-schakelaar</h1><span class="round">Ronde 3</span><span class="prog" id="prog" role="img"></span></header>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Beslisgebieden"></nav>
   <main class="panel" id="panel" role="tabpanel"></main>
 </div>
@@ -189,7 +189,7 @@ const BASE = {
   '--lijn-dikte':'1px','--streep':'2px',
 };
 /* Het voorstel van Claude per gebied: zo staan de andere gebieden getekend zolang er niets gekozen is. */
-const BASECTX = { plek:'D', verb:'altijd', ander:'wacht', toe:'menu', bst:'pad' };
+const BASECTX = { plek:'D', verb:'altijd', ander:'wacht', toe:'menu', bst:'pad', ic:'geen' };
 const PC = 'macbook-pro-2';
 const KORT = 'mbp-2';
 
@@ -201,6 +201,23 @@ const IC = {
   idle:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="idle"><path d="M5 8h6" stroke-width="2" stroke-linecap="round" class="s-mute"/></svg>`,
   weg:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="geen verbinding"><path d="M5 8h6" stroke-width="2" stroke-linecap="round" class="s-mute"/></svg>`,
 };
+/* Het icoon van een computer: lok is deze Mac, ver een andere. */
+const svgC = (d,lab,kl='') => `<svg class="ck-ic" viewBox="0 0 16 16" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${lab}" style="stroke:${kl||'currentColor'}">${d}</svg>`;
+const LAPTOP = `<path d="M3.5 4h9a.5.5 0 0 1 .5.5V11H3V4.5a.5.5 0 0 1 .5-.5z"/><path d="M1.5 12.5h13"/>`;
+const BOL = `<circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><path d="M8 2c-2.2 2.4-2.2 9.6 0 12M8 2c2.2 2.4 2.2 9.6 0 12"/>`;
+const SCHAKEL = `<path d="M6.8 9.2l2.4-2.4"/><path d="M7.3 4.7l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9"/><path d="M8.7 11.3l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9"/>`;
+const SCHERM = `<rect x="2" y="3" width="12" height="8.5" rx=".5"/><path d="M5.5 14h5"/>`;
+const SCHERM_VER = `<rect x="2" y="3" width="12" height="8.5" rx=".5"/><path d="M5.5 14h5"/><path d="M6.5 9l3-3M7 6h2.5v2.5"/>`;
+function comp(c,wie,st){
+  if(c.ic==='geen') return '';
+  if(c.ic==='bol') return wie==='lok' ? svgC(LAPTOP,'deze mac') : svgC(BOL,'andere computer');
+  if(c.ic==='schakel') return wie==='lok' ? svgC(LAPTOP,'deze mac') : svgC(SCHAKEL,'andere computer');
+  if(c.ic==='scherm') return wie==='lok' ? svgC(SCHERM,'deze mac') : svgC(SCHERM_VER,'andere computer');
+  if(c.ic==='vervang') return wie==='lok' ? svgC(LAPTOP,'deze mac') : svgC(BOL,'andere computer',`var(--${st==='weg'?'bad':st==='verbinden'?'mute':'ok'})`);
+  return '';
+}
+/* Bij 'vervang' neemt het icoon de plaats van het bolletje. */
+const dotOf = (c,html) => c.ic==='vervang' ? '' : html;
 const WACHT = st => st==='vraag' || st==='slot';
 
 /* Sessies. Deze Mac: webshop en frontend. macbook-pro-2: hidde-harness. */
@@ -242,7 +259,7 @@ function wissel(c,s,open){
   const st = pcStand(s), op = opPC(s);
   const dot = st==='weg' ? '<i class="dot uit"></i>' : st==='verbinden' ? '<i class="dot zoek"></i>' : '<i class="dot"></i>';
   let pcTeken = '', pcNaam = KORT, streep = '';
-  if(c.verb==='altijd') pcTeken = dot;
+  if(c.verb==='altijd') pcTeken = dotOf(c,dot);
   if(c.verb==='storing'){ if(st!=='bezig' && st!=='slot') pcTeken = dot; if(st==='weg') pcNaam = `<span class="verbr">${KORT}</span>`; }
   if(c.verb==='streep' && op) streep = `;border-top-color:var(--${st==='weg'?'bad':st==='verbinden'?'mute':'ok'})`;
   const pcIc = WACHT(st) ? IC[st] : '';
@@ -251,16 +268,16 @@ function wissel(c,s,open){
     const b = (on,inh,tt) => `<button type="button" title="${tt}"${on?' class="on"':''}>${inh}</button>`;
     return `<div class="sw" style="flex:1;margin:0 0 0 2px;gap:18px">${b(!op,`mac${IC.vraag}`,'deze mac')}${b(op,`${pcTeken}${pcNaam}${pcIc}`,PC)}<button type="button" class="plus" style="margin-left:auto;padding-right:var(--tab-pad)${open?';color:var(--ink)':''}">▾</button></div>`;
   }
-  const naam = op ? `${pcTeken}${pcNaam}` : 'mac';
+  const naam = op ? `${pcTeken}${comp(c,'ver',st)}${pcNaam}` : `${comp(c,'lok')}mac`;
   let ander = '';
   if(c.ander==='altijd') ander = op ? `mac${IC.vraag}` : pcAnder;
-  if(c.ander==='wacht') ander = op ? `mac${IC.vraag}` : (pcIc ? `${KORT}${pcIc}` : '');
+  if(c.ander==='wacht') ander = op ? `${comp(c,'lok')}mac${IC.vraag}` : (pcIc ? `${comp(c,'ver',st)}${KORT}${pcIc}` : '');
   return `<button type="button" class="ck-kern" title="${op?PC:'deze mac'}" style="flex:1;font-weight:700${open?';background:var(--sel)':''}${streep}">${naam} ▾<span style="margin-left:auto;display:flex;gap:7px;align-items:center;color:var(--mute);font-weight:400">${ander}</span></button>`;
 }
 function kiesMenu(c,s){
   const rij = (t,n,sel) => `<button type="button" class="ck-row${sel?' is-sel':''}">${t}<span class="ck-t"></span><span class="ck-m">${n}</span></button>`;
-  const extra = s==='toevoegen' ? `<button type="button" class="ck-row"><i class="dot" style="background:none"></i><span class="ck-t">+ mini</span><span class="ck-m">mac-mini</span></button><div class="lijn"></div><div class="ck-in vol">&gt;<i></i></div>` : `<button type="button" class="ck-row"><i class="dot"></i><span class="ck-t">mini</span><span class="ck-m">1</span></button>`;
-  return `<div class="ck-pop" style="left:68px;width:236px">${rij(`${IC.vraag}mac`,2,!opPC(s))}${rij(`<i class="dot"></i>mbp-2${s==='wacht'?IC.slot:''}`,3,opPC(s))}${extra}</div>`;
+  const extra = s==='toevoegen' ? `<button type="button" class="ck-row"><i class="dot" style="background:none"></i><span class="ck-t">+ mini</span><span class="ck-m">mac-mini</span></button><div class="lijn"></div><div class="ck-in vol">&gt;<i></i></div>` : `<button type="button" class="ck-row">${IC.klaar}${dotOf(c,'<i class="dot"></i>')}${comp(c,'ver','bezig')}<span class="ck-t">mini</span><span class="ck-m">1</span></button>`;
+  return `<div class="ck-pop" style="left:68px;width:236px">${rij(`${IC.vraag}${comp(c,'lok')}mac`,2,!opPC(s))}${rij(`${IC[s==='wacht'?'slot':'bezig']}${dotOf(c,'<i class="dot"></i>')}${comp(c,'ver','bezig')}mbp-2`,3,opPC(s))}${extra}</div>`;
 }
 function titelbalk(c,s){
   const op = opPC(s), weg = LOS(s);
@@ -379,10 +396,19 @@ const TABS = [
  {k:'B',name:'Naam van de computer bij de hoofdmap',ctx:{bst:'kop'},spec:[['Eerste regel','de projectmap vet, '+KORT+' in mute rechts'],['Boom','zoals op deze Mac']]},
  {k:'C',name:'Alleen de schakelaar',ctx:{bst:'niets'},spec:[['Bestanden','zoals op deze Mac'],['Herkennen','alleen aan de schakelaar bovenin']]},
 ]},
+{id:'ic',name:'Icoon bij de naam',scenes:[['remote',`${KORT} gekozen, op mac wacht een sessie`],['wacht',`mac gekozen, op ${KORT} wacht een sessie`],['kies','▾ open'],['weg',`${KORT} niet bereikbaar`]],
+ notes:[['Waar','in de wisselaar, rechts bij de andere computer en in het menu ▾'],['Kleur','in de kleur van de naam: ink als gekozen, mute rechts'],['Maat','14 px, lijn 1,5 px, zoals de andere iconen'],['Lokaal','alleen deze Mac; elke andere computer krijgt het remote-icoon']],
+ opts:[
+ {k:'A',name:'Laptop en wereldbol',voor:1,ctx:{ic:'bol'},spec:[['mac','laptop'],['Andere','wereldbol'],['Bolletje','blijft ervoor']]},
+ {k:'B',name:'Laptop en schakel',ctx:{ic:'schakel'},spec:[['mac','laptop'],['Andere','twee schakels: via de lijn'],['Bolletje','blijft ervoor']]},
+ {k:'C',name:'Scherm en scherm met pijl',ctx:{ic:'scherm'},spec:[['mac','scherm'],['Andere','scherm met pijl ↗'],['Bolletje','blijft ervoor']]},
+ {k:'D',name:'Wereldbol in plaats van het bolletje',ctx:{ic:'vervang'},spec:[['mac','laptop'],['Andere','wereldbol in ok, mute of bad, naar de lijn'],['Bolletje','vervalt: 02 verandert mee']]},
+ {k:'E',name:'Zoals nu: geen icoon',ctx:{ic:'geen'},spec:[['Ter vergelijking','wat je nu hebt']]},
+]},
 ];
 
 /* ================= STAND (per ronde bijwerken) ================= */
-const CHOSEN = {plek:'D', verb:'A', ander:'B', toe:'A', bst:'B'};   /* tab-id: letter */
+const CHOSEN = {plek:'D', verb:'A', ander:'B', toe:'A', bst:'B', ic:'D'};   /* tab-id: letter */
 const LATER = {};
 
 /* ================= ENGINE ================= */
