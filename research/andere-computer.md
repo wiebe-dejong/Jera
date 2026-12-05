@@ -74,6 +74,15 @@ Een pad op een andere computer staat in Jera als `/@computer/pad` (`plek.rs`); e
 - Stoppen en Sluiten doet de dienst daar. Openen legt een SSH-tunnel van het nummer hier naar `localhost` daar en opent `localhost:<nummer>`; is het nummer hier bezet, dan opent Jera `http://<computer>:<nummer>`. Gemeten: 8787 gaf via de tunnel hetzelfde antwoord als daar (403). Een tunnel blijft open zolang Jera draait en gaat dicht als Jera stopt (gemeten met `stop jera`). Wordt Jera hard gestopt, dan blijft hij staan.
 - Een plaatje van een agent-browser daar maakt Jera niet.
 
+## Uitgebracht: 0.3.0 (2026-12-05)
+
+- Versie 0.3.0 staat als release op GitHub; Jera op deze Mac haalt hem bij de volgende start.
+- Op de always on laptop staat Jera.app 0.3.0 zonder het installatiescript, dat Jera.app aan het eind opent: zelf gedownload, het controlegetal uit `installeer.sh` nagekeken en in `/Applications` gezet. Zo ging er geen venster open op het scherm daar.
+- De eerste `jera --koppel` met Jera.app startte de dienst als `local.jera.dienst` in `gui/501`. Jera hier zonder `JERA_DAAR` startte er Claude in `~/PycharmProjects`; de stand kwam als `Klaar` terug, een paar seconden na de start.
+- De test-dienst (`local.jera-test.dienst`) is uit launchd gehaald en zijn plist weg. De test-build staat nog in `Application Support/Jera-test` daar, voor een volgende proef met `JERA_DAAR`.
+- Na een update moet de dienst daar opnieuw starten om de nieuwe code te draaien, en dat stopt de sessies die hij vasthoudt. Jera.app daar haalt een update alleen bij een start met venster, en daar opent niemand een venster: een nieuwe versie zet ik er nu met de hand neer.
+- Eén keer, in de eerste run met het venster, stond de sessie na 25 s niet meer in de lijst. Bij de tweede run bleef ze staan. Waarom de eerste verdween, weet ik niet.
+
 ## Nog te meten
 
 - Of Jera zonder venster als app in de ingelogde gebruiker de pty's houdt als deze Mac weg is, en wat er gebeurt bij slaap van de andere computer.
