@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stijl Jera andere computer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400;500&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<style>
+/* VOICE werk: een keuzebord zoals de andere borden van Jera
+   IDEA het venster van Jera zelf, met de always on laptop erin
+   PICTURE per concept het echte venster op ware grootte, geschaald naar de breedte
+   COLOUR bord in de kleuren van de borden, venster in de tokens van stijl/design-system (donker)
+   TYPE Geist voor het bord, JetBrains Mono voor Jera
+   LAYOUT tabs per gebied bovenaan, per concept een rij met spec en het venster eronder */
+
+/* ================= BORD (niet aanpassen) ================= */
+:root{
+  --c-bg:#F1F2EE; --c-fg:#18201B; --c-mute:#5F6862; --c-line:#D9DDD5; --c-card:#FFFFFF; --c-acc:#2D6A45; --c-sel:#1D3A2A; --c-on-sel:#FFFFFF;
+  --c-vast:#2D6A45; --c-vast-bg:#E3ECE2; --c-vast-line:#C3D6C4;
+  --c-ui:"Geist",system-ui,-apple-system,sans-serif; --c-mono:"Geist Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--c-bg:#111412;--c-fg:#E7EBE6;--c-mute:#97A099;--c-line:#2A302C;--c-card:#191D1A;--c-acc:#A8D5E5;--c-sel:#E7EBE6;--c-on-sel:#111412;--c-vast:#8FC79F;--c-vast-bg:#18251D;--c-vast-line:#2C4234;color-scheme:dark}}
+:root[data-theme="dark"]{--c-bg:#111412;--c-fg:#E7EBE6;--c-mute:#97A099;--c-line:#2A302C;--c-card:#191D1A;--c-acc:#A8D5E5;--c-sel:#E7EBE6;--c-on-sel:#111412;--c-vast:#8FC79F;--c-vast-bg:#18251D;--c-vast-line:#2C4234;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--c-bg);color:var(--c-fg);font-family:var(--c-ui);padding-inline:24px;padding-block:28px 96px;overflow-x:clip}
+@media (max-width:620px){body{padding-inline:16px}}
+.app{max-width:1480px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}
+.top h1{font-weight:500;font-size:26px;letter-spacing:-.02em;margin:0}
+.round{font-family:var(--c-mono);font-size:12px;padding:3px 8px;border:1px solid var(--c-line);border-radius:3px;color:var(--c-mute)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px 22px;position:sticky;top:0;z-index:20;background:var(--c-bg);padding-block:10px;border-bottom:1px solid var(--c-line)}
+@media (max-width:900px){.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}.tg{flex-wrap:nowrap}}
+.tab{flex:none;font:500 13px var(--c-ui);color:var(--c-fg);background:var(--c-card);border:1px solid var(--c-line);border-radius:3px;padding:6px 10px;cursor:pointer;display:flex;gap:6px;align-items:baseline;min-height:32px}
+.tab span{font-family:var(--c-mono);font-size:11px;color:var(--c-mute)}
+.tile{display:inline-block;flex:none;width:9px;height:9px;border:1.5px solid var(--tc);border-radius:1px;align-self:center}
+[data-st]{--tc:var(--c-mute)}
+[data-st="vast"],[data-st="deels"]{--tc:var(--c-vast)}
+[data-st="vast"] .tile,.tile[data-st="vast"]{background:var(--tc)}
+[data-st="deels"] .tile,.tile[data-st="deels"]{background:linear-gradient(135deg,var(--tc) 50%,transparent 50%)}
+[data-st="later"] .tile,.tile[data-st="later"]{background:linear-gradient(var(--tc),var(--tc)) center/100% 1.5px no-repeat}
+.tg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tgl{flex:none;font:500 11px var(--c-mono);color:var(--c-mute);padding-right:4px}
+.tgl b{font-weight:500;color:var(--c-fg)}
+.tab[data-st="vast"],.tab[data-st="deels"]{background:var(--c-vast-bg);border-color:var(--c-vast-line)}
+.tk{font:500 11px var(--c-mono);padding:1px 5px;border-radius:2px;background:var(--c-card);color:var(--c-vast);border:1px solid var(--c-vast-line);white-space:nowrap}
+.prog{display:flex;gap:3px;align-items:center;align-self:center;margin-left:auto}
+.prog .tile{width:11px;height:11px}
+.tab:hover{border-color:var(--c-fg)}
+.tab[aria-selected="true"]{background:var(--c-sel);color:var(--c-on-sel);border-color:var(--c-sel);--tc:currentColor}
+.tab[aria-selected="true"] span{color:inherit;opacity:.7}
+.tab[aria-selected="true"] .tk{background:transparent;color:inherit;border-color:currentColor}
+.tab:focus-visible{outline:2px solid var(--c-acc);outline-offset:2px}
+.panel{display:flex;flex-direction:column;gap:28px}
+.opts{display:flex;flex-direction:column;gap:56px}
+.phd{display:flex;flex-direction:column;gap:12px}
+.phd-t{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.phd-n{font:500 13px var(--c-mono);color:var(--c-mute)}
+.phd h2{font:500 32px/1.1 var(--c-ui);letter-spacing:-.02em;margin:0}
+@media (max-width:620px){.phd h2{font-size:26px}}
+.stc{display:inline-flex;align-items:center;gap:7px;font:500 12px var(--c-mono);padding:5px 9px;border-radius:3px;border:1px solid var(--c-line);color:var(--c-mute)}
+.stc[data-st="vast"]{background:var(--c-vast-bg);border-color:var(--c-vast-line);color:var(--c-vast)}
+.opt{display:flex;flex-direction:column;gap:14px}
+.opt-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;border-top:1px solid var(--c-line);padding-top:18px}
+.opt-k{font:600 22px var(--c-ui);width:26px}
+.opt-n{font:400 22px var(--c-ui);margin:0;letter-spacing:-.01em}
+.voor{font:500 12px var(--c-mono);color:var(--c-vast);border:1px solid var(--c-vast-line);background:var(--c-vast-bg);border-radius:3px;padding:2px 7px}
+.spec{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:var(--c-mute);margin:0}
+.spec div{display:flex;gap:6px;align-items:baseline;min-width:0}
+.spec dt{font-weight:500;color:var(--c-fg);white-space:nowrap}
+.spec dd{margin:0;font-family:var(--c-mono);font-size:12px}
+.frs{display:flex;flex-direction:column;gap:16px}
+.fr{background:var(--c-card);border:1px solid var(--c-line);border-radius:8px;overflow:hidden;min-width:0;max-width:1242px}
+.bar{height:28px;display:flex;align-items:center;gap:6px;padding-inline:10px;border-bottom:1px solid var(--c-line);font:11px var(--c-mono);color:var(--c-mute)}
+.bar b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp{overflow:hidden;position:relative}
+
+/* ================= OBJECT: Jera, uit stijl/design-system/tokens.json (donker) ================= */
+.site{background:var(--bg);color:var(--ink);font:400 12.5px/1.3 var(--font-mono);-webkit-font-smoothing:antialiased;text-align:left}
+.site *,.site *::before,.site *::after{box-sizing:border-box}
+.site :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+.ck-ic{flex:none;display:block;width:var(--icoon);height:var(--icoon)}
+.s-ok{stroke:var(--ok)}.s-bad{stroke:var(--bad)}.s-mute{stroke:var(--mute)}
+.f-warn{fill:var(--warn)}.f-bad{fill:var(--bad)}
+.ck-q{fill:var(--bg);font:700 11px system-ui,sans-serif}
+@keyframes ck-draai{to{transform:rotate(360deg)}}
+.ck-spin{animation:ck-draai 1.1s linear infinite}
+@media (prefers-reduced-motion:reduce){.ck-spin{animation:none}}
+.win{position:relative;height:500px;display:flex;flex-direction:column;overflow:hidden}
+.ck-top{flex:none;display:flex;align-items:stretch;height:var(--h-titelbalk);background:var(--bar);border-bottom:var(--lijn-dikte) solid var(--line);white-space:nowrap;overflow:hidden}
+.ck-vast{flex:none;display:flex;align-items:stretch;min-width:var(--b-kolom);padding-left:var(--tab-pad);border-right:var(--lijn-dikte) solid var(--line)}
+.ck-lights{display:flex;align-items:center;gap:8px;margin-right:16px}
+.ck-lights i{display:block;width:12px;height:12px;border-radius:50%}
+.ck-tab,.ck-kern{flex:none;display:flex;align-items:center;gap:8px;margin-bottom:-1px;padding:0 var(--tab-pad);border-left:var(--lijn-dikte) solid var(--line);border-top:var(--streep) solid transparent;color:var(--mute)}
+.ck-kern{color:var(--ink)}
+.ck-vast .ck-kern:last-child{flex:1}
+.ck-tab[aria-current],.ck-kern[aria-current]{background:var(--bg);color:var(--ink);font-weight:700;border-top-color:var(--accent)}
+.ck-tab span{font-weight:400;color:var(--mute)}
+.ck-tab .pc{font-size:11px}
+.rune{font-weight:700;color:var(--ink)}
+.is-weg,.is-weg .rune{color:var(--mute)}
+.ck-groep2{display:flex;margin-left:28px;border-left:var(--lijn-dikte) solid var(--line-strong)}
+.lijf{flex:1;display:flex;min-height:0}
+.ck-kolom{flex:none;width:var(--b-kolom);display:flex;flex-direction:column;background:var(--bar);border-right:var(--lijn-dikte) solid var(--line)}
+.ck-sw{flex:none;display:flex;gap:18px;height:var(--h-schakelaar);padding:0 var(--pad);border-bottom:var(--lijn-dikte) solid var(--line)}
+.ck-sw button{border-top:var(--streep) solid transparent;border-bottom:var(--streep) solid transparent;color:var(--mute)}
+.ck-sw button[aria-pressed="true"]{color:var(--ink);font-weight:700;border-bottom-color:var(--accent)}
+.ck-grp{display:flex;align-items:center;height:calc(var(--h-rij) + 2px);margin-top:8px;padding-left:var(--pad);color:var(--mute)}
+.ck-grp b{flex:1;font-weight:400}
+.ck-grp button{width:32px;height:100%;text-align:center}
+.ck-row{display:flex;align-items:center;gap:var(--gap);width:100%;height:var(--h-rij);padding:0 var(--pad)}
+.ck-row.is-sel{background:var(--sel);font-weight:700;box-shadow:inset var(--streep) 0 var(--accent)}
+.ck-row.is-idle{color:var(--mute)}
+.ck-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ck-m{flex:none;color:var(--mute);font-weight:400}
+.ck-oud{margin-top:auto;display:flex;align-items:center;height:var(--h-rij);padding:0 var(--pad);border-top:var(--lijn-dikte) solid var(--line);color:var(--mute)}
+.ck-knop{flex:none;display:inline-flex;align-items:center;height:var(--h-knop);padding:0 8px;border:var(--lijn-dikte) solid var(--line-strong);font-weight:400}
+.midden{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.ck-term{flex:1;min-height:0;padding:12px var(--tab-pad);font:400 12.5px/1.55 var(--font-mono);white-space:nowrap;overflow:hidden}
+.ck-term b{font-weight:700}
+.ck-term .m{color:var(--mute)}.ck-term .g{color:var(--term-green)}.ck-term .acc{color:var(--term-accent)}
+.ck-term .sp{margin-top:1.55em}.ck-term .i2{padding-left:2ch}
+.ck-term.is-dof>*{opacity:.45}
+.ck-in{display:flex;align-items:center;gap:1ch;height:var(--h-invoer);margin-top:1.55em;padding:0 10px;border:var(--lijn-dikte) solid var(--line-strong)}
+.ck-in i{display:block;width:.6em;height:1.25em;background:var(--ink)}
+.ck-term .ck-fout{opacity:1;display:flex;align-items:center;gap:12px;height:var(--h-invoer);margin-top:1.55em;padding:0 10px;border:var(--lijn-dikte) solid var(--line-strong);color:var(--ink)}
+.tmux{display:flex;justify-content:space-between;margin:1.55em calc(-1 * var(--tab-pad)) 0;padding:0 var(--tab-pad);background:#2f6f3f;color:#e9f5ec}
+.ck-leeg{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:var(--pad);padding:var(--pad) var(--tab-pad);color:var(--mute)}
+.ck-sb{flex:none;display:flex;height:var(--h-rij);border-top:var(--lijn-dikte) solid var(--line)}
+.ck-sb .sv{margin-left:auto;display:flex;align-items:center;gap:6px;padding:0 var(--tab-pad);border-left:var(--lijn-dikte) solid var(--line);color:var(--mute)}
+.ck-sb .sv b{color:var(--ink)}
+.ck-sb .sv[aria-pressed="true"]{color:var(--ink);box-shadow:inset 0 var(--streep) var(--accent)}
+.lade{position:absolute;right:0;bottom:var(--h-rij);width:430px;background:var(--bg);border:var(--lijn-dikte) solid var(--line-strong);border-bottom:0;z-index:5;padding-bottom:8px}
+.lade .ck-grp:first-child{margin-top:4px}
+.ck-poort{flex:none;width:12ch;white-space:nowrap;font-weight:700;font-variant-numeric:tabular-nums}
+.ck-poort span{color:var(--mute);font-weight:400}
+.ck-wie{flex:1 1 0;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+.ck-pop{position:absolute;top:calc(var(--h-titelbalk) - 1px);width:380px;background:var(--bg);border:var(--lijn-dikte) solid var(--line-strong);z-index:6}
+.ck-pop .ck-row{gap:var(--gap)}
+.ck-pop .twee{height:auto;padding-block:5px;flex-direction:column;align-items:flex-start;gap:1px}
+.ck-pop .twee small{font-size:11px;color:var(--mute);font-weight:400}
+.ck-pop .lijn{border-top:var(--lijn-dikte) solid var(--line)}
+.ck-zoek{display:flex;align-items:center;gap:1ch;height:var(--h-invoer);margin:6px var(--pad);padding:0 10px;border:var(--lijn-dikte) solid var(--line-strong);color:var(--mute)}
+.ck-zoek i{display:block;width:.6em;height:1.25em;background:var(--ink)}
+.ck-pop .ck-sw{height:var(--h-schakelaar)}
+@media (prefers-reduced-motion:reduce){.site *{animation:none !important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top"><h1>Stijl Jera andere computer</h1><span class="round">Ronde 1</span><span class="prog" id="prog" role="img"></span></header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Beslisgebieden"></nav>
+  <main class="panel" id="panel" role="tabpanel"></main>
+</div>
+<script>
+{
+/* ================= OBJECT: data ================= */
+const BASE = {
+  '--bg':'#0e1013','--bar':'#14171b','--line':'#23272e','--line-strong':'#333944','--ink':'#d5d9e0','--mute':'#8a93a2','--sel':'#1c2129',
+  '--accent':'#a8d5e5','--ok':'#4fcb7c','--warn':'#f2cc60','--bad':'#ff6b6b',
+  '--term-green':'#5fd7a7','--term-accent':'#f2cc60',
+  '--font-mono':'JetBrains Mono,ui-monospace,Menlo,monospace',
+  '--pad':'12px','--tab-pad':'14px','--gap':'9px','--hoek':'0px',
+  '--h-rij':'26px','--h-titelbalk':'40px','--h-schakelaar':'30px','--h-invoer':'32px','--h-knop':'20px','--icoon':'14px','--b-kolom':'290px',
+  '--lijn-dikte':'1px','--streep':'2px',
+};
+/* Het voorstel van Claude per gebied: zo staan de andere gebieden getekend zolang er niets gekozen is. */
+const BASECTX = { plek:'groep', weg:'dof', open:'groep', poort:'zelfde', buiten:'tmux' };
+const PC = 'macbook-pro-2';
+
+const IC = {
+  bezig:`<svg class="ck-ic ck-spin" viewBox="0 0 16 16" fill="none" role="img" aria-label="bezig"><circle cx="8" cy="8" r="6" stroke-width="2" opacity=".3" class="s-ok"/><path d="M8 2a6 6 0 0 1 6 6" stroke-width="2" stroke-linecap="round" class="s-ok"/></svg>`,
+  vraag:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="wacht op antwoord"><circle cx="8" cy="8" r="7.5" class="f-warn"/><text x="8" y="12" text-anchor="middle" class="ck-q">?</text></svg>`,
+  slot:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="wacht op toestemming"><rect x="2.5" y="7" width="11" height="8" rx="1.5" class="f-bad"/><path d="M5 7V5a3 3 0 0 1 6 0v2" stroke-width="1.8" class="s-bad"/></svg>`,
+  klaar:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="net klaar"><path d="M3 8.5l3.2 3.2L13 4.8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="s-ok"/></svg>`,
+  idle:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="idle"><path d="M5 8h6" stroke-width="2" stroke-linecap="round" class="s-mute"/></svg>`,
+  weg:`<svg class="ck-ic" viewBox="0 0 16 16" fill="none" role="img" aria-label="geen verbinding"><path d="M5 8h6" stroke-width="2" stroke-linecap="round" class="s-mute"/></svg>`,
+};
+
+/* Sessies. Deze Mac: webshop en jera. macbook-pro-2: hidde-harness (met de hoofdsessie van Hidde, in tmux, niet door Jera gestart) en acquisitie-platform. */
+const LOKAAL = [{map:'webshop/',rows:[['bezig','KPI-kaarten responsive maken',1],['vraag','Bug in csv-export']]},{map:'frontend/',rows:[['klaar','Testomgeving opzetten']]}];
+const VER = [{map:'hidde-harness/',rows:[['idle','hidde-harness-66',0,'buiten'],['bezig','Weekrapport acquisitie in Numbers',1],['klaar','Agenda van morgen klaarzetten']]},{map:'channels/pagina/',rows:[['slot','Pagina: berichten per gesprek']]}];
+
+const L = () => `<span class="ck-lights" aria-hidden="true"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></span>`;
+const tab = (ic,naam,n,cur,extra='') => `<button type="button" class="ck-tab"${cur?' aria-current="page"':''}>${ic?IC[ic]:''}${naam}${extra} <span>${n}</span></button>`;
+const kern = (naam,ic,o={}) => `<button type="button" class="ck-kern${o.weg?' is-weg':''}"${o.cur?' aria-current="page"':''}><b class="rune">ᛃ</b>${naam}${ic?IC[ic]:''}${o.na||''}</button>`;
+const plus = (on) => `<button type="button" class="ck-tab"${on?' style="color:var(--ink);background:var(--bg)"':''}>+ map</button>`;
+
+function titelbalk(c,s){
+  const weg = s==='weg', ver = s!=='lokaal' && !(weg && c.weg==='in');
+  const pcSt = weg ? 'weg' : 'bezig';
+  const lok = [tab('vraag','webshop',3,!ver),tab('klaar','jera',1,false)];
+  const re = [tab(weg?'weg':'slot','hidde-harness',4,ver),tab(weg?'weg':'idle','acquisitie-platform',1,false)];
+  const op = s==='openen';
+  if(c.plek==='kern2'){
+    const pc = ' <i class="pc">'+PC+'</i>';
+    const re2 = [tab(weg?'weg':'slot','hidde-harness',4,ver,pc),tab(weg?'weg':'idle','acquisitie-platform',1,false,pc)];
+    return `<div class="ck-top"><div class="ck-vast">${L()}${kern('kernel','klaar')}${kern(PC,pcSt,{weg})}</div>${lok.join('')}${weg&&c.weg==='in'?'':re2.join('')}${plus(op)}</div>`;
+  }
+  if(c.plek==='wissel'){
+    const naam = ver ? PC : 'kernel';
+    const ander = ver ? IC.vraag : (weg?IC.weg:IC.bezig);
+    return `<div class="ck-top"><div class="ck-vast">${L()}${kern(naam+' ▾',ver?pcSt:'klaar',{na:`<span style="margin-left:auto;display:flex;gap:6px;align-items:center;color:var(--mute);font-weight:400">${ander}</span>`,weg:weg&&ver})}</div>${(ver?re:lok).join('')}${plus(op)}</div>`;
+  }
+  /* groep */
+  const r = weg && c.weg==='in' ? '' : re.join('');
+  return `<div class="ck-top"><div class="ck-vast">${L()}${kern('kernel','klaar')}</div>${lok.join('')}${plus(false)}<div class="ck-groep2">${kern(PC,pcSt,{weg})}${r}${r?plus(op):''}</div></div>`;
+}
+
+function rij([st,t,sel,soort],c,s){
+  const weg = s==='weg';
+  const ic = weg ? 'weg' : st;
+  let na = '';
+  if(soort==='buiten'){
+    if(c.buiten==='tmux') na = `<span class="ck-m">tmux</span>`;
+    if(c.buiten==='over') na = `<span class="ck-knop">overnemen</span>`;
+  }
+  const kies = s==='buiten' ? soort==='buiten' && c.buiten!=='status' : sel;
+  return `<button type="button" class="ck-row${kies?' is-sel':''}${(ic==='idle'||weg)&&!kies?' is-idle':''}">${IC[ic]}<span class="ck-t">${t}</span>${na}</button>`;
+}
+function kolom(c,s){
+  const ver = s!=='lokaal' && !(s==='weg' && c.weg==='in');
+  const g = ver ? VER : LOKAAL;
+  return `<div class="ck-kolom"><div class="ck-sw"><button type="button" aria-pressed="true">sessies</button><button type="button">bestanden</button></div>${g.map(x=>`<div class="ck-grp"><b>${x.map}</b><button type="button">+</button></div>${x.rows.map(r=>rij(r,c,s)).join('')}`).join('')}<div class="ck-oud">oud</div></div>`;
+}
+
+const T_VER = `<div class="m">&gt; maak het weekrapport voor acquisitie in Numbers, met de leads van deze week</div>
+<div class="sp"><span class="g">⏺</span> <b>Bash</b>(python scripts/leads.py --week 49)</div><div class="i2 m">⎿ 37 leads, 12 nieuw</div>
+<div class="sp"><span class="g">⏺</span> <b>computer-use</b> - screenshot (MCP)</div><div class="i2 m">⎿ Numbers is open met acquisitie-week-49.numbers</div>
+<div class="sp"><span class="g">⏺</span> <b>computer-use</b> - left_click (412, 288) (MCP)</div>
+<div class="sp acc">✻ Invullen… <span class="m">(41s · esc to interrupt)</span></div>`;
+const T_LOK = `<div class="m">&gt; maak de kpi-kaarten responsive op telefoon</div>
+<div class="sp"><span class="g">⏺</span> <b>Update</b>(frontend/components/KpiCards.tsx)</div><div class="i2 m">⎿ Updated with 1 addition and 1 removal</div>
+<div class="sp"><span class="g">⏺</span> <b>Bash</b>(npm run dev)</div><div class="i2 m">⎿ ready on http://localhost:3000</div>
+<div class="sp acc">✻ Kijken… <span class="m">(12s · esc to interrupt)</span></div>`;
+const T_HIDDE = `<div class="m">← pagina: wat staat er morgen in de agenda?</div>
+<div class="sp"><span class="g">⏺</span> <b>Read</b>(agenda/2026-12-06.md)</div><div class="i2 m">⎿ Read 14 lines</div>
+<div class="sp"><span class="g">⏺</span> Morgen om 10:00 het gesprek met Blauw, om 14:00 de demo van acquisitie-platform.</div>
+<div class="sp"><span class="g">⏺</span> <b>pagina</b> - antwoord (MCP)</div>`;
+const IN = `<div class="ck-in">&gt;<i></i></div>`;
+
+function term(c,s){
+  if(s==='weg'){
+    if(c.weg==='leeg') return `<div class="ck-leeg">Geen verbinding met ${PC}. Staat hij aan?<span class="ck-knop">opnieuw verbinden</span></div>`;
+    if(c.weg==='in') return `<div class="ck-term">${T_LOK}${IN}</div>`;
+    return `<div class="ck-term is-dof">${T_VER}<div class="ck-fout">Geen verbinding met ${PC}. Staat hij aan?</div></div>`;
+  }
+  if(s==='lokaal') return `<div class="ck-term">${T_LOK}${IN}</div>`;
+  if(s==='buiten'){
+    if(c.buiten==='tmux') return `<div class="ck-term">${T_HIDDE}${IN}<div class="tmux"><span>[hidde] 0:zsh*</span><span>"${PC}" 22:41</span></div></div>`;
+    if(c.buiten==='over') return `<div class="ck-leeg">Deze sessie draait buiten Jera.<span class="ck-knop">overnemen</span></div>`;
+  }
+  return `<div class="ck-term">${T_VER}${IN}</div>`;
+}
+
+function poorten(c){
+  const rows = {
+    zelfde:[[`3000<span> → 3001</span>`,'next dev','Weekrapport acquisitie','openen'],['8000','uvicorn api:app','Pagina: berichten','openen']],
+    tailscale:[['3000','next dev','Weekrapport acquisitie',''],['8000','uvicorn api:app','Pagina: berichten','openen']],
+    vraag:[['3000','next dev','Weekrapport acquisitie','doorsturen'],['8000','uvicorn api:app','Pagina: berichten','openen']],
+  }[c.poort];
+  const ip = c.poort==='tailscale' ? ['127.0.0.1','0.0.0.0'] : ['',''];
+  return `<div class="lade"><div class="ck-grp"><b>Poorten</b></div>${rows.map((r,i)=>`<div class="ck-row"><span class="ck-poort">${r[0]}</span><span class="ck-t" style="flex:0 1 auto">${r[1]}</span>${ip[i]?`<span class="ck-m">${ip[i]}</span>`:''}<span class="ck-wie">${r[2]}</span>${r[3]?`<span class="ck-knop">${r[3]}</span>`:''}</div>`).join('')}</div>`;
+}
+
+function openen(c){
+  const left = {groep:1040,kern2:1035,wissel:640}[c.plek] ?? 1040;
+  const top2 = `<button type="button" class="ck-row">open</button><button type="button" class="ck-row">clone repository</button>`;
+  const ver = [['blauw-research','~/PycharmProjects/blauw-research'],['acquisitie-platform','~/PycharmProjects/acquisitie-platform'],['agent-onderzoek','~/PycharmProjects/agent-onderzoek']];
+  const lok = [['webshop','~/Downloads/code/webshop'],['jera','~/Downloads/code/jera']];
+  const r = (x,i,pre='') => `<button type="button" class="ck-row twee${i===0?' is-sel':''}">${x[0]}<small>${pre}${x[1]}</small></button>`;
+  let body;
+  if(c.open==='schakel') body = `<div class="ck-sw"><button type="button">deze mac</button><button type="button" aria-pressed="true">${PC}</button></div>${top2}<div class="lijn"></div><div class="ck-zoek"><i></i></div><div class="lijn"></div>${ver.map((x,i)=>r(x,i)).join('')}`;
+  else if(c.open==='lijst') body = `${top2}<div class="lijn"></div><div class="ck-zoek"><i></i></div><div class="lijn"></div>${[[...ver[0],1],[...lok[0],0],[...ver[1],1],[...lok[1],0]].map((x,i)=>r(x,i,x[2]?PC+' · ':'')).join('')}`;
+  else body = `${top2}<div class="lijn"></div><div class="ck-zoek"><i></i></div><div class="lijn"></div>${ver.map((x,i)=>r(x,i)).join('')}`;
+  return `<div class="ck-pop" style="left:${Math.min(left,1240-382)}px">${body}</div>`;
+}
+
+function venster(c,s){
+  const sb = `<div class="ck-sb"><span class="sv"${s==='poorten'?' aria-pressed="true"':''}>poorten <b>2</b></span></div>`;
+  return `<div class="win">${titelbalk(c,s)}<div class="lijf">${kolom(c,s)}<div class="midden">${term(c,s)}${s==='weg'?'':sb}${s==='poorten'?poorten(c):''}</div></div>${s==='openen'?openen(c):''}</div>`;
+}
+
+const TABS = [
+{id:'plek',name:'Plek van de computer',scenes:[['remote',`een sessie op ${PC}`],['lokaal','een sessie op deze Mac']],
+ notes:[['De computer',`${PC} op Tailscale, repo's in ~/PycharmProjects`],['Ping','55 tot 400 ms'],['Al gekozen','kernel-tab, tab per repo, status van de slechtste sessie voor de naam']],
+ opts:[
+ {k:'A',name:'Een kernel-tab per computer',ctx:{plek:'kern2'},spec:[['Kernel-tabs','links, naast elkaar, voor de projecten'],['Projecttabs','van beide computers door elkaar'],['Herkennen','de naam van de computer klein in de tab'],['Lijn kolom','schuift op: het blok is breder dan 290 px']]},
+ {k:'B',name:'Een groep per computer',voor:1,ctx:{plek:'groep'},spec:[['Deze Mac','kernel, de tabs, + map'],[PC,'eigen kernel-tab, de tabs, + map'],['Tussen de groepen','28 px ruimte, lijn in line-strong'],['Herkennen','de groep waarin de tab staat']]},
+ {k:'C',name:'Wisselaar op de kernel-tab',ctx:{plek:'wissel'},scenes:[['remote',`${PC} gekozen`],['lokaal','deze Mac gekozen']],spec:[['Kernel-tab','de naam van de computer en ▾'],['Tabs','alleen van de gekozen computer'],['De andere computer','zijn slechtste status rechts in de kernel-tab'],['Herkennen','de naam in de kernel-tab']]},
+]},
+{id:'weg',name:'Verbinding weg',scenes:[['weg',`${PC} niet bereikbaar`]],
+ notes:[['Sessies daar','lopen door: Jera daar houdt de terminals vast']],
+ opts:[
+ {k:'A',name:'Laatste beeld, gedempt',voor:1,ctx:{weg:'dof'},spec:[['Tabs en sessies','blijven, met het streepje in mute'],['Terminal','het laatste beeld, gedempt, niet te typen'],['Regel','Geen verbinding met '+PC+'. Staat hij aan?'],['Terug','vanzelf, zonder knop']]},
+ {k:'B',name:'Leeg met knop',ctx:{weg:'leeg'},spec:[['Tabs en sessies','blijven, met het streepje in mute'],['Terminal','weg; een lege staat'],['Knop','opnieuw verbinden']]},
+ {k:'C',name:'De groep klapt in',ctx:{weg:'in'},spec:[['Tabs van '+PC,'weg tot hij terug is'],['Blijft','zijn kernel-tab, gedempt'],['Venster','springt naar een tab op deze Mac']]},
+]},
+{id:'open',name:'Een map openen',scenes:[['openen',`Openen voor ${PC}`]],
+ notes:[['Computer toevoegen','in de menubalk, Jera › Computers, met de naam op Tailscale'],['open','op '+PC+' de mapboom van die computer, geen mapkeuze van macOS']],
+ opts:[
+ {k:'A',name:'Schakelaar in Openen',ctx:{open:'schakel'},spec:[['Bovenaan','deze mac · '+PC+', zoals sessies · bestanden'],['Lijst','de recente mappen van de gekozen computer'],['Openen vanaf','elke + map']]},
+ {k:'B',name:'Eén lijst',ctx:{open:'lijst'},spec:[['Lijst','recente mappen van alle computers'],['Tweede regel',PC+' · pad; deze Mac alleen het pad'],['Openen vanaf','elke + map']]},
+ {k:'C',name:'+ map per groep',voor:1,ctx:{open:'groep'},spec:[['Openen vanaf','de + map in de groep van '+PC],['Lijst','alleen mappen op '+PC],['Zoals nu','verder gelijk aan Openen']]},
+]},
+{id:'poort',name:'Poorten op de andere computer',scenes:[['poorten',`poorten van hidde-harness op ${PC}`]],
+ notes:[['Welke poorten','zoals nu: van het project in de actieve tab'],['Op deze Mac','next dev draait al op 3000']],
+ opts:[
+ {k:'A',name:'Doorsturen naar dezelfde poort',voor:1,ctx:{poort:'zelfde'},spec:[['openen','localhost op deze Mac, Jera stuurt door'],['Poort bezet','de volgende vrije, in mute: 3000 → 3001'],['Doorsturen','vanzelf, zolang de poort luistert']]},
+ {k:'B',name:'Via Tailscale',ctx:{poort:'tailscale'},spec:[['openen','http://'+PC+':poort'],['Op 127.0.0.1','geen openen: niet bereikbaar van buiten'],['Doorsturen','geen']]},
+ {k:'C',name:'Doorsturen op verzoek',ctx:{poort:'vraag'},spec:[['Per poort','eerst doorsturen, dan openen'],['Doorgestuurd','3000 → 3001 in mute'],['Stopt','als de poort stopt']]},
+]},
+{id:'buiten',name:'Sessie die Jera niet startte',scenes:[['buiten','de hoofdsessie van Hidde, in tmux']],
+ notes:[['De sessie','hidde-harness-66, door launchd in tmux gestart; hidde-start.sh start hem binnen 5 minuten opnieuw als hij weg is'],['SPEC nu','Sessies van buiten Jera: status en een knop Overnemen']],
+ opts:[
+ {k:'A',name:'Overnemen, zoals de SPEC',ctx:{buiten:'over'},spec:[['Regel','status en overnemen'],['Terminal','niet te zien'],['Overnemen','stopt tmux, gaat verder in Jera; launchd start er dan een tweede']]},
+ {k:'B',name:'Meekijken in tmux',voor:1,ctx:{buiten:'tmux'},spec:[['Regel','status en tmux in mute'],['Terminal','tmux attach in Jera: zelfde sessie, typen kan'],['Sluiten','loskoppelen; de sessie blijft in tmux']]},
+ {k:'C',name:'Alleen de status',ctx:{buiten:'status'},spec:[['Regel','status, niet te kiezen'],['Terminal','geen'],['Werken erin','via de pagina of de notch']]},
+]},
+];
+
+/* ================= STAND (per ronde bijwerken) ================= */
+const CHOSEN = {};   /* tab-id: letter */
+const LATER = {};
+
+/* ================= ENGINE ================= */
+const state = id => LATER[id]?'later':CHOSEN[id]?'vast':'open';
+const STATE_L = {vast:'Vast',open:'Open',later:'Later'};
+const NUM = Object.fromEntries(TABS.map((t,i)=>[t.id,String(i+1).padStart(2,'0')]));
+const styleOf = v => Object.entries(v).map(([k,x])=>`${k}:${x}`).join(';').replace(/"/g,'&quot;');
+function baseFor(tabId){
+  const c={...BASECTX};
+  for(const [t,k] of Object.entries(CHOSEN)){ if(t===tabId) continue; const o=TABS.find(x=>x.id===t).opts.find(x=>x.k===k); if(o) Object.assign(c,o.ctx); }
+  return c;
+}
+function renderOpt(tab,o){
+  const c={...baseFor(tab.id),...o.ctx};
+  const scenes=o.scenes||tab.scenes;
+  const frames=scenes.map(([s,lab])=>`<div class="fr"><div class="bar"><b>${lab}</b></div><div class="vp"><div class="site" data-w="1240" style="width:1240px;${styleOf(BASE)}">${venster(c,s)}</div></div></div>`).join('');
+  return `<section class="opt"><div class="opt-head"><span class="opt-k">${o.k}</span><h2 class="opt-n">${o.name}</h2>${o.voor&&!CHOSEN[tab.id]?'<span class="voor">voorstel</span>':''}</div><dl class="spec">${o.spec.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><div class="frs">${frames}</div></section>`;
+}
+function renderTab(tab){
+  const s=state(tab.id);
+  const notes=tab.notes?`<dl class="spec">${tab.notes.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`:'';
+  const head=`<header class="phd"><div class="phd-t"><span class="phd-n">${NUM[tab.id]}</span><h2>${tab.name}</h2><span class="stc" data-st="${s}"><i class="tile"></i>${STATE_L[s]}${CHOSEN[tab.id]?' · '+CHOSEN[tab.id]:''}</span></div>${notes}</header>`;
+  const opts=CHOSEN[tab.id]?tab.opts.filter(o=>o.k===CHOSEN[tab.id]):tab.opts;
+  return head+`<div class="opts">${opts.map(o=>renderOpt(tab,o)).join('')}</div>`;
+}
+function fit(root){ root.querySelectorAll('.vp').forEach(vp=>{const s=vp.firstElementChild; if(!s) return; s.style.zoom=Math.min(1,vp.clientWidth/+s.dataset.w);}); }
+const tabsEl=document.getElementById('tabs'), panel=document.getElementById('panel'), prog=document.getElementById('prog');
+const tabBtn=t=>`<button class="tab" role="tab" type="button" id="t-${t.id}" aria-controls="panel" aria-selected="false" data-tab="${t.id}" data-st="${state(t.id)}"><i class="tile"></i><span>${NUM[t.id]}</span>${t.name}${CHOSEN[t.id]?`<b class="tk">${CHOSEN[t.id]}</b>`:''}</button>`;
+tabsEl.innerHTML=['open','later','vast'].map(g=>{const ts=TABS.filter(t=>state(t.id)===g); return ts.length?`<div class="tg" role="presentation"><span class="tgl">${STATE_L[g]} <b>${ts.length}</b></span>${ts.map(tabBtn).join('')}</div>`:'';}).join('');
+prog.innerHTML=TABS.map(t=>`<i class="tile" data-st="${state(t.id)}" title="${NUM[t.id]} ${t.name}"></i>`).join('');
+prog.setAttribute('aria-label',['vast','open','later'].map(g=>`${TABS.filter(t=>state(t.id)===g).length} ${g}`).join(', '));
+const STORE='stijl-tab-andere-computer';
+function show(id,push){
+  const tab=TABS.find(t=>t.id===id)||TABS[0];
+  panel.innerHTML=renderTab(tab);
+  tabsEl.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab.id));
+  fit(panel); setTimeout(()=>fit(panel),60);
+  if(push){ try{history.replaceState(null,'','#'+tab.id)}catch(e){} try{localStorage.setItem(STORE,tab.id)}catch(e){} }
+}
+tabsEl.addEventListener('click',e=>{const b=e.target.closest('.tab'); if(!b) return; show(b.dataset.tab,true); window.scrollTo({top:0});});
+tabsEl.addEventListener('keydown',e=>{if(!['ArrowRight','ArrowLeft'].includes(e.key)) return; const bs=[...tabsEl.querySelectorAll('.tab')]; const i=bs.indexOf(document.activeElement); if(i<0) return; const n=bs[(i+(e.key==='ArrowRight'?1:-1)+bs.length)%bs.length]; n.focus(); n.click();});
+const ro=new ResizeObserver(()=>fit(panel)); ro.observe(panel);
+let start=(location.hash||'').slice(1);
+if(!TABS.some(t=>t.id===start)){ try{start=localStorage.getItem(STORE)||''}catch(e){start=''} }
+show(start||TABS[0].id,false);
+if(document.fonts) document.fonts.ready.then(()=>fit(panel));
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(TABS.some(t=>t.id===h)) show(h,false);});
+}
+</script>
+</body>
+</html>

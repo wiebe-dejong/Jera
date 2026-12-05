@@ -5,9 +5,14 @@ use std::{
     borrow::Cow,
     collections::HashMap,
     fs::File,
-    io::{self, Read},
+    io::{self, Read, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
@@ -27,7 +32,8 @@ use alacritty_terminal::{
 };
 use gpui_kit::{prelude::FluentBuilder, *};
 
-use crate::osc7501::{self, Bericht, Zoeker};
+use crate::afstand::{self, Bericht};
+use crate::osc7501::{self, Bericht as Osc, Zoeker};
 use crate::status::Gelezen;
 use crate::thema::{self, Thema};
 
@@ -120,6 +126,8 @@ pub struct TerminalView {
     gemeld: Arc<Mutex<Option<Gelezen>>>,
     /// Ik heb in deze terminal getypt of geplakt.
     pub getypt: bool,
+    /// Op een andere computer: de lijn is weg en de terminal wacht tot hij er weer is.
+    lijn_weg: Arc<AtomicBool>,
     scroll_rest: f32,
     /// Het thema van de laatste keer tekenen, voor antwoorden op kleurvragen.
     thema: &'static Thema,
@@ -133,7 +141,8 @@ pub struct TerminalView {
 impl EventEmitter<TerminalEvent> for TerminalView {}
 
 impl TerminalView {
-    pub fn new(dir: PathBuf, command: &str, cx: &mut Context<Self>) -> Self {
+    /// Een terminal op de andere computer `daar`, of hier als die er niet is.
+    pub fn new(dir: PathBuf, command: &str, daar: Option<Daar>, cx: &mut Context<Self>) -> Self {
         let (events_tx, events_rx) = flume::unbounded();
         let proxy = Proxy(events_tx);
         let grid = Grid { cols: 100, rows: 30 };
@@ -151,9 +160,17 @@ impl TerminalView {
         };
         let size = WindowSize { num_lines: 30, num_cols: 100, cell_width: 8, cell_height: 16 };
         let gemeld = Arc::new(Mutex::new(None));
+        let lijn_weg = Arc::new(AtomicBool::new(false));
         // Start de terminal niet, dan staat de fout in deze terminal; de andere sessies draaien door.
-        let (pty, pid) = match start(&options, size, term.clone(), proxy, gemeld.clone()) {
-            Ok((pty, pid)) => (Some(pty), Some(pid)),
+        let gestart = match daar {
+            // Daar is het pid van een andere computer: hier zegt het niets.
+            Some(daar) => {
+                start_daar(daar, &dir, command, size, term.clone(), proxy, gemeld.clone(), lijn_weg.clone()).map(|pty| (pty, None))
+            }
+            None => start(&options, size, term.clone(), proxy, gemeld.clone()).map(|(pty, pid)| (pty, Some(pid))),
+        };
+        let (pty, pid) = match gestart {
+            Ok((pty, pid)) => (Some(pty), pid),
             Err(fout) => {
                 let tekst = format!("{} {fout}\r\n", crate::taal::t("De terminal start niet:", "The terminal does not start:"));
                 Processor::<vte::ansi::StdSyncHandler>::new().advance(&mut *term.lock(), tekst.as_bytes());
@@ -182,12 +199,18 @@ impl TerminalView {
             pid,
             gemeld,
             getypt: false,
+            lijn_weg,
             scroll_rest: 0.0,
             thema: &thema::DONKER,
             knippert: false,
             cursor_aan: true,
             _knipper: Task::ready(()),
         }
+    }
+
+    /// Op een andere computer: de lijn is weg.
+    pub fn lijn_weg(&self) -> bool {
+        self.lijn_weg.load(Ordering::Relaxed)
     }
 
     /// Zet de cursor aan. Met de focus knippert hij vanaf nu opnieuw, zonder staat hij stil.
@@ -459,18 +482,27 @@ impl Render for TerminalView {
 /// zichzelf: het programma heeft dan het pid van de shell. Alleen met een functie `claude` in
 /// `.zshrc` bleef de shell de ouder. Met een regel erna blijft hij dat altijd; daar zoeken
 /// `status.rs` en `poorten.rs` het sessiebestand op. Zonder commando is de terminal de shell zelf.
-fn shell_args(command: &str) -> Vec<String> {
+pub(crate) fn shell_args(command: &str) -> Vec<String> {
     if command.is_empty() {
         return vec!["-il".into()];
     }
     vec!["-ilc".into(), format!("{command}\n:")]
 }
 
-/// De pty, met een eigen lezer. De rest doet de pty van `alacritty_terminal`.
+/// De pty, met een eigen lezer. De rest doet de pty van `alacritty_terminal`. Een terminal op
+/// een andere computer heeft hier een socket; de andere kant daarvan gaat over de lijn.
 struct Pty {
-    pty: tty::Pty,
+    bron: Bron,
     lezer: Lezer,
 }
+
+enum Bron {
+    Hier(tty::Pty),
+    Daar { socket: File, computer: String, sessie: u64, maat: Arc<Mutex<(u16, u16)>> },
+}
+
+/// Zo heet de pty bij de lus van `alacritty_terminal`.
+const PTY_TOKEN: usize = 0;
 
 /// Leest de uitvoer van het programma voor de terminal, en zoekt daarin de statuscode OSC 7501:
 /// de stand bewaart hij in `gemeld`, de vraag of de terminal de code kent beantwoordt hij.
@@ -487,8 +519,8 @@ impl Read for Lezer {
         let n = self.bestand.read(buf)?;
         let (gemeld, proxy) = (&self.gemeld, &self.proxy);
         self.zoeker.voer(&buf[..n], |bericht| match bericht {
-            Bericht::Vraag => proxy.send_event(TermEvent::PtyWrite(osc7501::ANTWOORD.into())),
-            Bericht::Stand(stand) => *gemeld.lock().unwrap() = stand,
+            Osc::Vraag => proxy.send_event(TermEvent::PtyWrite(osc7501::ANTWOORD.into())),
+            Osc::Stand(stand) => *gemeld.lock().unwrap() = stand,
         });
         Ok(n)
     }
@@ -498,16 +530,31 @@ impl tty::EventedReadWrite for Pty {
     type Reader = Lezer;
     type Writer = File;
 
-    unsafe fn register(&mut self, poll: &Arc<polling::Poller>, event: polling::Event, mode: polling::PollMode) -> io::Result<()> {
-        unsafe { self.pty.register(poll, event, mode) }
+    unsafe fn register(&mut self, poll: &Arc<polling::Poller>, mut event: polling::Event, mode: polling::PollMode) -> io::Result<()> {
+        match &mut self.bron {
+            Bron::Hier(pty) => unsafe { pty.register(poll, event, mode) },
+            Bron::Daar { socket, .. } => {
+                event.key = PTY_TOKEN;
+                unsafe { poll.add_with_mode(&*socket, event, mode) }
+            }
+        }
     }
 
-    fn reregister(&mut self, poll: &Arc<polling::Poller>, event: polling::Event, mode: polling::PollMode) -> io::Result<()> {
-        self.pty.reregister(poll, event, mode)
+    fn reregister(&mut self, poll: &Arc<polling::Poller>, mut event: polling::Event, mode: polling::PollMode) -> io::Result<()> {
+        match &mut self.bron {
+            Bron::Hier(pty) => pty.reregister(poll, event, mode),
+            Bron::Daar { socket, .. } => {
+                event.key = PTY_TOKEN;
+                poll.modify_with_mode(&*socket, event, mode)
+            }
+        }
     }
 
     fn deregister(&mut self, poll: &Arc<polling::Poller>) -> io::Result<()> {
-        self.pty.deregister(poll)
+        match &mut self.bron {
+            Bron::Hier(pty) => pty.deregister(poll),
+            Bron::Daar { socket, .. } => poll.delete(&*socket),
+        }
     }
 
     fn reader(&mut self) -> &mut Lezer {
@@ -515,19 +562,40 @@ impl tty::EventedReadWrite for Pty {
     }
 
     fn writer(&mut self) -> &mut File {
-        self.pty.writer()
+        match &mut self.bron {
+            Bron::Hier(pty) => pty.writer(),
+            Bron::Daar { socket, .. } => socket,
+        }
     }
 }
 
 impl tty::EventedPty for Pty {
     fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
-        self.pty.next_child_event()
+        match &mut self.bron {
+            Bron::Hier(pty) => pty.next_child_event(),
+            // Daar stopt de terminal met een bericht over de lijn, zie `start_daar`.
+            Bron::Daar { .. } => None,
+        }
     }
 }
 
 impl OnResize for Pty {
     fn on_resize(&mut self, size: WindowSize) {
-        self.pty.on_resize(size)
+        match &mut self.bron {
+            Bron::Hier(pty) => pty.on_resize(size),
+            Bron::Daar { computer, sessie, maat, .. } => {
+                *maat.lock().unwrap() = (size.num_cols, size.num_lines);
+                if let Some(lijn) = afstand::open_lijn(computer) {
+                    lijn.stuur(Bericht::Maat {
+                        sessie: *sessie,
+                        cols: size.num_cols,
+                        rows: size.num_lines,
+                        cel_b: size.cell_width,
+                        cel_h: size.cell_height,
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -542,12 +610,122 @@ fn start(
     let pty = tty::new(options, size, 0)?;
     let pid = pty.child().id();
     let lezer = Lezer { bestand: pty.file().try_clone()?, zoeker: Zoeker::default(), gemeld, proxy: proxy.clone() };
-    let pty = Pty { pty, lezer };
+    let pty = Pty { bron: Bron::Hier(pty), lezer };
     let event_loop = EventLoop::new(term, proxy, pty, false, false)?;
     let sender = event_loop.channel();
     event_loop.spawn();
     Ok((sender, pid))
 }
+
+/// Een terminal op een andere computer: welke computer, en het nummer van de sessie bij de
+/// dienst daar. Draait dat nummer daar al, dan koppelt de terminal eraan.
+#[derive(Clone)]
+pub struct Daar {
+    pub computer: String,
+    pub sessie: u64,
+}
+
+/// Start de terminal op de andere computer. Hier leest de lus van `alacritty_terminal` een kant
+/// van een socketpaar; twee draden zetten de andere kant over de lijn, heen en terug. Valt de
+/// lijn weg, dan koppelt de terminal opnieuw zodra de computer er weer is.
+#[allow(clippy::too_many_arguments)]
+fn start_daar(
+    daar: Daar,
+    dir: &Path,
+    command: &str,
+    size: WindowSize,
+    term: Arc<FairMutex<Term<Proxy>>>,
+    proxy: Proxy,
+    gemeld: Arc<Mutex<Option<Gelezen>>>,
+    weg: Arc<AtomicBool>,
+) -> std::io::Result<EventLoopSender> {
+    let (hier, mut ginds) = UnixStream::pair()?;
+    hier.set_nonblocking(true)?;
+    let Daar { computer, sessie } = daar;
+    let maat = Arc::new(Mutex::new((size.num_cols, size.num_lines)));
+
+    // Van daar naar de terminal.
+    let mut naar_terminal = ginds.try_clone()?;
+    let (stop_proxy, pc, lijn_maat) = (proxy.clone(), computer.clone(), maat.clone());
+    let (mut map, mut commando) = (dir.to_string_lossy().into_owned(), command.to_string());
+    thread::spawn(move || {
+        let mut wis = false;
+        loop {
+            let lijn = match afstand::verbinding(&pc) {
+                Ok(lijn) => lijn,
+                Err(_) => {
+                    thread::sleep(OPNIEUW);
+                    continue;
+                }
+            };
+            let van_daar = lijn.volg(sessie);
+            let (cols, rows) = *lijn_maat.lock().unwrap();
+            lijn.stuur(Bericht::Start { sessie, cols, rows, map: map.clone(), commando: commando.clone() });
+            // Na de eerste keer alleen koppelen: een sessie die daar weg is, start niet opnieuw.
+            (map, commando) = (String::new(), String::new());
+            loop {
+                match van_daar.recv() {
+                    Ok(Bericht::Uitvoer { bytes, .. }) => {
+                        if weg.swap(false, Ordering::Relaxed) || wis {
+                            // De dienst stuurt eerst alles wat hij bewaarde: daarmee staat het scherm er weer.
+                            let _ = naar_terminal.write_all(b"\x1bc");
+                            wis = false;
+                        }
+                        if naar_terminal.write_all(&bytes).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(Bericht::Einde { .. }) => {
+                        lijn.vergeet(sessie);
+                        stop_proxy.send_event(TermEvent::Exit);
+                        return;
+                    }
+                    Ok(Bericht::Fout { tekst, .. }) if tekst == afstand::LIJN_WEG => break,
+                    Ok(Bericht::Fout { tekst, .. }) => {
+                        let _ = naar_terminal.write_all(format!("\r\n{tekst}\r\n").as_bytes());
+                        lijn.vergeet(sessie);
+                        return;
+                    }
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+            lijn.vergeet(sessie);
+            weg.store(true, Ordering::Relaxed);
+            stop_proxy.send_event(TermEvent::Wakeup);
+            wis = true;
+            thread::sleep(OPNIEUW);
+        }
+    });
+    // Van de terminal naar daar. Gaat de terminal hier dicht, dan stopt hij daar ook.
+    let pc = computer.clone();
+    thread::spawn(move || {
+        let mut buf = vec![0u8; 16 * 1024];
+        loop {
+            match ginds.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if let Some(lijn) = afstand::open_lijn(&pc) {
+                        lijn.stuur(Bericht::Invoer { sessie, bytes: buf[..n].to_vec() });
+                    }
+                }
+            }
+        }
+        if let Some(lijn) = afstand::open_lijn(&pc) {
+            lijn.stuur(Bericht::Stop { sessie });
+        }
+    });
+
+    let lezer = Lezer { bestand: File::from(OwnedFd::from(hier.try_clone()?)), zoeker: Zoeker::default(), gemeld, proxy: proxy.clone() };
+    let pty = Pty { bron: Bron::Daar { socket: File::from(OwnedFd::from(hier)), computer, sessie, maat }, lezer };
+    let event_loop = EventLoop::new(term, proxy, pty, false, false)?;
+    let sender = event_loop.channel();
+    event_loop.spawn();
+    Ok(sender)
+}
+
+/// Zo lang wacht een terminal op een andere computer voor hij opnieuw probeert te koppelen.
+const OPNIEUW: Duration = Duration::from_secs(3);
 
 /// Een rij tekens met dezelfde opmaak, die in één keer getekend wordt.
 struct Batch {

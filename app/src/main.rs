@@ -4,12 +4,14 @@
 
 extern crate gpui_kit as gpui;
 
+mod afstand;
 mod agents;
 mod artifacts;
 mod bestandsicoon;
 mod claude;
 mod codex;
 mod bewerk;
+mod dienst;
 mod documenten;
 mod git;
 mod gitpaneel;
@@ -64,6 +66,13 @@ fn main() {
             // Veilig: er draait nog geen andere thread.
             unsafe { std::env::remove_var(naam) };
         }
+    }
+
+    // Jera zonder venster, en de koppeling waarmee Jera van een andere computer erbij komt.
+    match std::env::args().nth(1).as_deref() {
+        Some("--dienst") => return dienst::draai(),
+        Some("--koppel") => return dienst::koppel(),
+        _ => {}
     }
 
     update::bij_start();
@@ -122,7 +131,11 @@ fn main() {
                     jera.toon_openen(false, window, cx);
                 }
                 for map in mappen {
-                    jera.start(map, window, cx);
+                    // `computer:/pad` start de sessie op die andere computer.
+                    match map.to_str().and_then(|m| m.split_once(":/")) {
+                        Some((computer, pad)) => jera.start_daar(computer, PathBuf::from(format!("/{pad}")), window, cx),
+                        None => jera.start(map, window, cx),
+                    }
                 }
                 Jera::volg(window, cx);
                 #[cfg(feature = "schermafdruk")]

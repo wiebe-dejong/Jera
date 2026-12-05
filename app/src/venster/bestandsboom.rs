@@ -508,7 +508,7 @@ impl Jera {
                         .child("+")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.start(map.clone(), window, cx);
+                            this.start_soort(map.clone(), Soort::Claude, window, cx);
                         })),
                 )
             })

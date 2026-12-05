@@ -16,6 +16,8 @@ pub(super) enum Doel {
     Sessie(usize),
     /// Een map, of een bestand met deze extensie.
     Nieuw { map: PathBuf, ext: Option<&'static str> },
+    /// Een andere computer, met zijn naam op Tailscale of in ssh.
+    Computer,
 }
 
 impl Jera {
@@ -57,6 +59,13 @@ impl Jera {
                     sessie.naam = (!naam.is_empty()).then_some(naam);
                 }
                 self.stop_naam(window, cx);
+                return;
+            }
+            Doel::Computer if naam.is_empty() || naam.contains(char::is_whitespace) => Err(t("geen naam", "no name")),
+            Doel::Computer => {
+                self.stop_naam(window, cx);
+                self.voeg_computer_toe(&naam, cx);
+                self.toon_computer(Some(naam), window, cx);
                 return;
             }
             Doel::Nieuw { ext, .. } if naam == ext.unwrap_or("") => Err(t("geen naam", "no name")),

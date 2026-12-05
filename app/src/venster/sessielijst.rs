@@ -111,7 +111,7 @@ impl Jera {
             let r = root.clone();
             let oud = cx.background_executor().spawn(async move { oud::lees(&r) }).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
+                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.hier() && tab.root == root) {
                     tab.oud = oud;
                     cx.notify();
                 }
@@ -147,7 +147,8 @@ impl Jera {
             return;
         }
         let oud = tab.oud.remove(index);
-        self.start_met(oud.map, Soort::Claude, &format!("{STARTCOMMANDO} --resume {}", oud.id), window, cx);
+        let daar = self.daar();
+        self.start_met(oud.map, Soort::Claude, &format!("{STARTCOMMANDO} --resume {}", oud.id), daar, window, cx);
     }
 
     /// De sessies van de tab, per map: de hoofdmap eerst, dan de submappen.
@@ -181,7 +182,7 @@ impl Jera {
                         .hover(|d| d.text_color(rgb(th.ink)))
                         .child("+")
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start(map_buf.clone(), window, cx)
+                            this.start_soort(map_buf.clone(), Soort::Claude, window, cx)
                         }))
                         .on_mouse_down(
                             MouseButton::Right,

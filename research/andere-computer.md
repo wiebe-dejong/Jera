@@ -1,0 +1,63 @@
+# Jera op een andere computer (2026-12-05)
+
+Wat Jera nodig heeft om sessies op de always on laptop te tonen alsof ze op deze Mac draaien. Gemeten vanaf deze Mac over Tailscale en SSH, op de always on laptop (`macbook-pro-2`) met Claude Code 2.1.337. Wat nog niet gemeten is, staat onderaan.
+
+## Besloten vooraf
+
+Op 2026-12-05 koos ik: dezelfde Jera draait op de andere computer zonder venster. Die Jera beheert daar de terminals en leest daar de status, oude sessies, agents, git, bestanden en poorten met de code die er al is. Jera op deze Mac praat ermee over Tailscale. Niet gekozen: alles via SSH, met tmux voor sessies die blijven draaien.
+
+## Waarom niet alles via SSH
+
+- De status komt uit `~/.claude/sessions/<pid>.json`, gekoppeld via het pid van de shell in de pty (`status.rs`). Een pid van een andere computer zegt deze Mac niets; de koppeling moet daar gebeuren.
+- Jera leest dat bestand elke 500 ms. Eén SSH-aanroep (`git status` in een repo) kostte gemeten 0,21 tot 0,31 s, de verbinding opbouwen inbegrepen. Met een gedeelde verbinding is dat minder, maar elke lezing blijft een rondgang over het netwerk.
+- Een sessie die moet doorlopen als deze Mac dicht is, heeft daar een eigenaar van de pty nodig. Met SSH is dat tmux. Volgens `sessies.md` haalt tmux de synchronized output weg, en tmux stuurt onbekende stuurcodes zoals OSC 7501 niet zonder meer door.
+- Met Jera daar is de eigenaar van de pty Jera zelf, en blijven de pid-koppeling en de 500 ms lokaal.
+
+## De andere computer
+
+- macOS 26.6.2, Apple silicon, gebruiker `wiebedejong`, met de GUI ingelogd (`/dev/console` is van `wiebedejong`). Computer use heeft die ingelogde sessie nodig.
+- Geen Rust. Jera wordt hier gebouwd en als app gekopieerd; zelfde chip.
+- Op de netstroom niet gemeten: op 2026-12-05 liep hij op de batterij (77 %, ontladend). `sleep` staat aan maar wordt tegengehouden door powerd.
+- Repo's staan in `~/PycharmProjects`, niet in `~/Downloads/code`. `~/.claude/projects` heeft daar dezelfde opbouw als hier.
+- Er draait al een sessie die Jera niet startte: de hoofdsessie van Hidde, in tmux (`tmux` in het sessiebestand: `hidde:@0.%0`), gestart door de LaunchAgent `nl.hiddenharvest.hidde-start`. Het sessiebestand heeft `status` en `name` zoals hier.
+
+## Toegang en rechten
+
+- SSH: aan sinds 2026-12-05 (Externe login), met de sleutel van deze Mac. Over SSH mogen `~/Downloads`, `~/Documents` en `~/Desktop` gelezen worden.
+- Een script uit launchd mocht daar op 2026-12-04 niet in `~/Downloads` lezen ("Operation not permitted"). Jera zonder venster moet dus als app in de ingelogde gebruiker draaien, of de mappen waar het werkt mogen niet beschermd zijn. `~/PycharmProjects` is geen beschermde map.
+- Een macOS-vraag om toestemming verschijnt op het scherm daar, waar niemand zit. Elke toestemming die Jera daar nodig heeft, moet een keer vooraf gegeven worden.
+
+## Netwerk
+
+- Tailscale direct over het lokale netwerk (`direct 192.168.178.154`).
+- Ping over Tailscale, 5 keer: gemiddeld 55 ms, 6 tot 161 ms. 20 keer, even later: gemiddeld 170 ms, 9 tot 397 ms. Erg wisselend; de terminal moet daar tegen kunnen (typen niet laten wachten op het antwoord).
+
+## De eerste proef (2026-12-05, gemeten)
+
+Met de test-build: `jera --dienst` op de always on laptop, gestart door `jera --koppel` via launchd in `gui/501` (`local.jera-test.dienst`), en Jera hier met `jera macbook-pro-2:/pad`.
+
+- Een terminal start in precies de gevraagde map (`pwd` gaf `/Users/wiebedejong/PycharmProjects`). Een map die er niet is, wordt de thuismap; dat meldt Jera nog niet.
+- Lijn verbreken: de terminal loopt door. Opnieuw koppelen geeft eerst de bewaarde uitvoer en daarna wat er intussen kwam (`NA-SLAAP`, 15 s na de start).
+- Typen gaat over de lijn (`echo GETYPT-$((6*7))` gaf `GETYPT-42`). Stop sluit de terminal daar, en Jera hier hoort het einde.
+- Claude Code 2.1.337 draaide in `~/PycharmProjects/hidde-harness` daar en stond in het venster hier, met de status via OSC 7501.
+- Stopt Jera hier, dan draait de sessie daar door, ook zonder dat er iemand gekoppeld is. Zonder een lijst van wat de dienst draait, kan Jera hier er niet meer bij: die lijst hoort bij de eerste stap na deze proef.
+
+## Gebouwd: de wisselaar (2026-12-05)
+
+Gekozen op het bord: A, de kernel-tab wisselt (https://claude.ai/artifact/QVCeDQGfum9xzU2jbvymsn). Gemeten met de test-build:
+
+- De kernel-tab heet naar de computer, met ▾ naar het menu: elke computer met zijn slechtste status en het aantal sessies, en `+ computer`. De computers staan in `computers.json` in de gegevensmap.
+- De dienst beantwoordt vragen in json over dezelfde lijn: `lijst` (wat er draait, en de thuismap) en `mappen` (de mappen in een pad).
+- Jera vraagt elke 10 s per computer wat er draait en koppelt aan wat het nog niet heeft. Na een herstart van Jera stond de sessie in `hidde-harness` er weer, met haar scherm.
+- `+ map` bladert op de andere computer door de mappen daar: `open ~` voor de map waar ik ben, `map hoger`, zoeken in de map.
+- Lijn weg (`jera --koppel` daar gestopt): het laatste beeld gedempt met `Geen verbinding met macbook-pro-2. Staat hij aan?`, na 3 s opnieuw gekoppeld en het scherm weer zoals het was.
+- Bij opnieuw koppelen start een sessie die daar weg is niet opnieuw: een Start zonder map is alleen koppelen.
+- Nog niet op een andere computer: Bestanden, git, oude sessies, agents, Documenten en poorten. Het teken van een andere computer in de kernel-tab is gebouwd, maar nog niet in beeld gezien met een sessie die daar wacht.
+
+## Nog te meten
+
+- Of Jera zonder venster als app in de ingelogde gebruiker de pty's houdt als deze Mac weg is, en wat er gebeurt bij slaap van de andere computer.
+- Hoe een sessie die Jera niet startte (de hoofdsessie in tmux) in de lijst komt.
+- Doorsturen van poorten: of een server op `127.0.0.1` daar via Jera hier te openen is.
+- Wie verbindt: de kop die `tailscale serve` meestuurt (zoals de pagina van Hidde), of de identiteit via `tailscale whois`.
+- Snelheid van een terminal over de verbinding: tekens heen en terug, en een grote uitvoer.
