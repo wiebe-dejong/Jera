@@ -94,3 +94,8 @@ Een pad op een andere computer staat in Jera als `/@computer/pad` (`plek.rs`); e
 
 - Zoals 0.3.0: zelf gedownload, het controlegetal uit `installeer.sh` nagekeken en in `/Applications` gezet, zonder venster.
 - De dienst hield geen sessies vast en is met `launchctl kickstart -k gui/501/local.jera.dienst` opnieuw gestart; hij draait nu 0.3.1.
+
+## 0.3.3 op de always on laptop (2026-12-05)
+
+- Zoals 0.3.1: zelf gedownload, het controlegetal uit `installeer.sh` nagekeken en in `/Applications` gezet, zonder venster.
+- De dienst hield geen sessies vast en is met `launchctl kickstart -k gui/501/local.jera.dienst` opnieuw gestart; hij draait nu 0.3.3.
