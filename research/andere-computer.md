@@ -89,3 +89,8 @@ Een pad op een andere computer staat in Jera als `/@computer/pad` (`plek.rs`); e
 - Hoe een sessie die Jera niet startte (de hoofdsessie in tmux) in de lijst komt.
 - Wie verbindt: de kop die `tailscale serve` meestuurt (zoals de pagina van Hidde), of de identiteit via `tailscale whois`.
 - Snelheid van een terminal over de verbinding: tekens heen en terug, en een grote uitvoer.
+
+## 0.3.1 op de always on laptop (2026-12-05)
+
+- Zoals 0.3.0: zelf gedownload, het controlegetal uit `installeer.sh` nagekeken en in `/Applications` gezet, zonder venster.
+- De dienst hield geen sessies vast en is met `launchctl kickstart -k gui/501/local.jera.dienst` opnieuw gestart; hij draait nu 0.3.1.
