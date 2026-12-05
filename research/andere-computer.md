@@ -52,7 +52,7 @@ Gekozen op het bord: A, de kernel-tab wisselt (https://claude.ai/artifact/QVCeDQ
 - `+ map` bladert op de andere computer door de mappen daar: `open ~` voor de map waar ik ben, `map hoger`, zoeken in de map.
 - Lijn weg (`jera --koppel` daar gestopt): het laatste beeld gedempt met `Geen verbinding met macbook-pro-2. Staat hij aan?`, na 3 s opnieuw gekoppeld en het scherm weer zoals het was.
 - Bij opnieuw koppelen start een sessie die daar weg is niet opnieuw: een Start zonder map is alleen koppelen.
-- Nog niet op een andere computer: oude sessies, agents en poorten. Het teken van een andere computer in de kernel-tab is gebouwd, maar nog niet in beeld gezien met een sessie die daar wacht.
+- Het teken van een andere computer in de kernel-tab is gebouwd, maar nog niet in beeld gezien met een sessie die daar wacht.
 
 ## Gebouwd: Bestanden, git en Documenten (2026-12-05)
 
@@ -66,10 +66,17 @@ Een pad op een andere computer staat in Jera als `/@computer/pad` (`plek.rs`); e
 - Wat nog wacht op de lijn in plaats van ernaast: een map openklikken en de boom verversen lezen op de hoofddraad; bij een trage lijn hapert het venster even.
 - `op GitHub zetten` in het git-paneel gebruikt `gh` hier en werkt niet voor een repo daar.
 
+## Gebouwd: oude sessies, status, agents en poorten (2026-12-05)
+
+- De dienst beantwoordt `oud` (met `oud::lees` daar) en `staat`: per sessie het pid van de shell daar, de stand uit het sessiebestand en de agents (`lees_sessies` daar). Met `"poorten": true` ook `poorten::lees()` daar. Jera vraagt dat elke seconde per computer, de poorten elke derde keer.
+- In beeld met `hidde-harness` daar: `old 4` met de titels van daar, en `ports 2` (8787 en 8788 van `server.mjs`, bij de sessie `hidde-harness-14` die Jera niet startte).
+- De stand van een sessie die Jera daar startte, kwam als `Klaar` terug. Agents gaan langs dezelfde weg, maar zijn niet gezien: er draaide daar geen sessie met agents.
+- Stoppen en Sluiten doet de dienst daar. Openen legt een SSH-tunnel van het nummer hier naar `localhost` daar en opent `localhost:<nummer>`; is het nummer hier bezet, dan opent Jera `http://<computer>:<nummer>`. Gemeten: 8787 gaf via de tunnel hetzelfde antwoord als daar (403). Een tunnel blijft open zolang Jera draait, en ook daarna: Jera ruimt hem nog niet op.
+- Een plaatje van een agent-browser daar maakt Jera niet.
+
 ## Nog te meten
 
 - Of Jera zonder venster als app in de ingelogde gebruiker de pty's houdt als deze Mac weg is, en wat er gebeurt bij slaap van de andere computer.
 - Hoe een sessie die Jera niet startte (de hoofdsessie in tmux) in de lijst komt.
-- Doorsturen van poorten: of een server op `127.0.0.1` daar via Jera hier te openen is.
 - Wie verbindt: de kop die `tailscale serve` meestuurt (zoals de pagina van Hidde), of de identiteit via `tailscale whois`.
 - Snelheid van een terminal over de verbinding: tekens heen en terug, en een grote uitvoer.

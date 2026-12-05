@@ -130,6 +130,16 @@ struct Sessie {
     naam: Option<String>,
     /// Het nummer van de sessie bij de dienst op een andere computer.
     nummer: Option<u64>,
+    /// Van een sessie op een andere computer het pid van haar shell daar.
+    shell_daar: Option<u32>,
+}
+
+/// Wat de dienst op een andere computer van één sessie weet.
+#[derive(serde::Deserialize)]
+pub(crate) struct Daarstaat {
+    pid: u32,
+    stand: Option<Gelezen>,
+    agents: Vec<Agent>,
 }
 
 /// Eén tab per git-repo. Een map zonder git is zijn eigen tab.
@@ -192,6 +202,10 @@ pub struct Jera {
     openen_open: bool,
     /// De poorten en agent-browsers van de hele computer, en of hun paneel openstaat.
     poorten: poorten::Stand,
+    /// Per andere computer: per sessie daar het pid van de shell, en wat het sessiebestand zegt.
+    staat_daar: HashMap<String, HashMap<u64, Daarstaat>>,
+    /// Per andere computer de poorten en agent-browsers daar, met paden op die computer.
+    poorten_daar: HashMap<String, poorten::Stand>,
     poorten_open: bool,
     /// Het laatste plaatje van elke agent-browser.
     plaatjes: HashMap<String, Arc<RenderImage>>,
@@ -269,6 +283,8 @@ impl Jera {
             openen,
             openen_open: false,
             poorten: poorten::Stand::default(),
+            staat_daar: HashMap::new(),
+            poorten_daar: HashMap::new(),
             poorten_open: false,
             plaatjes: HashMap::new(),
             artifacts: HashMap::new(),
@@ -355,16 +371,13 @@ impl Jera {
             Some(index) => index,
             None => {
                 // De branches staan klaar voordat ik het git-paneel open.
-                let hier = daar.is_none();
                 let git = cx.new(|cx| {
                     let mut git = GitPaneel::new(root.clone());
                     git.ververs(cx);
                     git
                 });
                 self.tabs.push(Tab::new(root.clone(), git, computer.clone()));
-                if hier {
-                    self.laad_oud(root, cx);
-                }
+                self.laad_oud(root, cx);
                 self.tabs.len() - 1
             }
         };
@@ -382,6 +395,7 @@ impl Jera {
             agents_open: None,
             naam: None,
             nummer,
+            shell_daar: None,
         });
         tab.gekozen = tab.sessies.len() - 1;
         if computer == self.computer {
@@ -503,13 +517,25 @@ impl Jera {
     fn zet_status(&mut self, mut gelezen: HashMap<u32, (Gelezen, Vec<Agent>)>, cx: &mut Context<Self>) {
         let open = self.gekozen_id();
         let mut veranderd = false;
-        for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
+        let staat_daar = &self.staat_daar;
+        for (tab, sessie) in self.tabs.iter_mut().flat_map(|tab| {
+            let computer = tab.computer.clone();
+            tab.sessies.iter_mut().map(move |s| (computer.clone(), s))
+        }) {
             let terminal = sessie.terminal.read(cx);
+            // Op een andere computer leest de dienst daar het sessiebestand.
+            let daar = tab.as_ref().zip(sessie.nummer).and_then(|(c, n)| staat_daar.get(c)?.get(&n));
+            sessie.shell_daar = daar.map(|d| d.pid);
+            let pid = terminal.pid.or(sessie.shell_daar);
+            let bestand = match daar {
+                Some(d) => d.stand.map(|stand| (stand, d.agents.clone())),
+                None => terminal.pid.and_then(|pid| gelezen.remove(&pid)),
+            };
             // Wat het programma zelf meldt met OSC 7501.
-            let (pid, gemeld) = (terminal.pid, terminal.gemeld());
+            let gemeld = terminal.gemeld();
             let (stand, mut agents) = match sessie.soort {
                 // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
-                Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
+                Soort::Claude => match bestand {
                     Some((stand, agents)) => (Some(stand), agents),
                     None => (gemeld, Vec::new()),
                 },
@@ -1235,7 +1261,7 @@ pub(crate) fn naam(map: &Path) -> String {
 }
 
 /// Wat de bestanden van Claude Code zeggen over de sessies met deze pids: de stand en de agents.
-fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (Gelezen, Vec<Agent>)> {
+pub(crate) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (Gelezen, Vec<Agent>)> {
     let mut bestanden = lezer.lees();
     pids.into_iter()
         .filter_map(|pid| {

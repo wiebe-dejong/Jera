@@ -35,7 +35,7 @@ impl Status {
 }
 
 /// Wat het sessiebestand zegt. Of ik een klare sessie al gezien heb, weet alleen Jera.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Gelezen {
     Bezig,
     Antwoord,

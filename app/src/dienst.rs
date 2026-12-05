@@ -43,6 +43,8 @@ struct Terminal {
     /// De map waarin hij startte en het commando, voor de lijst.
     map: PathBuf,
     commando: String,
+    /// Het pid van de shell in de pty: daarmee vindt Jera het sessiebestand van Claude.
+    pid: u32,
     pty: tty::Pty,
     schrijver: File,
     uitvoer: Vec<u8>,
@@ -155,7 +157,8 @@ fn start(sessie: u64, cols: u16, rows: u16, map: String, commando: &str, nummer:
             return;
         }
     };
-    alle.insert(sessie, Terminal { map, commando: commando.into(), pty, schrijver, uitvoer: Vec::new(), kijkers: HashMap::from([(nummer, kijker.clone())]) });
+    let pid = pty.child().id();
+    alle.insert(sessie, Terminal { map, commando: commando.into(), pid, pty, schrijver, uitvoer: Vec::new(), kijkers: HashMap::from([(nummer, kijker.clone())]) });
     drop(alle);
     let terminals = terminals.clone();
     thread::spawn(move || lees_terminal(sessie, lezer, terminals));
@@ -174,6 +177,15 @@ fn beantwoord(json: &str, terminals: &Terminals) -> serde_json::Value {
             .map(|(sessie, t)| json!({ "sessie": sessie, "map": t.map, "commando": t.commando }))
             .collect();
         return json!({ "sessies": sessies, "thuis": thuis });
+    }
+    if vraag.get("staat").is_some() {
+        return staat(&vraag, terminals);
+    }
+    if let Some(pad) = vraag.get("oud").and_then(|p| p.as_str()) {
+        return json!({ "uit": crate::oud::lees(std::path::Path::new(pad)) });
+    }
+    if vraag.get("poorten").is_some() {
+        return poorten(&vraag);
     }
     if vraag.get("plek").is_some() {
         return crate::plek::beantwoord(&vraag);
@@ -199,6 +211,41 @@ fn beantwoord(json: &str, terminals: &Terminals) -> serde_json::Value {
         return json!({ "pad": pad, "thuis": thuis, "mappen": mappen });
     }
     json!({ "fout": "onbekende vraag" })
+}
+
+/// Per terminal het pid van de shell, en wat het sessiebestand van Claude zegt: de stand en de
+/// agents. Met `"poorten": true` ook de poorten en agent-browsers van deze computer.
+fn staat(vraag: &serde_json::Value, terminals: &Terminals) -> serde_json::Value {
+    use serde_json::json;
+    static LEZER: Mutex<Option<crate::status::Lezer>> = Mutex::new(None);
+    let pids: Vec<(u64, u32)> = terminals.lock().unwrap().iter().map(|(sessie, t)| (*sessie, t.pid)).collect();
+    let mut lezer = LEZER.lock().unwrap();
+    let gelezen = crate::venster::lees_sessies(lezer.get_or_insert_with(Default::default), pids.iter().map(|(_, pid)| *pid).collect());
+    let sessies: Vec<_> = pids
+        .iter()
+        .map(|(sessie, pid)| {
+            let (stand, agents) = match gelezen.get(pid) {
+                Some((stand, agents)) => (json!(stand), json!(agents)),
+                None => (json!(null), json!([])),
+            };
+            json!({ "sessie": sessie, "pid": pid, "stand": stand, "agents": agents })
+        })
+        .collect();
+    let mut uit = json!({ "sessies": sessies });
+    if vraag["poorten"].as_bool() == Some(true) {
+        uit["poorten"] = json!(crate::poorten::lees());
+    }
+    uit
+}
+
+/// Een poort stoppen of een agent-browser sluiten op deze computer.
+fn poorten(vraag: &serde_json::Value) -> serde_json::Value {
+    match vraag["poorten"].as_str() {
+        Some("stop") => crate::poorten::stop(&None, vraag["pid"].as_u64().unwrap_or_default() as u32),
+        Some("sluit") => crate::poorten::sluit(&None, vraag["naam"].as_str().unwrap_or_default()),
+        _ => return serde_json::json!({ "fout": "onbekende vraag" }),
+    }
+    serde_json::json!({})
 }
 
 /// Leest de uitvoer van één terminal tot hij stopt, en geeft hem door aan wie kijkt.

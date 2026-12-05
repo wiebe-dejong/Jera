@@ -7,6 +7,10 @@ use super::*;
 /// Zo vaak vraagt Jera elke andere computer welke sessies er draaien.
 const LIJST_ELKE: Duration = Duration::from_secs(10);
 
+/// Zo vaak vraagt Jera elke andere computer de stand van zijn sessies, en om de zoveel keer de poorten.
+const STAAT_ELKE: Duration = Duration::from_secs(1);
+const POORTEN_RONDES: u64 = 3;
+
 impl Soort {
     /// De soort bij het commando waarmee een sessie startte.
     fn van(commando: &str) -> Soort {
@@ -40,6 +44,7 @@ impl Jera {
 
     /// Vraagt `computer` steeds welke sessies er draaien, en zet die erbij die Jera nog niet heeft.
     pub(super) fn volg_computer(computer: String, cx: &mut Context<Self>) {
+        Self::volg_staat(computer.clone(), cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
                 let c = computer.clone();
@@ -55,6 +60,41 @@ impl Jera {
                     break;
                 }
                 cx.background_executor().timer(LIJST_ELKE).await;
+            }
+        })
+        .detach();
+    }
+
+    /// Vraagt `computer` steeds wat de sessiebestanden daar zeggen, en de poorten daar.
+    fn volg_staat(computer: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            for ronde in 0u64.. {
+                let (c, poorten) = (computer.clone(), ronde % POORTEN_RONDES == 0);
+                let antwoord = cx
+                    .background_executor()
+                    .spawn(async move { plek::vraag(&c, serde_json::json!({ "staat": true, "poorten": poorten })).ok() })
+                    .await;
+                let klaar = this.update(cx, |this, cx| {
+                    let Some(antwoord) = antwoord else { return };
+                    let sessies: Vec<(u64, Daarstaat)> = antwoord["sessies"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|s| Some((s["sessie"].as_u64()?, serde_json::from_value(s.clone()).ok()?)))
+                        .collect();
+                    this.staat_daar.insert(computer.clone(), sessies.into_iter().collect());
+                    if let Ok(stand) = serde_json::from_value::<poorten::Stand>(antwoord["poorten"].clone()) {
+                        let stand = stand.op(&computer);
+                        if this.poorten_daar.get(&computer) != Some(&stand) {
+                            this.poorten_daar.insert(computer.clone(), stand);
+                            cx.notify();
+                        }
+                    }
+                });
+                if klaar.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(STAAT_ELKE).await;
             }
         })
         .detach();

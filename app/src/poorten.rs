@@ -10,7 +10,7 @@ use std::{
 
 use crate::claude;
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Poort {
     pub nummer: u16,
     pub pid: u32,
@@ -23,7 +23,7 @@ pub struct Poort {
     pub sessie: Option<String>,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Browser {
     pub naam: String,
     pub pid: u32,
@@ -31,7 +31,7 @@ pub struct Browser {
 }
 
 /// Wat er nu draait.
-#[derive(Clone, PartialEq, Default, Debug)]
+#[derive(Clone, PartialEq, Default, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Stand {
     pub poorten: Vec<Poort>,
     pub browsers: Vec<Browser>,
@@ -330,14 +330,64 @@ fn uitvoer(programma: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// Stopt het proces.
-pub fn stop(pid: u32) {
-    let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+impl Stand {
+    /// Dezelfde stand met de mappen op `computer`, zoals Jera hier ze schrijft (`plek.rs`).
+    pub fn op(mut self, computer: &str) -> Self {
+        for p in &mut self.poorten {
+            p.map = crate::plek::daar(computer, &p.map);
+        }
+        for map in self.mappen.values_mut() {
+            *map = crate::plek::daar(computer, map);
+        }
+        self
+    }
 }
 
-/// Opent de poort in de standaardbrowser.
-pub fn open(nummer: u16) {
-    let _ = Command::new("open").arg(format!("http://localhost:{nummer}")).status();
+/// Stopt het proces, op deze Mac of op `op`.
+pub fn stop(op: &Option<String>, pid: u32) {
+    match op {
+        Some(computer) => drop(crate::plek::vraag(computer, serde_json::json!({ "poorten": "stop", "pid": pid }))),
+        None => drop(Command::new("kill").args(["-TERM", &pid.to_string()]).status()),
+    }
+}
+
+/// De tunnels naar een poort op een andere computer die Jera al opende.
+static TUNNELS: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
+
+/// Opent de poort in de standaardbrowser. Een poort op een andere computer komt over een
+/// SSH-tunnel op hetzelfde nummer hier; is dat nummer hier bezet, dan opent Jera hem bij naam.
+pub fn open(op: &Option<String>, nummer: u16) {
+    let url = match op {
+        None => format!("http://localhost:{nummer}"),
+        Some(computer) => match tunnel(computer, nummer) {
+            true => format!("http://localhost:{nummer}"),
+            false => format!("http://{computer}:{nummer}"),
+        },
+    };
+    let _ = Command::new("open").arg(url).status();
+}
+
+/// Een tunnel van `nummer` hier naar `nummer` op `computer`. Of hij er staat.
+fn tunnel(computer: &str, nummer: u16) -> bool {
+    let mut tunnels = TUNNELS.lock().unwrap();
+    if tunnels.iter().any(|(c, n)| c == computer && *n == nummer) {
+        return true;
+    }
+    let vooruit = format!("{nummer}:localhost:{nummer}");
+    let Ok(mut ssh) = Command::new("ssh")
+        .args(["-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-L", &vooruit, computer])
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    // Bezet of geen verbinding: dan stopt ssh meteen.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    if ssh.try_wait().ok().flatten().is_some() {
+        return false;
+    }
+    tunnels.push((computer.into(), nummer));
+    true
 }
 
 /// `agent-browser`, ook als Jera buiten de shell start en Homebrew niet in het PATH staat.
@@ -349,9 +399,12 @@ fn agent_browser() -> Command {
     Command::new(pad)
 }
 
-/// Sluit de agent-browser met deze naam.
-pub fn sluit(naam: &str) {
-    let _ = agent_browser().args(["--session", naam, "close"]).output();
+/// Sluit de agent-browser met deze naam, op deze Mac of op `op`.
+pub fn sluit(op: &Option<String>, naam: &str) {
+    match op {
+        Some(computer) => drop(crate::plek::vraag(computer, serde_json::json!({ "poorten": "sluit", "naam": naam }))),
+        None => drop(agent_browser().args(["--session", naam, "close"]).output()),
+    }
 }
 
 /// Zo breed wordt een plaatje hoogstens bewaard, in pixels.

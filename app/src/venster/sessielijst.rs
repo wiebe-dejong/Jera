@@ -111,7 +111,7 @@ impl Jera {
             let r = root.clone();
             let oud = cx.background_executor().spawn(async move { oud::lees(&r) }).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.hier() && tab.root == root) {
+                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
                     tab.oud = oud;
                     cx.notify();
                 }
