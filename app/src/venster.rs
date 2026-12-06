@@ -19,6 +19,7 @@ mod naamveld;
 mod onderdelen;
 mod poortenpaneel;
 mod sessielijst;
+mod vandaagpaneel;
 
 use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
@@ -26,7 +27,9 @@ use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
 pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use onderdelen::*;
+use poortenpaneel::{B_PANEEL, groepkop};
 use sessielijst::titel;
+use vandaagpaneel::Vandaag;
 
 use crate::afstand;
 use crate::agents::{self, Agent};
@@ -189,6 +192,7 @@ pub struct Jera {
     actief: usize,
     stand: Stand,
     git_open: bool,
+    vandaag: Entity<Vandaag>,
     volgende_id: usize,
     menu: Option<Menu>,
     /// Het menu van een twee-vingerklik op de sessie met dit id, op die plek.
@@ -230,6 +234,8 @@ impl Jera {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let openen = cx.new(|cx| Openen::new(window, cx));
         cx.observe(&openen, |_, _, cx| cx.notify()).detach();
+        let vandaag = cx.new(Vandaag::new);
+        cx.observe(&vandaag, |_, _, cx| cx.notify()).detach();
         for computer in afstand::computers() {
             Self::volg_computer(computer, cx);
         }
@@ -276,6 +282,7 @@ impl Jera {
             actief: 0,
             stand: Stand::Sessies,
             git_open: false,
+            vandaag,
             volgende_id: 0,
             menu: None,
             sessie_menu: None,
@@ -597,7 +604,7 @@ impl Jera {
     /// "klik pad" klikt in de bestandsboom op dat pad, vanaf de hoofdmap, "zed" en "kleur" kiezen
     /// de iconen zoals het menu, "nl" en "en" de taal, "oud" klapt het blok oud open of dicht,
     /// "dag D" klapt die dag in het blok oud open of dicht, "hervat N" hervat de oude sessie op plek N en "git" klapt het
-    /// git-paneel open of dicht, "commit" opent daarin de commit view. "menu pad" opent het menu van dat pad, "keuze woord" kiest
+    /// git-paneel open of dicht, "commit" opent daarin de commit view, "vandaag" klapt het paneel vandaag open of dicht. "menu pad" opent het menu van dat pad, "keuze woord" kiest
     /// daarin ("pad" opent de lijst naast pad kopiëren, "vanaf" en "volledig" kiezen daaruit), "naam tekst" typt die naam in het veld en drukt op Enter. "openen" opent het scherm
     /// Openen, "nieuw" opent het met het naamveld, "zoek tekst" typt in het veld, "github" toont de
     /// repo's van GitHub. "agents" klapt
@@ -616,6 +623,7 @@ impl Jera {
                     tab.git.update(cx, |git, cx| git.test_commit(window, cx));
                 }
             }
+            "vandaag" => self.vandaag.update(cx, |vandaag, cx| vandaag.wissel(cx)),
             "poorten" => self.poorten_open = !self.poorten_open,
             "oud" => self.wissel_oud(cx),
             "agents" => {
@@ -1107,6 +1115,29 @@ impl Jera {
     }
 
     fn render_regel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+        // De knop van een paneel in de kolom rechts.
+        let knop = |id: &'static str, woord: &'static str, open: bool| {
+            div()
+                .id(id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(GAP_KLEIN))
+                .px(px(t::TAB_PAD))
+                .pt(px(t::STREEP))
+                .border_b(px(t::STREEP))
+                .border_color(transparent_black())
+                .text_color(rgb(th.mute))
+                .when(open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))
+                .when(!open, |d| d.hover(|d| d.text_color(rgb(th.ink))))
+                .child(woord)
+        };
+        let vandaag = self.vandaag.read(cx);
+        let vandaag = vandaag.twijfels().map(|n| {
+            knop("vandaag", t("vandaag", "today"), vandaag.open())
+                .when(n > 0, |d| d.child(div().text_color(rgb(th.ink)).font_weight(FontWeight::BOLD).child(n.to_string())))
+                .on_click(cx.listener(|this, _, _, cx| this.vandaag.update(cx, |vandaag, cx| vandaag.wissel(cx))))
+        });
         div()
             .flex()
             .flex_none()
@@ -1114,26 +1145,12 @@ impl Jera {
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(div().flex_1().min_w_0())
+            .when_some(vandaag, |d, vandaag| d.child(lijn(th)).child(vandaag))
             .child(lijn(th))
-            .child(
-                div()
-                    .id("git")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .px(px(t::TAB_PAD))
-                    .pt(px(t::STREEP))
-                    .border_b(px(t::STREEP))
-                    .border_color(transparent_black())
-                    .text_color(rgb(th.mute))
-                    .when(self.git_open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))
-                    .when(!self.git_open, |d| d.hover(|d| d.text_color(rgb(th.ink))))
-                    .child("git")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.git_open = !this.git_open;
-                        cx.notify();
-                    })),
-            )
+            .child(knop("git", "git", self.git_open).on_click(cx.listener(|this, _, _, cx| {
+                this.git_open = !this.git_open;
+                cx.notify();
+            })))
     }
 }
 
@@ -1197,7 +1214,7 @@ impl Render for Jera {
                                     .flex_1()
                                     .min_h_0()
                                     .child(div().relative().flex_1().min_w_0().children(terminal.clone()).children(leeg).children(self.lijn_weg(terminal.as_ref(), th, cx)))
-                                    .children(self.rechts(th)),
+                                    .children(self.rechts(th, cx)),
                             )
                             .child(self.statusbalk(th, cx)),
                     ),
@@ -1216,10 +1233,26 @@ impl Render for Jera {
 }
 
 impl Jera {
-    /// De kolom rechts van de terminal: het git-paneel.
-    fn rechts(&self, th: &Thema) -> Option<impl IntoElement> {
-        let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone())?;
-        Some(div().flex_none().h_full().border_l(px(t::LIJN)).border_color(rgb(th.line)).child(git))
+    /// De kolom rechts van de terminal: het git-paneel, vandaag, of allebei, git boven en
+    /// vandaag onder, helft om helft.
+    fn rechts(&self, th: &Thema, cx: &App) -> Option<impl IntoElement> {
+        let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone());
+        let vandaag = self.vandaag.read(cx).open();
+        if git.is_none() && !vandaag {
+            return None;
+        }
+        let kolom = div().flex_none().h_full().border_l(px(t::LIJN)).border_color(rgb(th.line));
+        Some(match (git, vandaag) {
+            (Some(git), false) => kolom.child(git),
+            (git, _) => kolom
+                .flex()
+                .flex_col()
+                .w(px(B_PANEEL))
+                .when_some(git, |d, git| {
+                    d.child(div().flex_1().min_h_0().overflow_hidden().border_b(px(t::LIJN)).border_color(rgb(th.line)).child(git))
+                })
+                .child(div().flex_1().min_h_0().child(self.vandaag.clone())),
+        })
     }
 
     /// De regel onderaan rechts van de linkerkolom, op één lijn met de kop oud, met rechts de teller.

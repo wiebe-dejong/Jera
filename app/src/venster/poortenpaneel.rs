@@ -7,8 +7,8 @@ use super::*;
 use crate::artifacts::{self, Artifact};
 use crate::poorten::{self, Browser, Poort};
 
-/// De breedte van de lade binnen haar rand.
-const B_PANEEL: f32 = 360.0;
+/// De breedte van de lade binnen haar rand, en van de kolom rechts met vandaag erin.
+pub(super) const B_PANEEL: f32 = 360.0;
 const H_PLAATJE: f32 = 180.0;
 
 impl Jera {
@@ -345,7 +345,7 @@ fn artifact_rij(artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut C
 }
 
 /// De kop van een groep, in `mute`.
-fn groepkop(kop: String, th: &Thema) -> Div {
+pub(super) fn groepkop(kop: String, th: &Thema) -> Div {
     div()
         .flex()
         .items_center()

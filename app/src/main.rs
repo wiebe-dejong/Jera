@@ -26,6 +26,7 @@ mod taal;
 mod terminal;
 mod thema;
 mod update;
+mod vandaag;
 mod venster;
 
 use std::{borrow::Cow, path::PathBuf};

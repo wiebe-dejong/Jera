@@ -25,6 +25,8 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFURL", "CFCGTypes", "CFString"] }
 # De updater, zie `update.rs`: haalt een release bij GitHub, controleert de handtekening en vervangt Jera.app.
 self_update = { version = "1.3.4", default-features = false, features = ["ureq", "rustls", "github", "archive-tar", "compression-tar-gz", "signatures", "checksums"] }
+# Voor `vandaag.rs`; zat al in de boom via `self_update`.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [features]
 # Alleen om te testen: bewaart het venster als afbeelding, zie `main::testhulp`.
