@@ -60,13 +60,16 @@ Elke sessie toont één icoon van `icoon` groot, voor de titel, zonder woord. He
 
 ## App-iconen
 
-Jera, Hidde en Isa zijn één familie. Maten in een vlak van 1024, gekozen met `stijl/icoon/maten.html`:
+Jera, Hidde, Isa en Masie zijn één familie. Maten in een vlak van 1024, gekozen met `stijl/icoon/maten.html`:
 
 | | Dikte | Hoogte | Tussen < en > |
 |---|---|---|---|
 | Jera | 62 | 634 | 36 |
 | Hidde | 67 | 635 | |
 | Isa | 79 | 626 | |
+| Masie | gevuld | 627 | |
+
+Masie is een schijf van 635, even breed als de ring van Hidde, met een hap van 372 breed en 459 hoog, waarvan het midden 97 onder dat van de schijf ligt. Gekozen met `stijl/icoon/masie.html`.
 
 - Het teken staat in het midden: boven en onder evenveel ruimte, links en rechts ook.
 - Donker is `#F4F5F0` op `#1D3A2A`, licht is omgekeerd.

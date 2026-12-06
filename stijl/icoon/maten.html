@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iconen Jera Hidde Isa</title>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iconen Jera Hidde Isa Masie</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
 <style>
 /* VOICE werk: een maattekening
-   IDEA de drie iconen op één raster van 1024, met de maten erop
+   IDEA de vier iconen op één raster van 1024, met de maten erop
    PICTURE de iconen groot, live, met hulplijnen
    COLOUR en TYPE uit stijl/design-system: JetBrains Mono, recht, lijnen van 1 px
-   LAYOUT drie kolommen, schuiven onder elk icoon; op de telefoon onder elkaar */
+   LAYOUT vier kolommen, schuiven onder elk icoon; op de telefoon onder elkaar */
 :root{color-scheme:light dark;--bg:light-dark(#f6f6f2,#0e1013);--line:light-dark(#d9d9d0,#23272e);--sterk:light-dark(#c2c2b8,#333944);--ink:light-dark(#1e2227,#d5d9e0);--mute:light-dark(#5a616b,#8a93a2);--sel:light-dark(#e2e2da,#1c2129);--accent:light-dark(#0a6b4b,#a8d5e5)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -24,7 +24,7 @@ button[aria-pressed=true]{font-weight:700;box-shadow:inset 0 -2px var(--accent)}
 .vink{display:flex;gap:8px;align-items:center;min-height:44px}
 input{accent-color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.drie{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.drie{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
 .drie svg{display:block;width:100%;overflow:visible}
 .schuif{display:grid;grid-template-columns:1fr 76px;align-items:center;margin-top:10px}
 .schuif label{grid-column:1/-1;color:var(--mute)}
@@ -37,6 +37,7 @@ th:first-child{text-align:left;font-weight:400;color:var(--mute)}
 .rij{display:flex;align-items:end;flex-wrap:wrap;gap:22px 36px}
 .rij div{display:flex;align-items:end;gap:10px}
 .rij svg{display:block;overflow:visible}
+@media(max-width:900px){.drie{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.drie{grid-template-columns:1fr;gap:34px}.drie svg{max-width:260px;margin:auto}th,td{font-size:13px;padding:7px 3px}}
 </style></head><body><main>
 <div class="balk"><h1>Iconen</h1>
@@ -53,19 +54,24 @@ th:first-child{text-align:left;font-weight:400;color:var(--mute)}
 </main><script>
 {
 const $=id=>document.getElementById(id), W2=Math.SQRT2, R=124/188;
-const NU={t:{jera:62,hidde:67,isa:79},h:{jera:634,hidde:635,isa:626},g:36,slotT:false,slotH:false};
-const namen=['jera','hidde','isa'], kopie=o=>JSON.parse(JSON.stringify(o));
+const NU={t:{jera:62,hidde:67,isa:79,masie:132},h:{jera:634,hidde:635,isa:626,masie:627},g:36,slotT:false,slotH:false};
+const namen=['jera','hidde','isa','masie'], kopie=o=>JSON.parse(JSON.stringify(o));
 let s={...kopie(NU),raster:true,melding:false,licht:false};
-try{const b=JSON.parse(localStorage.getItem('iconen-maten'));if(b&&b.t&&b.h)s={...s,...b}}catch{}
+try{const b=JSON.parse(localStorage.getItem('iconen-maten'));if(b&&b.t&&b.h)s={...s,...b,t:{...s.t,...b.t},h:{...s.h,...b.h}}}catch{}
 // De omtrek van een icoon in macOS, gemeten aan Hidde.app: de straal per 1,5 graad over een achtste deel
 const straal=[512,512.1,512.6,513.5,514.7,516.3,518.3,520.7,523.4,526.5,530.0,533.9,538.3,543.1,548.4,552.8,559.0,564.4,570.4,576.9,582.6,588.8,594.1,598.6,602.5,606.2,609.2,611.2,612.8,613.8,615.0];
 const vorm='M'+Array.from({length:240},(_,i)=>{const a=i*Math.PI/120,j=i%60,q=straal[j>30?60-j:j];return(512+q*Math.cos(a)).toFixed(1)+' '+(512+q*Math.sin(a)).toFixed(1)}).join('L')+'Z';
 // < en > staan gespiegeld om het midden, onder 45 graden
 const jera=()=>{const t=s.t.jera,k=t/W2,a=(s.h.jera/2-k)/(1+R),dy=R*a,dx=dy+(t+s.g)/W2;return{a,dx,dy,b:2*(dx+k)}};
-const breed=n=>n==='jera'?jera().b:n==='hidde'?s.h.hidde:s.t.isa;
+// Een schijf met een hap van onderen, uit Mate Masie. De dikte is de wand naast de hap; de hap blijft onderaan op zijn plek.
+const masie=()=>{let r=s.h.masie/1.95,k,b,y;
+ for(let i=0;i<30;i++){k=Math.min(.78,1-s.t.masie/r);b=k*1.2339;const c=1.0283-b,A=1/b**2-1/k**2,B=-2*c/b**2,C=c*c/b**2+1/k**2-1,q=Math.sqrt(B*B-4*A*C);y=Math.max(...[(-B+q)/2/A,(-B-q)/2/A].filter(w=>w<1));r=s.h.masie/(1+y)}
+ return{r,rx:k*r,ry:b*r,x:Math.sqrt(1-y*y)*r}};
+const breed=n=>n==='masie'?2*masie().r:n==='jera'?jera().b:n==='hidde'?s.h.hidde:s.t.isa;
 const teken=(n,kl)=>{const t=s.t[n],h=s.h[n];
  if(n==='hidde')return`<circle cx="512" cy="512" r="${(h-t)/2}" fill="none" stroke="${kl}" stroke-width="${t}"/>`;
  if(n==='isa')return`<path fill="${kl}" d="M${512-t/2} ${512-h/2+t/2}L${512+t/2} ${512-h/2}V${512+h/2-t/2}L${512-t/2} ${512+h/2}Z"/>`;
+ if(n==='masie'){const{r,rx,ry,x}=masie(),y=512+h/2;return`<path fill="${kl}" d="M${512-x} ${y}A${r} ${r} 0 1 1 ${512+x} ${y}A${rx} ${ry} 0 1 0 ${512-x} ${y}Z"/>`}
  const{a,dx,dy}=jera(),p=m=>{const x=512-m*dx,y=512-m*dy;return`<polyline points="${x+m*a},${y-m*a} ${x},${y} ${x+m*a},${y+m*a}"/>`};
  return`<g fill="none" stroke="${kl}" stroke-width="${t}" stroke-linecap="square">${p(1)}${p(-1)}</g>`};
 const lijnen=n=>{const h=s.h[n],b=breed(n),y=512-h/2,x=512-b/2,m=Math.round(y),z=Math.round(x),c='#ff8a5c',l=n==='isa'?620:512;
@@ -73,7 +79,7 @@ const lijnen=n=>{const h=s.h[n],b=breed(n),y=512-h/2,x=512-b/2,m=Math.round(y),z
 const icoon=(n,maat,hulp)=>{const[g,k]=s.licht?['#F4F5F0','#1D3A2A']:['#1D3A2A','#F4F5F0'];
  return`<svg viewBox="0 0 1024 1024" role="img" aria-label="${n}" ${maat?`width="${maat}" height="${maat}"`:''}><path d="${vorm}" fill="${g}"/>${teken(n,k)}${hulp&&s.raster?lijnen(n):''}${s.melding?'<circle cx="899" cy="123" r="243" fill="#F44235"/><text x="899" y="212" text-anchor="middle" font-family="system-ui" font-size="252" fill="#fff">1</text>':''}</svg>`};
 const schuif=(id,label,min,max)=>`<div class="schuif"><label for="${id}">${label}</label><input type="range" id="${id}" min="${min}" max="${max}"><input type="number" id="${id}-n" min="${min}" max="${max}" aria-label="${label}"></div>`;
-$('drie').innerHTML=namen.map(n=>`<div><h2>${n}</h2><div id="beeld-${n}"></div>${schuif('t-'+n,'dikte',24,160)}${schuif('h-'+n,'hoogte',400,860)}${n==='jera'?schuif('g','ruimte tussen &lt; en &gt;',0,140):''}</div>`).join('');
+$('drie').innerHTML=namen.map(n=>`<div><h2>${n}</h2><div id="beeld-${n}"></div>${schuif('t-'+n,'dikte',n==='masie'?70:24,n==='masie'?240:160)}${schuif('h-'+n,'hoogte',400,860)}${n==='jera'?schuif('g','ruimte tussen &lt; en &gt;',0,140):''}</div>`).join('');
 const zelfde=(a,b)=>['t','h','g'].every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]));
 const maten=()=>[['dikte',n=>s.t[n]],['hoogte',n=>s.h[n]],['breedte',breed],['ruimte boven en onder',n=>512-s.h[n]/2],['ruimte links en rechts',n=>512-breed(n)/2],['ruimte tussen < en >',n=>n==='jera'?s.g:null]];
 const toon=()=>{
@@ -85,11 +91,11 @@ const toon=()=>{
  $('klein').innerHTML=[128,64,32,16].map(m=>`<div>${namen.map(n=>icoon(n,m)).join('')}</div>`).join('');
  try{localStorage.setItem('iconen-maten',JSON.stringify(s))}catch{}};
 const zet=(i,v)=>{v=Math.round(Math.min(i.max,Math.max(i.min,v)));const[k,n]=i.id.replace('-n','').split('-');
- if(k==='g')s.g=v;else if(s[k==='t'?'slotT':'slotH'])for(const m of namen)s[k][m]=v;else s[k][n]=v;toon()};
+ if(k==='g')s.g=v;else if(s[k==='t'?'slotT':'slotH'])for(const m of namen)s[k][m]=k==='t'&&m==='masie'?Math.max(70,v):v;else s[k][n]=v;toon()};
 $('drie').addEventListener('input',e=>{const i=e.target,v=+i.value;if(i.type==='range'||(i.value&&v>=+i.min&&v<=+i.max))zet(i,v)});
 $('drie').addEventListener('focusout',toon);
 for(const k of['slotT','slotH','raster','melding','licht'])$(k).onchange=e=>{s[k]=e.target.checked;
- if(s[k]&&(k==='slotT'||k==='slotH')){const m=k==='slotT'?'t':'h';for(const n of namen)s[m][n]=s[m].jera}toon()};
+ if(s[k]&&(k==='slotT'||k==='slotH')){const m=k==='slotT'?'t':'h';for(const n of namen)s[m][n]=m==='t'&&n==='masie'?Math.max(70,s.t.jera):s[m].jera}toon()};
 $('nu').onclick=()=>{s={...s,...kopie(NU)};toon()};
 $('kopieer').onclick=async e=>{const b=e.target;try{await navigator.clipboard.writeText(namen.map(n=>`${n}: dikte ${s.t[n]}, hoogte ${s.h[n]}${n==='jera'?`, tussen < en > ${s.g}`:''}`).join('\n'));b.textContent='gekopieerd'}catch{b.textContent='kopiëren lukt niet'}setTimeout(()=>b.textContent='kopieer maten',1500)};
 toon();

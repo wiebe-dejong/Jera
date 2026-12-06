@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Masie icoon editor</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* VOICE werk: een tekentafel voor één teken
+   IDEA de schijf en de hap als twee vormen die je vastpakt
+   PICTURE het icoon groot, live, met grepen
+   COLOUR en TYPE uit stijl/design-system: JetBrains Mono, recht, lijnen van 1 px
+   LAYOUT icoon links, schuiven rechts, familie en versies eronder; smal: icoon blijft boven staan */
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f2,#0e1013);--line:light-dark(#d9d9d0,#23272e);--sterk:light-dark(#c2c2b8,#333944);--ink:light-dark(#1e2227,#d5d9e0);--mute:light-dark(#5a616b,#8a93a2);--sel:light-dark(#e2e2da,#1c2129);--accent:light-dark(#0a6b4b,#a8d5e5)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 "JetBrains Mono",ui-monospace,Menlo,monospace}
+main{max-width:1160px;margin:auto;padding:16px 20px 48px}
+h1{font-size:20px;margin:0 auto 0 0}
+h2{font-size:14px;margin:0 0 10px}
+.balk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--sterk);min-height:40px;padding:0 12px}
+button:hover{background:var(--sel)}
+button:disabled{color:var(--mute);background:none;opacity:.6}
+button[aria-pressed=true]{font-weight:700;box-shadow:inset 0 -2px var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input{accent-color:var(--accent)}
+.werk{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px;align-items:start}
+#groot{display:block;width:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+#groot [data-g]{cursor:grab}
+#groot [data-g]:active{cursor:grabbing}
+.schuif{display:grid;grid-template-columns:128px minmax(0,1fr) 72px;gap:10px;align-items:center;min-height:42px}
+.schuif label{color:var(--mute)}
+.schuif input[type=range]{width:100%;margin:0;height:36px}
+.schuif input[type=number]{font:inherit;font-size:16px;width:100%;height:34px;padding:0 4px;color:inherit;background:none;border:1px solid var(--sterk)}
+.groep{border-top:1px solid var(--line);padding:6px 0}
+.groep:first-child{border:0;padding-top:0}
+.vinken{display:flex;flex-wrap:wrap;gap:0 18px}
+.vink{display:flex;gap:8px;align-items:center;min-height:40px}
+section{border-top:1px solid var(--line);margin-top:22px;padding-top:16px}
+.rij{display:flex;flex-wrap:wrap;gap:16px 30px;align-items:end}
+.rij>div{display:flex;gap:10px;align-items:end}
+.rij svg,.versies svg{display:block}
+.versies{display:flex;align-items:start;flex-wrap:wrap;gap:12px}
+.versies>div{display:grid;justify-items:center}
+.versies button{padding:8px}
+.versies .weg{border:0;min-height:32px;color:var(--mute)}
+@media(max-width:760px){.werk{grid-template-columns:minmax(0,1fr);gap:12px}.beeld{position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}#groot{width:min(100%,42vh);margin:auto}.schuif{grid-template-columns:112px minmax(0,1fr) 68px}}
+</style></head><body><main>
+<div class="balk"><h1>Masie</h1><button id="terug" type="button">ongedaan</button><button id="bewaar" type="button">bewaar versie</button><button id="kopieer" type="button">kopieer maten</button></div>
+<div class="werk"><div class="beeld"><svg id="groot" viewBox="0 0 1024 1024" role="img" aria-label="Masie"></svg></div>
+<div><div id="schuiven"></div>
+<div class="groep vinken"><label class="vink"><input type="checkbox" id="lijnen">lijn</label><label class="vink"><input type="checkbox" id="midden">in het midden</label><label class="vink"><input type="checkbox" id="grepen">grepen</label><label class="vink"><input type="checkbox" id="licht">licht icoon</label></div></div></div>
+<section><h2>Naast de andere</h2><div class="rij" id="familie"></div></section>
+<section><h2>Versies</h2><div class="versies" id="versies"></div></section>
+</main><script>
+{
+const $=id=>document.getElementById(id), {PI,cos,sin,max,min,round,hypot}=Math;
+const straal=[512,512.1,512.6,513.5,514.7,516.3,518.3,520.7,523.4,526.5,530.0,533.9,538.3,543.1,548.4,552.8,559.0,564.4,570.4,576.9,582.6,588.8,594.1,598.6,602.5,606.2,609.2,611.2,612.8,613.8,615.0];
+const vorm='M'+Array.from({length:240},(_,i)=>{const a=i*PI/120,j=i%60,q=straal[j>30?60-j:j];return(512+q*cos(a)).toFixed(1)+' '+(512+q*sin(a)).toFixed(1)}).join('L')+'Z';
+const ANDERE={jera:k=>`<g fill="none" stroke="${k}" stroke-width="62" stroke-linecap="square"><polyline points="498.74,238.84 334.14,403.44 498.74,568.03"/><polyline points="525.26,785.16 689.86,620.56 525.26,455.97"/></g>`,hidde:k=>`<circle cx="512" cy="512" r="284" fill="none" stroke="${k}" stroke-width="67"/>`,isa:k=>`<path fill="${k}" d="M472.5 238.5L551.5 199V785.5L472.5 825Z"/>`};
+const VELDEN=[[['sb','schijf breedte',200,900],['sh','schijf hoogte',200,900]],[['hb','hap breedte',0,900],['hh','hap hoogte',0,900],['hx','hap opzij',-450,450],['hy','hap omlaag',-450,450]],[['d','draaien',-180,180],['r','punten rond',0,60],['l','lijndikte',20,160]],[['x','teken opzij',-250,250],['y','teken omlaag',-250,250]]];
+const B={sb:635,sh:635,hb:372,hh:459,hx:0,hy:97,d:0,r:0,l:67,lijn:false,midden:true,x:0,y:0};
+const START=[['gekozen',{}],['screenshot',{sb:644,sh:644,hb:336,hh:365,hy:150}],['kleiner',{sb:577,sh:577,hb:338,hh:417,hy:88}],['zachte punten',{r:20}],['grote hap',{hb:440,hh:440,hy:130}],['boog',{sb:660,sh:660,hb:526,hh:560,hy:62,r:10}],['lijn',{lijn:true}],['gekanteld',{d:45}]];
+const kopie=o=>({...o}), SLEUTEL='masie-editor';
+let s=kopie(B), kijk={grepen:true,licht:false}, versies=[], oud=[];
+try{const b=JSON.parse(localStorage.getItem(SLEUTEL));if(b){s={...B,...b.s};kijk={...kijk,...b.kijk};versies=(b.versies||[]).map(v=>({...B,...v}))}}catch{}
+
+// De omtrek van de schijf zonder de hap. w schuift de schijf naar binnen en de hap naar buiten; een lijn van 2w met ronde hoeken vult dat weer op.
+const omtrek=(s,w)=>{
+ const D={x:0,y:0,a:max(1,s.sb/2-w),b:max(1,s.sh/2-w)}, H={x:s.hx,y:s.hy,a:s.hb/2+w,b:s.hh/2+w}, N=360;
+ const p=(e,t)=>[e.x+e.a*cos(t),e.y+e.b*sin(t)], inn=(e,[x,y])=>((x-e.x)/e.a)**2+((y-e.y)/e.b)**2<1;
+ if(s.hb<1||s.hh<1)return[Array.from({length:N},(_,i)=>p(D,i/N*2*PI))];
+ // De stukken van een ellips die goed zijn, met het snijpunt precies aan beide einden
+ const stukken=(e,goed,r)=>{const t=i=>r*i/N*2*PI,g=i=>goed(p(e,t(i)));let b=-1;for(let i=0;i<N;i++)if(!g(i)&&g(i+1)){b=i;break}
+  if(b<0)return g(0)?{heel:Array.from({length:N},(_,i)=>p(e,t(i)))}:{los:[]};
+  const snij=i=>{let l=i,h=i+1,v=g(l);for(let k=0;k<24;k++){const m=(l+h)/2;g(m)===v?l=m:h=m}return p(e,t(l))};
+  const los=[];let nu=null;for(let i=b;i<b+N;i++){const v=g(i),n=g(i+1);if(!v&&n)nu=[snij(i)];if(n&&nu)nu.push(p(e,t(i+1)));if(v&&!n&&nu){nu.push(snij(i));los.push(nu);nu=null}}
+  return{los}};
+ const d=stukken(D,q=>!inn(H,q),1), h=stukken(H,q=>inn(D,q),-1);
+ if(d.heel)return h.heel?[d.heel,h.heel]:[d.heel];
+ if(!d.los.length||!h.los)return[];
+ const uit=[], af=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]), eind=a=>a[a.length-1], dicht=(l,q)=>l.splice(l.reduce((m,v,i)=>af(v[0],q)<af(l[m][0],q)?i:m,0),1)[0];
+ while(d.los.length){const lus=d.los.shift();while(h.los.length){lus.push(...dicht(h.los,eind(lus)));if(!d.los.length||af(eind(lus),lus[0])<=min(...d.los.map(v=>af(v[0],eind(lus)))))break;lus.push(...dicht(d.los,eind(lus)))}uit.push(lus)}
+ return uit};
+const bouw=s=>{const w=s.lijn?s.l/2:s.r, g=s.d*PI/180, c=cos(g), n=sin(g);
+ const l=omtrek(s,w).map(k=>k.map(([x,y])=>[x*c-y*n,x*n+y*c])), q=l.flat();
+ const xs=q.map(v=>v[0]), ys=q.map(v=>v[1]), v=q.length?[min(...xs)-w,min(...ys)-w,max(...xs)+w,max(...ys)+w]:[0,0,0,0];
+ const ox=512+(s.midden?-(v[0]+v[2])/2:s.x), oy=512+(s.midden?-(v[1]+v[3])/2:s.y);
+ return{w,ox,oy,vak:[v[0]+ox,v[1]+oy,v[2]+ox,v[3]+oy],pad:l.map(k=>'M'+k.map(([x,y])=>(x+ox).toFixed(1)+' '+(y+oy).toFixed(1)).join('L')+'Z').join('')}};
+const teken=(s,k)=>{const b=bouw(s);return b.pad?`<path d="${b.pad}" fill="${s.lijn?'none':k}" fill-rule="evenodd" stroke="${b.w?k:'none'}" stroke-width="${2*b.w}" stroke-linejoin="round"/>`:''};
+const kleur=()=>kijk.licht?['#F4F5F0','#1D3A2A']:['#1D3A2A','#F4F5F0'];
+const icoon=(f,m,n)=>{const[g,k]=kleur();return`<svg viewBox="0 0 1024 1024" width="${m}" height="${m}" role="img" aria-label="${n}"><path d="${vorm}" fill="${g}"/>${f(k)}</svg>`};
+
+$('schuiven').innerHTML=VELDEN.map(g=>'<div class="groep">'+g.map(([k,l,a,b])=>`<div class="schuif" id="rij-${k}"><label for="${k}">${l}</label><input type="range" id="${k}" min="${a}" max="${b}"><input type="number" id="${k}-n" min="${a}" max="${b}" aria-label="${l}"></div>`).join('')+'</div>').join('');
+const alle=VELDEN.flat(), grens=k=>alle.find(v=>v[0]===k), klem=(k,v)=>round(min(grens(k)[3],max(grens(k)[2],v)));
+const onthoud=()=>{const n=JSON.stringify(s);if(oud[oud.length-1]!==n)oud.push(n);if(oud.length>200)oud.shift()};
+const groot=()=>{const[g,k]=kleur(), b=bouw(s), o='#ff8a5c', v=b.vak, t=`translate(${b.ox} ${b.oy}) rotate(${s.d})`;
+ const greep=(n,x,y,l)=>`<circle data-g="${n}" cx="${x}" cy="${y}" r="44" fill="transparent"><title>${l}</title></circle><circle cx="${x}" cy="${y}" r="15" fill="${o}" stroke="#fff" stroke-width="4" pointer-events="none"/>`;
+ $('groot').innerHTML=`<path d="${vorm}" fill="${g}"/>${teken(s,k)}`+(kijk.grepen?`<g font-family="JetBrains Mono,monospace" font-size="30" fill="${o}" text-anchor="middle"><path d="M0 ${v[1]}H1024M0 ${v[3]}H1024M${v[0]} 0V1024M${v[2]} 0V1024" stroke="${o}" stroke-width="2" stroke-dasharray="10 12" opacity=".55"/><text x="512" y="${max(34,v[1]/2+10)}">${round(v[1])}</text><text x="512" y="${min(1010,(v[3]+1024)/2+10)}">${round(1024-v[3])}</text><text x="${max(40,v[0]/2)}" y="522">${round(v[0])}</text><text x="${min(984,(v[2]+1024)/2)}" y="522">${round(1024-v[2])}</text></g><g transform="${t}"><ellipse data-g="hap" cx="${s.hx}" cy="${s.hy}" rx="${max(30,s.hb/2)}" ry="${max(30,s.hh/2)}" fill="transparent" stroke="${o}" stroke-width="3" stroke-dasharray="4 8"><title>hap</title></ellipse>${greep('hb',s.hx+s.hb/2,s.hy,'hap breedte')}${greep('hh',s.hx,s.hy-s.hh/2,'hap hoogte')}${greep('sb',-s.sb/2,0,'schijf')}</g>`:'')};
+const toon=()=>{groot();
+ for(const[k]of alle){$(k).value=s[k];if($(k+'-n')!==document.activeElement)$(k+'-n').value=s[k]}
+ $('rij-l').hidden=!s.lijn;$('rij-r').hidden=s.lijn;$('rij-x').hidden=$('rij-y').hidden=s.midden;
+ for(const k of['l','r','x','y'])$('rij-'+k).style.display=$('rij-'+k).hidden?'none':'';
+ $('rij-x').parentElement.style.display=s.midden?'none':'';
+ $('lijnen').checked=s.lijn;$('midden').checked=s.midden;$('grepen').checked=kijk.grepen;$('licht').checked=kijk.licht;$('terug').disabled=!oud.length;
+ $('familie').innerHTML=[112,56,32,16].map(m=>'<div>'+Object.entries(ANDERE).map(([n,f])=>icoon(f,m,n)).join('')+icoon(k=>teken(s,k),m,'masie')+'</div>').join('');
+ try{localStorage.setItem(SLEUTEL,JSON.stringify({s,kijk,versies}))}catch{}};
+const toonVersies=()=>{$('versies').innerHTML=START.map(([n,v],i)=>`<div><button type="button" data-start="${i}" aria-label="${n}">${icoon(k=>teken({...B,...v},k),72,n)}</button>${n}</div>`).join('')+versies.map((v,i)=>`<div><button type="button" data-versie="${i}" aria-label="versie ${i+1}">${icoon(k=>teken(v,k),72,'versie '+(i+1))}</button><button type="button" class="weg" data-weg="${i}" aria-label="versie ${i+1} weghalen">versie ${i+1} ×</button></div>`).join('')};
+
+$('schuiven').addEventListener('pointerdown',e=>{if(e.target.type==='range')onthoud()});
+$('schuiven').addEventListener('keydown',e=>{if(e.target.type==='range'&&e.key.startsWith('Arrow'))onthoud()});
+$('schuiven').addEventListener('focusin',e=>{if(e.target.type==='number')onthoud()});
+$('schuiven').addEventListener('input',e=>{const i=e.target,k=i.id.replace('-n','');if(i.value==='')return;const v=+i.value;if(i.type==='number'&&(v<+i.min||v>+i.max))return;s[k]=round(v);toon()});
+$('schuiven').addEventListener('focusout',toon);
+// Slepen: de beweging telt in de richting van het gedraaide teken
+let sleep=null;
+const plek=e=>{const r=$('groot').getBoundingClientRect(),m=1024/r.width,g=-s.d*PI/180,x=e.clientX*m,y=e.clientY*m;return[x*cos(g)-y*sin(g),x*sin(g)+y*cos(g)]};
+$('groot').addEventListener('pointerdown',e=>{const g=e.target.dataset.g;if(!g)return;onthoud();sleep={g,van:plek(e),s:kopie(s)};$('groot').setPointerCapture(e.pointerId);e.preventDefault()});
+$('groot').addEventListener('pointermove',e=>{if(!sleep)return;const[x,y]=plek(e),dx=x-sleep.van[0],dy=y-sleep.van[1],o=sleep.s;
+ if(sleep.g==='hap'){s.hx=klem('hx',o.hx+dx);s.hy=klem('hy',o.hy+dy);if(Math.abs(s.hx)<8)s.hx=0}
+ if(sleep.g==='hb')s.hb=klem('hb',o.hb+2*dx);
+ if(sleep.g==='hh')s.hh=klem('hh',o.hh-2*dy);
+ if(sleep.g==='sb'){const f=klem('sb',o.sb-2*dx)/o.sb;for(const k of['sb','sh','hb','hh','hx','hy'])s[k]=klem(k,o[k]*f)}
+ toon()});
+for(const t of['pointerup','pointercancel'])$('groot').addEventListener(t,()=>{sleep=null});
+const terug=()=>{const n=JSON.stringify(s);let v;while((v=oud.pop())===n);if(v)s=JSON.parse(v);toon()};
+$('terug').onclick=terug;
+addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&e.key==='z'){e.preventDefault();terug()}});
+$('lijnen').onchange=e=>{onthoud();s.lijn=e.target.checked;toon()};
+$('midden').onchange=e=>{onthoud();if(!e.target.checked){const b=bouw(s);s.x=klem('x',b.ox-512);s.y=klem('y',b.oy-512)}s.midden=e.target.checked;toon()};
+for(const k of['grepen','licht'])$(k).onchange=e=>{kijk[k]=e.target.checked;toon();toonVersies()};
+$('bewaar').onclick=()=>{versies.push(kopie(s));toon();toonVersies()};
+$('versies').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.weg!==undefined)versies.splice(+d.weg,1);else{onthoud();s=d.start!==undefined?{...B,...START[+d.start][1]}:kopie(versies[+d.versie])}toon();toonVersies()};
+$('kopieer').onclick=async()=>{const b=$('kopieer'),weg=s.lijn?['r']:['l'];if(s.midden)weg.push('x','y');
+ const t='masie: '+alle.filter(v=>!weg.includes(v[0])).map(([k,l])=>l+' '+s[k]).join(', ')+(s.lijn?', lijn':', gevuld')+(s.midden?', in het midden':'');
+ try{await navigator.clipboard.writeText(t);b.textContent='gekopieerd'}catch{b.textContent='kopiëren lukt niet'}setTimeout(()=>b.textContent='kopieer maten',1500)};
+toon();toonVersies();
+}
+</script></body></html>
