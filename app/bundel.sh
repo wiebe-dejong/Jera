@@ -35,7 +35,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-codesign --force --sign - "$app"
+# Een vast certificaat (Jera, in de sleutelhanger): dan houdt macOS de toestemmingen vast over updates heen.
+codesign --force --sign Jera "$app"
 # Alleen de Jera in /Applications is de app die macOS moet kennen.
 [ "$map" != /Applications ] ||
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
