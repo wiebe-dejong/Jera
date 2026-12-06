@@ -7,12 +7,11 @@ use std::time::Duration;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-const SERVER: &str = "https://macbook-pro-2.tailcdc82a.ts.net";
 const WACHT: Duration = Duration::from_secs(10);
 
-/// De test-Jera (een debug-build) praat nooit met de echte server, alleen met die in `JERA_VANDAAG`.
+/// Het adres staat als `hidde` in de instellingen; zonder adres is er geen paneel. De test-Jera (een debug-build) praat nooit met de echte server, alleen met die in `JERA_VANDAAG`.
 pub fn server() -> Option<String> {
-    if cfg!(debug_assertions) { std::env::var("JERA_VANDAAG").ok() } else { Some(SERVER.into()) }
+    if cfg!(debug_assertions) { std::env::var("JERA_VANDAAG").ok() } else { crate::instellingen::hidde() }
 }
 
 #[derive(Debug, Deserialize)]
