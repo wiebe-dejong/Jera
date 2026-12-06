@@ -10,9 +10,10 @@ app="$map/Jera.app"
 versie="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 iconset="$(mktemp -d)/Jera.iconset"
 mkdir -p "$iconset"
+# Een vol vierkant: macOS geeft het zelf de hoeken en de rand. Met eigen hoeken komt het in een grijs kader.
 for m in 16 32 128 256 512; do
-  sips -z $m $m iconen/dock.png --out "$iconset/icon_${m}x${m}.png" >/dev/null
-  sips -z $((m * 2)) $((m * 2)) iconen/dock.png --out "$iconset/icon_${m}x${m}@2x.png" >/dev/null
+  sips -z $m $m iconen/dock-vol.png --out "$iconset/icon_${m}x${m}.png" >/dev/null
+  sips -z $((m * 2)) $((m * 2)) iconen/dock-vol.png --out "$iconset/icon_${m}x${m}@2x.png" >/dev/null
 done
 
 rm -rf "$app"

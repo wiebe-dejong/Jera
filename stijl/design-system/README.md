@@ -58,6 +58,20 @@ Elke sessie toont één icoon van `icoon` groot, voor de titel, zonder woord. He
 - Uitzondering: in het Contextmenu staat voor een soort sessie het teken van zijn merk (Claude, Codex, Antigravity), gevuld, `icoon` groot, in `ink`. Een terminal heeft de prompt als lijntekening.
 - Geen emoji.
 
+## App-iconen
+
+Jera, Hidde en Isa zijn één familie. Maten in een vlak van 1024, gekozen met `stijl/icoon/maten.html`:
+
+| | Dikte | Hoogte | Tussen < en > |
+|---|---|---|---|
+| Jera | 62 | 634 | 36 |
+| Hidde | 67 | 635 | |
+| Isa | 79 | 626 | |
+
+- Het teken staat in het midden: boven en onder evenveel ruimte, links en rechts ook.
+- Donker is `#F4F5F0` op `#1D3A2A`, licht is omgekeerd.
+- Lever een app-icoon aan als vol vierkant, zonder eigen hoeken, rand of schaduw. Die geeft macOS.
+
 ## Beweging
 
 - Alleen het boogje van bezig draait, 1,1 s per rondje.
