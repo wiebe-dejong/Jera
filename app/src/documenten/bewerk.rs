@@ -151,7 +151,7 @@ impl Documenten {
             cx.notify();
             return false;
         }
-        if let Err(fout) = crate::plek::schrijf(&doc.pad, tekst.as_bytes()) {
+        if let Err(fout) = std::fs::write(&doc.pad, tekst.as_bytes()) {
             bewerk.fout = Some(fout.to_string().into());
             cx.notify();
             return false;

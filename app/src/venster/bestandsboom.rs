@@ -87,11 +87,12 @@ pub(super) const VERBORGEN: [&str; 2] = [".git", ".DS_Store"];
 
 /// Wat er in `map` staat: eerst de mappen, dan de bestanden, op naam.
 pub(super) fn lees_map(map: &Path) -> Vec<Item> {
-    // Ook op een andere computer, zie `plek.rs`.
-    let mut items: Vec<Item> = crate::plek::lees_map(map)
+    let mut items: Vec<Item> = std::fs::read_dir(map)
         .into_iter()
-        .filter(|(pad, _)| !VERBORGEN.contains(&naam(pad).as_str()))
-        .map(|(pad, map)| Item { map, pad })
+        .flatten()
+        .flatten()
+        .filter(|e| !VERBORGEN.contains(&e.file_name().to_string_lossy().as_ref()))
+        .map(|e| Item { map: e.path().is_dir(), pad: e.path() })
         .collect();
     items.sort_by_cached_key(|i| (!i.map, naam(&i.pad).to_lowercase()));
     items
@@ -99,8 +100,7 @@ pub(super) fn lees_map(map: &Path) -> Vec<Item> {
 
 /// De map waar `map` in staat, met ~ voor de thuismap.
 pub(super) fn kort_pad(map: &Path) -> String {
-    let map = crate::plek::kaal(map);
-    let ouder = map.parent().unwrap_or(&map);
+    let ouder = map.parent().unwrap_or(map);
     let thuis = crate::thuis();
     match ouder.strip_prefix(&thuis) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
@@ -109,29 +109,16 @@ pub(super) fn kort_pad(map: &Path) -> String {
     }
 }
 
-/// Of `pad` een map is. Wat in de boom staat, weet de boom al; anders vraagt Jera het,
-/// op een andere computer via de lijn.
-fn is_map(tab: &Tab, pad: &Path) -> bool {
-    if tab.open.contains_key(pad) {
-        return true;
-    }
-    match tab.open.values().flatten().find(|item| item.pad == pad) {
-        Some(item) => item.map,
-        None => crate::plek::info(pad).map,
-    }
-}
-
 impl Jera {
     /// Een map gaat open of dicht. Een bestand opent in Documenten als Jera het zelf toont,
     /// anders in de app die macOS ervoor heeft.
     pub(super) fn klik_boom(&mut self, pad: &Path, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
-        if !is_map(tab, pad) {
+        if !pad.is_dir() {
             let p = pad.to_path_buf();
             // Na deze klik: Documenten opent een venster, en dat kan niet midden in het bijwerken van dit.
             cx.defer(move |cx| {
-                // Een bestand op een andere computer kan alleen in Documenten open.
-                if !crate::documenten::open(&p, cx) && crate::plek::splits(&p).is_none() {
+                if !crate::documenten::open(&p, cx) {
                     cx.open_with_system(&p);
                 }
             });
@@ -163,7 +150,7 @@ impl Jera {
         let Some(Menu { pad, plakbaar, .. }) = self.menu.take() else { return };
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         // Nieuw en plakken gaan in de map zelf, of in de map waar het bestand in staat.
-        let map = if is_map(tab, &pad) { pad.clone() } else { pad.parent().map(Path::to_path_buf).unwrap_or_default() };
+        let map = if pad.is_dir() { pad.clone() } else { pad.parent().map(Path::to_path_buf).unwrap_or_default() };
         match keuze {
             Keuze::Nieuw(ext) => {
                 tab.open.entry(map.clone()).or_insert_with(|| lees_map(&map));
@@ -182,13 +169,12 @@ impl Jera {
             Keuze::Pad { vanaf_root } => {
                 let tekst = match vanaf_root {
                     true => bewerk::vanaf(&pad, &tab.root),
-                    false => crate::plek::kaal(&pad).display().to_string(),
+                    false => pad.display().to_string(),
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(tekst));
             }
             Keuze::Plak => self.plak_in(plakbaar, map, false, cx),
-            Keuze::InApp if crate::plek::splits(&pad).is_none() => cx.open_with_system(&pad),
-            Keuze::InApp => {}
+            Keuze::InApp => cx.open_with_system(&pad),
             Keuze::Prullenmand => {
                 bewerk::prullenmand(&pad);
                 if tab.bestand.as_ref().is_some_and(|b| b.starts_with(&pad)) {
@@ -465,17 +451,6 @@ impl Jera {
         let tekst = match (hernoem, waar) {
             (Some(veld), _) => self.naam_invoer(veld, th, cx),
             (None, None) => div().flex_1().min_w_0().truncate().child(naam).into_any_element(),
-            // Op een andere computer: de projectmap vet, de naam van de computer rechts.
-            (None, Some(waar)) if tab.computer.is_some() => div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(GAP_KLEIN))
-                .pr(px(t::PAD))
-                .child(div().min_w_0().truncate().font_weight(FontWeight::BOLD).child(naam))
-                .child(div().flex_1())
-                .child(div().flex_none().font_weight(FontWeight::NORMAL).text_color(rgb(th.mute)).child(waar))
-                .into_any_element(),
             (None, Some(waar)) => div()
                 .flex()
                 .flex_1()
@@ -533,7 +508,7 @@ impl Jera {
                         .child("+")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.start_soort(map.clone(), Soort::Claude, window, cx);
+                            this.start(map.clone(), window, cx);
                         })),
                 )
             })

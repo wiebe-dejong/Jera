@@ -89,19 +89,6 @@ button:focus-visible{outline:var(--streep) solid var(--ink);outline-offset:-2px}
 .ck-paneel{width:360px;max-width:100%;border-left:var(--lijn-dikte) solid var(--line)}
 .ck-poort{flex:none;width:5ch;font-weight:700;font-variant-numeric:tabular-nums}
 
-/* vandaag */
-.ck-todo{display:flex;align-items:flex-start;gap:var(--gap);padding:5px var(--pad)}
-.ck-todo>span:not(.ck-m){flex:1;min-width:0}
-.ck-todo small{display:block;font-size:inherit;color:var(--mute)}
-.ck-todo small.is-laat{color:var(--bad)}
-.ck-todo .ck-knop{margin-top:-2px}
-.ck-rond{flex:none;width:var(--icoon);height:var(--icoon);margin-top:1px;border:var(--lijn-dikte) solid var(--mute);border-radius:50%}
-.ck-rond:hover{background:var(--sel);border-color:var(--ink)}
-.ck-fase{margin-top:8px;padding:6px var(--pad) 0;border-top:var(--lijn-dikte) solid var(--line);font-size:11px;color:var(--mute)}
-.ck-nog{display:block;height:var(--h-rij);padding-left:calc(var(--pad) + var(--icoon) + var(--gap));color:var(--mute)}
-.ck-nog:hover{color:var(--ink)}
-.ck-melding{border-top:var(--lijn-dikte) solid var(--line)}
-
 /* dialoog en leeg scherm */
 .ck-dialoog{width:420px;max-width:100%;border:var(--lijn-dikte) solid var(--line-strong);background:var(--bg)}
 .ck-dialoog h2{margin:0;display:flex;align-items:center;height:var(--h-titelbalk);padding:0 var(--pad);background:var(--bar);border-bottom:var(--lijn-dikte) solid var(--line);font:inherit;font-weight:700}

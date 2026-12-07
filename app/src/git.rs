@@ -16,38 +16,6 @@ const VAST: [&str; 6] = ["main", "master", "staging", "develop", "development", 
 /// Zoveel eigen commits leest `lees` hooguit per branch.
 const MEEST_EIGEN: usize = 300;
 
-/// Op een andere computer doet de dienst daar het werk, met deze zelfde functies; hier komt
-/// alleen de uitkomst. `None`: de map staat op deze Mac.
-fn daar<T: serde::de::DeserializeOwned>(map: &Path, op: &str, mut extra: serde_json::Value) -> Option<Result<T, String>> {
-    let (computer, kaal) = crate::plek::splits(map)?;
-    extra["git"] = op.into();
-    extra["map"] = serde_json::json!(kaal);
-    Some(crate::plek::vraag(&computer, extra).and_then(|a| serde_json::from_value(a["uit"].clone()).map_err(|e| e.to_string())))
-}
-
-/// Het antwoord van de dienst op een vraag met `git`.
-pub fn beantwoord(v: &serde_json::Value) -> serde_json::Value {
-    use serde_json::json;
-    let map = PathBuf::from(v["map"].as_str().unwrap_or_default());
-    let tekst = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-    let paden: Vec<String> = v["paden"].as_array().map(|p| p.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-    let uit = match v["git"].as_str().unwrap_or_default() {
-        "heeft_remote" => json!(heeft_remote(&map)),
-        "haal_op" => json!(haal_op(&map)),
-        "lees" => json!(lees(&map)),
-        "wijzigingen" => json!(wijzigingen(&map)),
-        "commit" => json!(commit(&map, &tekst("bericht"), &paden)),
-        "push" => json!(push(&map, &tekst("branch"), v["nieuw"].as_bool().unwrap_or(false))),
-        "update" => json!(update(&map, &tekst("branch"), v["in"].as_str().map(Path::new))),
-        "checkout" => json!(checkout(&map, &tekst("branch"))),
-        "verwijder" => json!(verwijder(&map, &tekst("branch"), v["lokaal"].as_bool().unwrap_or(false), v["op_github"].as_bool().unwrap_or(false))),
-        "bericht" => json!(bericht(&map, &paden)),
-        _ => return json!({ "fout": "onbekende vraag" }),
-    };
-    json!({ "uit": uit })
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Commit {
     pub h: String,
     pub ts: i64,
@@ -55,13 +23,11 @@ pub struct Commit {
     pub van: Option<String>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Punt {
     pub h: String,
     pub ts: i64,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Origin {
     pub h: String,
     pub ts: i64,
@@ -69,7 +35,6 @@ pub struct Origin {
     pub behind: u32,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Branch {
     pub naam: String,
     pub h: String,
@@ -97,7 +62,6 @@ pub struct Branch {
     pub uniek: u32,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Repo {
     pub nu: i64,
     pub opgehaald: Option<i64>,
@@ -119,17 +83,11 @@ fn git(map: &Path, args: &[&str]) -> String {
 
 /// Of de repo een remote heeft. `None` als de map geen git-repo is.
 pub fn heeft_remote(map: &Path) -> Option<bool> {
-    if let Some(uit) = daar(map, "heeft_remote", serde_json::json!({})) {
-        return uit.ok().flatten();
-    }
     (git(map, &["rev-parse", "--is-inside-work-tree"]) == "true").then(|| !git(map, &["remote"]).is_empty())
 }
 
 /// Haalt op bij origin, zonder ooit te wachten op een wachtwoord: dan hangt het paneel.
 pub fn haal_op(map: &Path) {
-    if let Some(uit) = daar(map, "haal_op", serde_json::json!({})) {
-        return uit.unwrap_or(());
-    }
     let _ = Command::new("git").env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(map).args(["fetch", "-q", "origin"]).output();
 }
 
@@ -147,15 +105,6 @@ fn patch_id(map: &Path, args: &[&str]) -> String {
 
 /// Leest de branches. `None` als de map geen git-repo is.
 pub fn lees(map: &Path) -> Option<Repo> {
-    if let Some(uit) = daar(map, "lees", serde_json::json!({})) {
-        return uit.ok().flatten().map(|mut repo: Repo| {
-            // De mappen van de worktrees staan op dezelfde computer als de repo.
-            for b in &mut repo.branches {
-                b.map = b.map.take().map(|m| crate::plek::zelfde(map, &m));
-            }
-            repo
-        });
-    }
     let g = |args: &[&str]| git(map, args);
     if g(&["rev-parse", "--is-inside-work-tree"]) != "true" {
         return None;
@@ -403,7 +352,6 @@ fn doe(map: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 /// Een bestand dat nog niet gecommit is.
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Wijziging {
     /// M gewijzigd, A nieuw, D verwijderd, R hernoemd.
     pub soort: char,
@@ -415,9 +363,6 @@ pub struct Wijziging {
 
 /// Wat in de map nog niet gecommit is, nieuwe bestanden meegeteld.
 pub fn wijzigingen(map: &Path) -> Vec<Wijziging> {
-    if let Some(uit) = daar(map, "wijzigingen", serde_json::json!({})) {
-        return uit.unwrap_or_default();
-    }
     // niet via `git()`: die knipt de spatie weg waarmee de eerste regel kan beginnen
     let uit = Command::new("git").env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(["status", "--porcelain", "-uall", "-z"]).output();
     let uit = uit.map(|u| String::from_utf8_lossy(&u.stdout).into_owned()).unwrap_or_default();
@@ -439,9 +384,6 @@ pub fn wijzigingen(map: &Path) -> Vec<Wijziging> {
 
 /// Commit deze bestanden, ook nieuwe en verwijderde. Wat er niet bij staat, blijft zoals het was.
 pub fn commit(map: &Path, bericht: &str, paden: &[String]) -> Result<(), String> {
-    if let Some(uit) = daar(map, "commit", serde_json::json!({ "bericht": bericht, "paden": paden })) {
-        return uit.and_then(|r| r);
-    }
     // letterlijk: `app/[id]/page.tsx` is een pad, geen patroon
     let paden = paden.iter().map(String::as_str);
     let add: Vec<&str> = ["--literal-pathspecs", "add", "-A", "--"].into_iter().chain(paden.clone()).collect();
@@ -452,18 +394,12 @@ pub fn commit(map: &Path, bericht: &str, paden: &[String]) -> Result<(), String>
 
 /// Pusht een branch; een branch die nog niet op GitHub staat krijgt daar een upstream.
 pub fn push(map: &Path, branch: &str, nieuw: bool) -> Result<(), String> {
-    if let Some(uit) = daar(map, "push", serde_json::json!({ "branch": branch, "nieuw": nieuw })) {
-        return uit.and_then(|r| r);
-    }
     if nieuw { doe(map, &["push", "-q", "-u", "origin", branch]) } else { doe(map, &["push", "-q", "origin", branch]) }
 }
 
 /// Haalt binnen wat op GitHub verder is. Staat de branch uitgecheckt, dan met een rebase in die map, die bij een
 /// conflict wordt teruggedraaid. Anders alleen als het zonder samenvoegen kan.
 pub fn update(root: &Path, branch: &str, map: Option<&Path>) -> Result<(), String> {
-    if let Some(uit) = daar(root, "update", serde_json::json!({ "branch": branch, "in": map.map(crate::plek::kaal) })) {
-        return uit.and_then(|r| r);
-    }
     let Some(map) = map else {
         return doe(root, &["fetch", "-q", "origin", &format!("{branch}:{branch}")]);
     };
@@ -481,9 +417,6 @@ pub fn update(root: &Path, branch: &str, map: Option<&Path>) -> Result<(), Strin
 /// Zet de map op een andere branch. Wat in de map niet gecommit is, blijft geparkeerd bij zijn branch;
 /// wat bij de nieuwe branch geparkeerd stond, komt terug.
 pub fn checkout(map: &Path, branch: &str) -> Result<(), String> {
-    if let Some(uit) = daar(map, "checkout", serde_json::json!({ "branch": branch })) {
-        return uit.and_then(|r| r);
-    }
     let gewijzigd = !git(map, &["status", "--porcelain", "-uall"]).is_empty();
     if gewijzigd {
         doe(map, &["stash", "push", "-q", "-u", "-m", "jera"])?;
@@ -505,9 +438,6 @@ pub fn checkout(map: &Path, branch: &str) -> Result<(), String> {
 
 /// Verwijdert een gemergde branch, hier en op GitHub.
 pub fn verwijder(map: &Path, branch: &str, lokaal: bool, op_github: bool) -> Result<(), String> {
-    if let Some(uit) = daar(map, "verwijder", serde_json::json!({ "branch": branch, "lokaal": lokaal, "op_github": op_github })) {
-        return uit.and_then(|r| r);
-    }
     if lokaal {
         // -D: een squash-merge ziet git niet als gemerged
         doe(map, &["branch", "-q", "-D", branch])?;
@@ -521,9 +451,6 @@ pub fn verwijder(map: &Path, branch: &str, lokaal: bool, op_github: bool) -> Res
 /// Een commitbericht van één regel voor de wijzigingen in deze bestanden, geschreven door Claude (`claude -p`).
 /// Claude draait buiten de repo, zodat er geen sessie bij dit project bijkomt.
 pub fn bericht(map: &Path, paden: &[String]) -> Option<String> {
-    if let Some(uit) = daar(map, "bericht", serde_json::json!({ "paden": paden })) {
-        return uit.ok().flatten();
-    }
     let over = |args: &[&'static str]| {
         let args: Vec<&str> = ["--literal-pathspecs"].into_iter().chain(args.iter().copied()).chain(["--"]).chain(paden.iter().map(String::as_str)).collect();
         git(map, &args)

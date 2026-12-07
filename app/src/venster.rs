@@ -14,12 +14,10 @@ use gpui_kit::{
 };
 
 mod bestandsboom;
-mod computers;
 mod naamveld;
 mod onderdelen;
 mod poortenpaneel;
 mod sessielijst;
-mod vandaagpaneel;
 
 use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
@@ -27,11 +25,8 @@ use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
 pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use onderdelen::*;
-use poortenpaneel::{B_PANEEL, groepkop};
 use sessielijst::titel;
-use vandaagpaneel::Vandaag;
 
-use crate::afstand;
 use crate::agents::{self, Agent};
 use crate::artifacts::{self, Artifact};
 use crate::bestandsicoon;
@@ -40,11 +35,10 @@ use crate::codex;
 use crate::gitpaneel::GitPaneel;
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
-use crate::plek;
 use crate::poorten;
 use crate::status::{Gelezen, Lezer, Status};
 use crate::taal::t;
-use crate::terminal::{Daar, TerminalEvent, TerminalView};
+use crate::terminal::{TerminalEvent, TerminalView};
 use crate::thema::{self as t, Thema};
 
 /// Het commando waarmee elke sessie start, via de eigen shell.
@@ -131,18 +125,6 @@ struct Sessie {
     agents_open: Option<bool>,
     /// De naam die ik de sessie gaf, in plaats van de titel van Claude.
     naam: Option<String>,
-    /// Het nummer van de sessie bij de dienst op een andere computer.
-    nummer: Option<u64>,
-    /// Van een sessie op een andere computer het pid van haar shell daar.
-    shell_daar: Option<u32>,
-}
-
-/// Wat de dienst op een andere computer van één sessie weet.
-#[derive(serde::Deserialize)]
-pub(crate) struct Daarstaat {
-    pid: u32,
-    stand: Option<Gelezen>,
-    agents: Vec<Agent>,
 }
 
 /// Eén tab per git-repo. Een map zonder git is zijn eigen tab.
@@ -161,26 +143,17 @@ struct Tab {
     git: Entity<GitPaneel>,
     /// De mappen waarin nu geplakt wordt, een keer per keer plakken.
     plakken: Vec<PathBuf>,
-    /// De andere computer waar deze tab op staat. Leeg: deze Mac.
-    computer: Option<String>,
 }
 
 impl Tab {
-    fn new(root: PathBuf, git: Entity<GitPaneel>, computer: Option<String>) -> Self {
+    fn new(root: PathBuf, git: Entity<GitPaneel>) -> Self {
         let open = HashMap::from([(root.clone(), lees_map(&root))]);
-        Self { root, sessies: Vec::new(), gekozen: 0, open, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new(), computer }
-    }
-
-    /// Op deze Mac.
-    fn hier(&self) -> bool {
-        self.computer.is_none()
+        Self { root, sessies: Vec::new(), gekozen: 0, open, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new() }
     }
 
     /// Leest de open mappen opnieuw. Een map die er niet meer is, gaat dicht.
     fn ververs(&mut self) {
-        if self.hier() {
-            self.open.retain(|map, _| map.is_dir());
-        }
+        self.open.retain(|map, _| map.is_dir());
         for (map, items) in &mut self.open {
             *items = lees_map(map);
         }
@@ -192,7 +165,6 @@ pub struct Jera {
     actief: usize,
     stand: Stand,
     git_open: bool,
-    vandaag: Entity<Vandaag>,
     volgende_id: usize,
     menu: Option<Menu>,
     /// Het menu van een twee-vingerklik op de sessie met dit id, op die plek.
@@ -206,58 +178,23 @@ pub struct Jera {
     openen_open: bool,
     /// De poorten en agent-browsers van de hele computer, en of hun paneel openstaat.
     poorten: poorten::Stand,
-    /// Per andere computer: per sessie daar het pid van de shell, en wat het sessiebestand zegt.
-    staat_daar: HashMap<String, HashMap<u64, Daarstaat>>,
-    /// Per andere computer de poorten en agent-browsers daar, met paden op die computer.
-    poorten_daar: HashMap<String, poorten::Stand>,
     poorten_open: bool,
     /// Het laatste plaatje van elke agent-browser.
     plaatjes: HashMap<String, Arc<RenderImage>>,
     /// Per sessie-id de artifacts die de sessie publiceerde.
     artifacts: HashMap<String, Vec<Artifact>>,
-    /// De computer waarvan het venster de tabs toont. Leeg: deze Mac.
-    computer: Option<String>,
-    /// De andere computers, en per computer de thuismap daar zodra Jera die weet.
-    computers: Vec<String>,
-    thuis_daar: HashMap<String, PathBuf>,
-    /// Per andere computer hoe de lijn erbij stond bij de laatste vraag.
-    lijn_daar: HashMap<String, computers::Lijn>,
-    /// Per computer de hoofdmap van de tab die het laatst actief was.
-    laatste: HashMap<Option<String>, PathBuf>,
-    /// Het menu met de computers staat open.
-    computer_menu: bool,
-    /// De lijn van de gekozen sessie was weg bij de laatste keer tekenen.
-    lijn_weg: bool,
 }
 
 impl Jera {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let openen = cx.new(|cx| Openen::new(window, cx));
         cx.observe(&openen, |_, _, cx| cx.notify()).detach();
-        let vandaag = cx.new(Vandaag::new);
-        cx.observe(&vandaag, |_, _, cx| cx.notify()).detach();
-        for computer in afstand::computers() {
-            Self::volg_computer(computer, cx);
-        }
         cx.subscribe_in(&openen, window, |this, _, event, window, cx| match event {
-            OpenenEvent::Gekozen(map) if this.computer.is_some() => {
-                this.openen_open = false;
-                let computer = this.computer.clone().unwrap_or_default();
-                let daar = plek::daar(&computer, map);
-                match this.tabs.iter().position(|tab| tab.computer == this.computer && daar.starts_with(&tab.root)) {
-                    Some(index) => {
-                        this.actief = index;
-                        this.focus(window, cx);
-                    }
-                    None => this.start_daar(&computer, map.clone(), window, cx),
-                }
-                cx.notify();
-            }
             OpenenEvent::Gekozen(map) => {
                 this.openen_open = false;
                 // Elke map ligt onder de thuismap: de tab daarvan telt alleen voor de thuismap zelf.
                 let thuis = crate::thuis();
-                match this.tabs.iter().position(|tab| tab.hier() && map.starts_with(&tab.root) && (tab.root != thuis || *map == thuis)) {
+                match this.tabs.iter().position(|tab| map.starts_with(&tab.root) && (tab.root != thuis || *map == thuis)) {
                     Some(index) => {
                         this.actief = index;
                         this.focus(window, cx);
@@ -282,7 +219,6 @@ impl Jera {
             actief: 0,
             stand: Stand::Sessies,
             git_open: false,
-            vandaag,
             volgende_id: 0,
             menu: None,
             sessie_menu: None,
@@ -292,83 +228,36 @@ impl Jera {
             openen,
             openen_open: false,
             poorten: poorten::Stand::default(),
-            staat_daar: HashMap::new(),
-            poorten_daar: HashMap::new(),
             poorten_open: false,
             plaatjes: HashMap::new(),
             artifacts: HashMap::new(),
-            computer: None,
-            computers: afstand::computers(),
-            thuis_daar: HashMap::new(),
-            lijn_daar: HashMap::new(),
-            laatste: HashMap::new(),
-            computer_menu: false,
-            lijn_weg: false,
         }
     }
 
     /// Opent het scherm Openen, met een naamveld als het om een nieuw project gaat.
     pub fn toon_openen(&mut self, nieuw: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // Op een andere computer bladert Openen door de mappen daar.
-        match self.computer.clone() {
-            Some(computer) => {
-                let thuis = self.thuis_van(Some(&computer));
-                self.openen.update(cx, |openen, cx| openen.toon_daar(computer, thuis, window, cx));
-            }
-            None => self.openen.update(cx, |openen, cx| openen.toon(nieuw, window, cx)),
-        }
+        self.openen.update(cx, |openen, cx| openen.toon(nieuw, window, cx));
         self.openen_open = true;
         cx.notify();
     }
 
-    /// Start op deze Mac een Claude-sessie in `map`, in de tab van zijn repo.
+    /// Start een sessie in `map`, in de tab van zijn repo.
     pub fn start(&mut self, map: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_met(map, Soort::Claude, Soort::Claude.commando(), None, window, cx);
+        self.start_soort(map, Soort::Claude, window, cx);
     }
 
-    /// Start een Claude-sessie in `map` op de andere computer `computer`, en toont die computer.
-    pub fn start_daar(&mut self, computer: &str, map: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.voeg_computer_toe(computer, cx);
-        self.computer = Some(computer.to_string());
-        let daar = Daar { computer: computer.into(), sessie: afstand::nieuw_nummer() };
-        self.start_met(map, Soort::Claude, Soort::Claude.commando(), Some(daar), window, cx);
-    }
-
-    /// Een nieuwe sessie op de computer van de actieve tab.
-    fn daar(&self) -> Option<Daar> {
-        let computer = self.tabs.get(self.actief).and_then(|tab| tab.computer.clone()).or_else(|| self.computer.clone())?;
-        Some(Daar { computer, sessie: afstand::nieuw_nummer() })
-    }
-
-    /// Start in `map` een sessie van deze soort, op de computer van de actieve tab.
+    /// Start in `map` een sessie van deze soort.
     fn start_soort(&mut self, map: PathBuf, soort: Soort, window: &mut Window, cx: &mut Context<Self>) {
-        let daar = self.daar();
-        self.start_met(map, soort, soort.commando(), daar, window, cx);
+        self.start_met(map, soort, soort.commando(), window, cx);
     }
 
-    fn start_met(&mut self, map: PathBuf, soort: Soort, commando: &str, daar: Option<Daar>, window: &mut Window, cx: &mut Context<Self>) {
-        self.voeg_sessie_toe(map, soort, commando, daar, cx);
-        self.stand = Stand::Sessies;
-        self.focus(window, cx);
-        cx.notify();
-    }
-
-    /// Zet een sessie in de tab van haar map, en maakt die tab actief als hij op de computer
-    /// staat die het venster toont.
-    fn voeg_sessie_toe(&mut self, map: PathBuf, soort: Soort, commando: &str, daar: Option<Daar>, cx: &mut Context<Self>) {
-        // Een pad op een andere computer draagt die computer mee, zie `plek.rs`.
-        let map = match &daar {
-            Some(d) => plek::daar(&d.computer, &plek::kaal(&map)),
-            None => map,
-        };
+    fn start_met(&mut self, map: PathBuf, soort: Soort, commando: &str, window: &mut Window, cx: &mut Context<Self>) {
         let root = repo_root(&map);
         // De thuismap heeft haar eigen tab en staat niet bij de recente mappen.
-        if daar.is_none() && root != crate::thuis() {
+        if root != crate::thuis() {
             crate::openen::onthoud(&root);
         }
-        let computer = daar.as_ref().map(|d| d.computer.clone());
-        let nummer = daar.as_ref().map(|d| d.sessie);
-        let terminal = cx.new(|cx| TerminalView::new(plek::kaal(&map), commando, daar.clone(), cx));
+        let terminal = cx.new(|cx| TerminalView::new(map.clone(), commando, cx));
         let id = self.volgende_id;
         self.volgende_id += 1;
         cx.subscribe(&terminal, move |this, _, event, cx| match event {
@@ -377,7 +266,7 @@ impl Jera {
         })
         .detach();
 
-        let index = match self.tabs.iter().position(|tab| tab.root == root && tab.computer == computer) {
+        let index = match self.tabs.iter().position(|tab| tab.root == root) {
             Some(index) => index,
             None => {
                 // De branches staan klaar voordat ik het git-paneel open.
@@ -386,7 +275,7 @@ impl Jera {
                     git.ververs(cx);
                     git
                 });
-                self.tabs.push(Tab::new(root.clone(), git, computer.clone()));
+                self.tabs.push(Tab::new(root.clone(), git));
                 self.laad_oud(root, cx);
                 self.tabs.len() - 1
             }
@@ -404,30 +293,25 @@ impl Jera {
             agents: Vec::new(),
             agents_open: None,
             naam: None,
-            nummer,
-            shell_daar: None,
         });
         tab.gekozen = tab.sessies.len() - 1;
-        if computer == self.computer {
-            self.actief = index;
-        }
+        self.actief = index;
+        self.stand = Stand::Sessies;
+        self.focus(window, cx);
+        cx.notify();
     }
 
     /// De Jera-sessie: Claude in de thuismap, voor de hele computer. Draait ze al, dan gaat
     /// Jera naar haar tab; anders start ze.
-    /// Op een andere computer is dat Claude in de thuismap daar.
     fn open_thuis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let thuis = self.thuis_van(self.computer.as_deref());
-        match self.tabs.iter().position(|tab| tab.computer == self.computer && tab.root == thuis && !tab.sessies.is_empty()) {
+        let thuis = crate::thuis();
+        match self.tabs.iter().position(|tab| tab.root == thuis && !tab.sessies.is_empty()) {
             Some(index) => {
                 self.actief = index;
                 self.focus(window, cx);
                 cx.notify();
             }
-            None => match self.computer.clone() {
-                Some(computer) => self.start_daar(&computer, thuis, window, cx),
-                None => self.start(thuis, window, cx),
-            },
+            None => self.start(thuis, window, cx),
         }
     }
 
@@ -527,25 +411,13 @@ impl Jera {
     fn zet_status(&mut self, mut gelezen: HashMap<u32, (Gelezen, Vec<Agent>)>, cx: &mut Context<Self>) {
         let open = self.gekozen_id();
         let mut veranderd = false;
-        let staat_daar = &self.staat_daar;
-        for (tab, sessie) in self.tabs.iter_mut().flat_map(|tab| {
-            let computer = tab.computer.clone();
-            tab.sessies.iter_mut().map(move |s| (computer.clone(), s))
-        }) {
+        for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
             let terminal = sessie.terminal.read(cx);
-            // Op een andere computer leest de dienst daar het sessiebestand.
-            let daar = tab.as_ref().zip(sessie.nummer).and_then(|(c, n)| staat_daar.get(c)?.get(&n));
-            sessie.shell_daar = daar.map(|d| d.pid);
-            let pid = terminal.pid.or(sessie.shell_daar);
-            let bestand = match daar {
-                Some(d) => d.stand.map(|stand| (stand, d.agents.clone())),
-                None => terminal.pid.and_then(|pid| gelezen.remove(&pid)),
-            };
             // Wat het programma zelf meldt met OSC 7501.
-            let gemeld = terminal.gemeld();
+            let (pid, gemeld) = (terminal.pid, terminal.gemeld());
             let (stand, mut agents) = match sessie.soort {
                 // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
-                Soort::Claude => match bestand {
+                Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
                     Some((stand, agents)) => (Some(stand), agents),
                     None => (gemeld, Vec::new()),
                 },
@@ -580,9 +452,6 @@ impl Jera {
             sessie.status = status;
             sessie.agents = agents;
         }
-        // Valt de lijn van de gekozen sessie weg of komt hij terug, dan tekent het venster opnieuw.
-        let weg = self.gekozen_terminal().is_some_and(|t| t.read(cx).lijn_weg());
-        veranderd |= weg != std::mem::replace(&mut self.lijn_weg, weg);
         if veranderd {
             cx.notify();
         }
@@ -604,14 +473,13 @@ impl Jera {
     /// "klik pad" klikt in de bestandsboom op dat pad, vanaf de hoofdmap, "zed" en "kleur" kiezen
     /// de iconen zoals het menu, "nl" en "en" de taal, "oud" klapt het blok oud open of dicht,
     /// "dag D" klapt die dag in het blok oud open of dicht, "hervat N" hervat de oude sessie op plek N en "git" klapt het
-    /// git-paneel open of dicht, "commit" opent daarin de commit view, "vandaag" klapt het paneel vandaag open of dicht. "menu pad" opent het menu van dat pad, "keuze woord" kiest
+    /// git-paneel open of dicht, "commit" opent daarin de commit view. "menu pad" opent het menu van dat pad, "keuze woord" kiest
     /// daarin ("pad" opent de lijst naast pad kopiëren, "vanaf" en "volledig" kiezen daaruit), "naam tekst" typt die naam in het veld en drukt op Enter. "openen" opent het scherm
     /// Openen, "nieuw" opent het met het naamveld, "zoek tekst" typt in het veld, "github" toont de
     /// repo's van GitHub. "agents" klapt
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
     /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
-    /// klikt op de vaste tab van de Jera-sessie. "computers" opent het menu met de computers, "andere" de dialoog voor een andere naam,
-    /// "computer naam" toont die computer, "hier" deze Mac.
+    /// klikt op de vaste tab van de Jera-sessie.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -623,7 +491,6 @@ impl Jera {
                     tab.git.update(cx, |git, cx| git.test_commit(window, cx));
                 }
             }
-            "vandaag" => self.vandaag.update(cx, |vandaag, cx| vandaag.wissel(cx)),
             "poorten" => self.poorten_open = !self.poorten_open,
             "oud" => self.wissel_oud(cx),
             "agents" => {
@@ -642,16 +509,6 @@ impl Jera {
                 }
             }
             "thuis" => self.open_thuis(window, cx),
-            "computers" => self.computer_menu = !self.computer_menu,
-            "andere" => window.dispatch_action(Box::new(crate::instellingen::AndereComputer), cx),
-            "hier" => self.toon_computer(None, window, cx),
-            _ if stap.starts_with("computer ") => self.toon_computer(Some(stap[9..].to_string()), window, cx),
-            // "tunnel 8787" legt een tunnel naar die poort op de computer van de actieve tab, "stop jera" stopt Jera.
-            _ if stap.starts_with("tunnel ") => {
-                let (op, nummer) = (self.tabs.get(self.actief).and_then(|tab| tab.computer.clone()), stap[7..].parse().unwrap_or(0));
-                cx.background_executor().spawn(async move { op.map(|c| poorten::tunnel(&c, nummer)) }).detach();
-            }
-            "stop jera" => cx.quit(),
             "openen" => self.toon_openen(false, window, cx),
             "nieuw" => self.toon_openen(true, window, cx),
             _ if stap.starts_with("zoek ") => {
@@ -785,7 +642,7 @@ impl Jera {
     /// Sluit de tab met `root`, met de poorten en browsers die de sessies daarin startten.
     /// Draait er nog een sessie, dan vraagt Jera het eerst.
     fn sluit_tab(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(index) = self.tabs.iter().position(|tab| tab.root == root && tab.computer == self.computer) else { return };
+        let Some(index) = self.tabs.iter().position(|tab| tab.root == root) else { return };
         let vragen = self.sluiten.is_none() && !self.tabs[index].sessies.is_empty();
         if vragen {
             self.sluiten = Some(root);
@@ -821,12 +678,26 @@ impl Jera {
     }
 
     fn titelbalk(&self, th: &Thema, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Links de wisselaar, zo breed dat de lijn erachter op de lijn van de linkerkolom staat;
-        // dan de vaste tab van de Jera-sessie, voor de projecten.
-        let thuis = self.thuis_van(self.computer.as_deref());
-        let wisselaar = self.wisselaar(th, cx);
-        let jera = self.kernel_tab(th, cx);
-        let tabs = self.tabs.iter().enumerate().filter(|(_, tab)| tab.computer == self.computer && tab.root != thuis).map(|(index, tab)| {
+        // De vaste tab van de Jera-sessie, voor de projecten: het teken en de status van de sessie.
+        // Zo breed dat de lijn erachter op de lijn van de linkerkolom staat.
+        let thuis = crate::thuis();
+        let thuis_tab = self.tabs.iter().position(|tab| tab.root == thuis);
+        let jera = tab_vak(th, thuis_tab == Some(self.actief))
+            .id("thuis")
+            .flex_none()
+            .w(px(t::B_KOLOM - t::B_LICHTEN - 2.0 * t::LIJN))
+            .child(svg().data(LOGO).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
+            .tooltip(|_, cx| cx.new(|_| Tip(vec!["kernel".into()])).into())
+            .children(thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min()).map(|status| {
+                let woord = status.woord();
+                div()
+                    .id("thuisstatus")
+                    .flex_none()
+                    .child(icoon(status, "thuisdraai", th))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
+            }))
+            .on_click(cx.listener(|this, _, window, cx| this.open_thuis(window, cx)));
+        let tabs = self.tabs.iter().enumerate().filter(|(_, tab)| tab.root != thuis).map(|(index, tab)| {
             let actief = index == self.actief;
             // De slechtste status van de sessies in de tab: rood boven geel boven groen.
             let slechtste = tab.sessies.iter().map(|s| s.status).min();
@@ -889,7 +760,6 @@ impl Jera {
             .bg(rgb(th.bar))
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
-            .child(wisselaar)
             .child(lijn(th))
             .child(jera)
             .children(tabs.flat_map(|tab| [lijn(th).into_any_element(), tab.into_any_element()]))
@@ -966,9 +836,7 @@ impl Jera {
             (Stand::Sessies, Some(tab)) => self.sessielijst(tab, th, cx).into_any_element(),
             (Stand::Bestanden, Some(tab)) => {
                 let hoofdmap = Item { pad: tab.root.clone(), map: true };
-                // Bij de hoofdmap staat waar hij staat: hier de map erboven, op een andere computer de naam daarvan.
-                let waar = tab.computer.as_deref().map(afstand::kort).unwrap_or_else(|| kort_pad(&tab.root));
-                let mut rijen = vec![self.boom_rij(tab, &hoofdmap, 0, Some(waar), th, cx)];
+                let mut rijen = vec![self.boom_rij(tab, &hoofdmap, 0, Some(kort_pad(&tab.root)), th, cx)];
                 self.boom(tab, &tab.root, 1, th, cx, &mut rijen);
                 // Neerzetten onder de regels gaat in de hoofdmap.
                 let root = tab.root.clone();
@@ -1021,7 +889,7 @@ impl Jera {
 
     /// De vraag of de tab dicht mag terwijl er sessies draaien, met die sessies.
     fn sluit_vraag(&self, root: &Path, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let tab = self.tabs.iter().find(|tab| tab.root == root && tab.computer == self.computer)?;
+        let tab = self.tabs.iter().find(|tab| tab.root == root)?;
         let rijen = tab.sessies.iter().map(|sessie| {
             div()
                 .flex()
@@ -1115,29 +983,6 @@ impl Jera {
     }
 
     fn render_regel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        // De knop van een paneel in de kolom rechts.
-        let knop = |id: &'static str, woord: &'static str, open: bool| {
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(GAP_KLEIN))
-                .px(px(t::TAB_PAD))
-                .pt(px(t::STREEP))
-                .border_b(px(t::STREEP))
-                .border_color(transparent_black())
-                .text_color(rgb(th.mute))
-                .when(open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))
-                .when(!open, |d| d.hover(|d| d.text_color(rgb(th.ink))))
-                .child(woord)
-        };
-        let vandaag = self.vandaag.read(cx);
-        let vandaag = vandaag.twijfels().map(|n| {
-            knop("vandaag", t("vandaag", "today"), vandaag.open())
-                .when(n > 0, |d| d.child(div().text_color(rgb(th.ink)).font_weight(FontWeight::BOLD).child(n.to_string())))
-                .on_click(cx.listener(|this, _, _, cx| this.vandaag.update(cx, |vandaag, cx| vandaag.wissel(cx))))
-        });
         div()
             .flex()
             .flex_none()
@@ -1145,19 +990,32 @@ impl Jera {
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(div().flex_1().min_w_0())
-            .when_some(vandaag, |d, vandaag| d.child(lijn(th)).child(vandaag))
             .child(lijn(th))
-            .child(knop("git", "git", self.git_open).on_click(cx.listener(|this, _, _, cx| {
-                this.git_open = !this.git_open;
-                cx.notify();
-            })))
+            .child(
+                div()
+                    .id("git")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .px(px(t::TAB_PAD))
+                    .pt(px(t::STREEP))
+                    .border_b(px(t::STREEP))
+                    .border_color(transparent_black())
+                    .text_color(rgb(th.mute))
+                    .when(self.git_open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))
+                    .when(!self.git_open, |d| d.hover(|d| d.text_color(rgb(th.ink))))
+                    .child("git")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.git_open = !this.git_open;
+                        cx.notify();
+                    })),
+            )
     }
 }
 
 impl Render for Jera {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = t::thema(window);
-        self.herstel_actief();
         if let Some(tab) = self.tabs.get(self.actief) {
             window.set_window_title(&naam(&tab.root));
         }
@@ -1172,7 +1030,7 @@ impl Render for Jera {
                     knop_vak(th)
                         .id("leeg-sessie")
                         .child(t("Sessie starten", "Start session"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.start_soort(root.clone(), Soort::Claude, window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx))),
                 ))
             }
             _ => None,
@@ -1185,10 +1043,6 @@ impl Render for Jera {
             .bg(rgb(th.bg))
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
             .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
-            .on_action(cx.listener(|this, a: &crate::instellingen::KiesComputer, window, cx| this.kies_computer(&a.0, window, cx)))
-            .on_action(cx.listener(|this, _: &crate::instellingen::AndereComputer, window, cx| {
-                this.start_naam(Doel::Computer, "", 0..0, window, cx)
-            }))
             .text_color(rgb(th.ink))
             .font_family(t::LETTER)
             .text_size(px(t::TEKST))
@@ -1213,8 +1067,8 @@ impl Render for Jera {
                                     .flex()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(div().relative().flex_1().min_w_0().children(terminal.clone()).children(leeg).children(self.lijn_weg(terminal.as_ref(), th, cx)))
-                                    .children(self.rechts(th, cx)),
+                                    .child(div().flex_1().min_w_0().children(terminal).children(leeg))
+                                    .children(self.rechts(th)),
                             )
                             .child(self.statusbalk(th, cx)),
                     ),
@@ -1224,8 +1078,6 @@ impl Render for Jera {
             .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, cx)))
             .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, cx)))
             .children(self.sluiten.as_deref().and_then(|root| self.sluit_vraag(root, th, cx)))
-            .when(self.computer_menu, |d| d.child(self.computer_menu_vak(th, cx)))
-            .children(self.computer_dialoog(th, cx))
             .when(self.openen_open, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
             })
@@ -1233,26 +1085,10 @@ impl Render for Jera {
 }
 
 impl Jera {
-    /// De kolom rechts van de terminal: het git-paneel, vandaag, of allebei, git boven en
-    /// vandaag onder, helft om helft.
-    fn rechts(&self, th: &Thema, cx: &App) -> Option<impl IntoElement> {
-        let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone());
-        let vandaag = self.vandaag.read(cx).open();
-        if git.is_none() && !vandaag {
-            return None;
-        }
-        let kolom = div().flex_none().h_full().border_l(px(t::LIJN)).border_color(rgb(th.line));
-        Some(match (git, vandaag) {
-            (Some(git), false) => kolom.child(git),
-            (git, _) => kolom
-                .flex()
-                .flex_col()
-                .w(px(B_PANEEL))
-                .when_some(git, |d, git| {
-                    d.child(div().flex_1().min_h_0().overflow_hidden().border_b(px(t::LIJN)).border_color(rgb(th.line)).child(git))
-                })
-                .child(div().flex_1().min_h_0().child(self.vandaag.clone())),
-        })
+    /// De kolom rechts van de terminal: het git-paneel.
+    fn rechts(&self, th: &Thema) -> Option<impl IntoElement> {
+        let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone())?;
+        Some(div().flex_none().h_full().border_l(px(t::LIJN)).border_color(rgb(th.line)).child(git))
     }
 
     /// De regel onderaan rechts van de linkerkolom, op één lijn met de kop oud, met rechts de teller.
@@ -1313,7 +1149,7 @@ pub(crate) fn naam(map: &Path) -> String {
 }
 
 /// Wat de bestanden van Claude Code zeggen over de sessies met deze pids: de stand en de agents.
-pub(crate) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (Gelezen, Vec<Agent>)> {
+fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (Gelezen, Vec<Agent>)> {
     let mut bestanden = lezer.lees();
     pids.into_iter()
         .filter_map(|pid| {
@@ -1324,14 +1160,7 @@ pub(crate) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (G
 }
 
 /// De hoofdmap van de repo van `map`. Een worktree valt onder zijn repo.
-pub(crate) fn repo_root(map: &Path) -> PathBuf {
-    // Op een andere computer zoekt de dienst daar het.
-    if let Some((computer, kaal)) = plek::splits(map) {
-        return plek::vraag(&computer, serde_json::json!({ "plek": "repo_root", "pad": kaal }))
-            .ok()
-            .and_then(|a| a["pad"].as_str().map(|p| plek::daar(&computer, Path::new(p))))
-            .unwrap_or_else(|| map.to_path_buf());
-    }
+fn repo_root(map: &Path) -> PathBuf {
     let uit = std::process::Command::new("git")
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .current_dir(map)

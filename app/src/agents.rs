@@ -11,14 +11,14 @@ use std::{
 
 use crate::claude;
 
-#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Stand {
     Bezig,
     Klaar,
     Gestopt,
 }
 
-#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Agent {
     /// De naam van de agent, of zonder naam zijn omschrijving.
     pub tekst: String,

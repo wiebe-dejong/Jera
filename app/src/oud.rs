@@ -10,7 +10,6 @@ use std::{
 
 use crate::claude;
 
-#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Oud {
     pub id: String,
     pub map: PathBuf,
@@ -25,12 +24,6 @@ const KOP: u64 = 2 << 20;
 /// De oude sessies onder `root`, de nieuwste eerst. Sessies die nu draaien en sessies
 /// zonder titel staan er niet in.
 pub fn lees(root: &Path) -> Vec<Oud> {
-    // Op een andere computer leest de dienst daar ze, met deze zelfde functie.
-    if let Some((computer, kaal)) = crate::plek::splits(root) {
-        let antwoord = crate::plek::vraag(&computer, serde_json::json!({ "oud": kaal })).unwrap_or_default();
-        let oud: Vec<Oud> = serde_json::from_value(antwoord["uit"].clone()).unwrap_or_default();
-        return oud.into_iter().map(|o| Oud { map: crate::plek::daar(&computer, &o.map), ..o }).collect();
-    }
     // De sessies die nu draaien, in Jera of elders.
     let draait: HashSet<String> =
         claude::sessies().iter().filter_map(|json| json["sessionId"].as_str().map(str::to_string)).collect();

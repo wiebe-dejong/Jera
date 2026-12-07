@@ -7,44 +7,33 @@ use super::*;
 use crate::artifacts::{self, Artifact};
 use crate::poorten::{self, Browser, Poort};
 
-/// De breedte van de lade binnen haar rand, en van de kolom rechts met vandaag erin.
-pub(super) const B_PANEEL: f32 = 360.0;
+/// De breedte van de lade binnen haar rand.
+const B_PANEEL: f32 = 360.0;
 const H_PLAATJE: f32 = 180.0;
 
 impl Jera {
-    /// De computer van de actieve tab; `None` is deze Mac.
-    fn op(&self) -> Option<String> {
-        self.tabs.get(self.actief).and_then(|tab| tab.computer.clone())
-    }
-
-    /// Wat er draait op `computer`.
-    fn stand_op(&self, computer: &Option<String>) -> &poorten::Stand {
-        static LEEG: std::sync::LazyLock<poorten::Stand> = std::sync::LazyLock::new(Default::default);
-        match computer {
-            Some(c) => self.poorten_daar.get(c).unwrap_or(&LEEG),
-            None => &self.poorten,
-        }
-    }
-
-    /// De sessie in Jera met dit sessie-id, op de computer van de actieve tab.
+    /// De sessie in Jera met dit sessie-id.
     fn sessie_van(&self, id: &str, cx: &App) -> Option<&Sessie> {
-        let op = self.op();
-        let (ouder, _) = self.stand_op(&op).sessies.get(id)?;
-        self.tabs.iter().filter(|tab| tab.computer == op).flat_map(|tab| &tab.sessies).find(|s| shell_van(s, cx) == Some(*ouder))
+        let (ouder, _) = self.poorten.sessies.get(id)?;
+        self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.terminal.read(cx).pid == Some(*ouder))
+    }
+
+    /// Hoort `sessie` bij de Claude-sessie in de terminal met deze shell.
+    fn van_shell(&self, sessie: &Option<String>, shell: u32) -> bool {
+        sessie.as_ref().and_then(|id| self.poorten.sessies.get(id)).is_some_and(|(ouder, _)| *ouder == shell)
     }
 
     /// Stopt de poorten en sluit de browsers die de sessie startte. Voor als ik een sessie in Jera sluit.
     pub(super) fn ruim_op(&self, sessie: &Sessie, cx: &App) {
-        let Some(shell) = shell_van(sessie, cx) else { return };
-        let op = plek::splits(&sessie.map).map(|(c, _)| c);
-        let stand = self.stand_op(&op);
-        let van_shell = |id: &Option<String>| id.as_ref().and_then(|id| stand.sessies.get(id)).is_some_and(|(ouder, _)| *ouder == shell);
-        let pids: Vec<u32> = stand.poorten.iter().filter(|p| van_shell(&p.sessie)).map(|p| p.pid).collect();
-        let namen: Vec<String> = stand.browsers.iter().filter(|b| van_shell(&b.sessie)).map(|b| b.naam.clone()).collect();
+        let Some(shell) = sessie.terminal.read(cx).pid else { return };
+        let pids: Vec<u32> =
+            self.poorten.poorten.iter().filter(|p| self.van_shell(&p.sessie, shell)).map(|p| p.pid).collect();
+        let namen: Vec<String> =
+            self.poorten.browsers.iter().filter(|b| self.van_shell(&b.sessie, shell)).map(|b| b.naam.clone()).collect();
         cx.background_executor()
             .spawn(async move {
-                pids.into_iter().for_each(|pid| poorten::stop(&op, pid));
-                namen.iter().for_each(|naam| poorten::sluit(&op, naam));
+                pids.into_iter().for_each(poorten::stop);
+                namen.iter().for_each(|naam| poorten::sluit(naam));
             })
             .detach();
     }
@@ -70,8 +59,8 @@ impl Jera {
     pub(super) fn teller(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let root = self.tabs.get(self.actief).map(|tab| tab.root.as_path())?;
         let aantallen = [
-            (t("poorten", "ports"), self.stand_op(&self.op()).poorten_van(root).count()),
-            ("browsers", self.stand_op(&self.op()).browsers_van(root).count()),
+            (t("poorten", "ports"), self.poorten.poorten_van(root).count()),
+            ("browsers", self.poorten.browsers_van(root).count()),
             ("artifacts", self.artifacts_van(root, cx).len()),
         ];
         let aantallen: Vec<_> = aantallen.into_iter().filter(|(_, n)| *n > 0).collect();
@@ -146,7 +135,7 @@ impl Jera {
     /// Bij wie iets hoort: de titel van de sessie, haar naam als ze niet in Jera draait, of "sessie gestopt".
     fn van_wie(&self, sessie: &Option<String>, cx: &App) -> Option<String> {
         let id = sessie.as_ref()?;
-        Some(match (self.sessie_van(id, cx), self.stand_op(&self.op()).sessies.get(id)) {
+        Some(match (self.sessie_van(id, cx), self.poorten.sessies.get(id)) {
             (Some(sessie), _) => titel(sessie, cx),
             (None, Some((_, naam))) => naam.clone(),
             (None, None) => t("sessie gestopt", "session ended").into(),
@@ -154,8 +143,7 @@ impl Jera {
     }
 
     pub(super) fn poortenpaneel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let op = self.op();
-        let stand = self.stand_op(&op);
+        let stand = &self.poorten;
         let mut rijen: Vec<AnyElement> = Vec::new();
         let leeg = || div().p(px(t::PAD)).text_color(rgb(th.mute)).child(t("Er luistert niets.", "Nothing is listening."));
         let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.as_path()) else { return leeg() };
@@ -167,12 +155,9 @@ impl Jera {
                 groepkop(t("Poorten", "Ports").into(), th)
                     .when(!wezen.is_empty(), |d| {
                         d.child(gevaar_knop("stop-wezen", t("Stop gestopte", "Stop ended"), th).mr(px(t::PAD)).on_click(
-                            cx.listener({
-                                let op = op.clone();
-                                move |_, _, _, cx| {
-                                let (wezen, op) = (wezen.clone(), op.clone());
-                                cx.background_executor().spawn(async move { wezen.into_iter().for_each(|pid| poorten::stop(&op, pid)) }).detach();
-                                }
+                            cx.listener(move |_, _, _, cx| {
+                                let wezen = wezen.clone();
+                                cx.background_executor().spawn(async move { wezen.into_iter().for_each(poorten::stop) }).detach();
                             }),
                         ))
                     })
@@ -190,12 +175,9 @@ impl Jera {
                 groepkop(t("Browsers", "Browsers").into(), th)
                     .when(!wezen.is_empty(), |d| {
                         d.child(gevaar_knop("sluit-wezen", t("Sluit gestopte", "Close ended"), th).mr(px(t::PAD)).on_click(
-                            cx.listener({
-                                let op = op.clone();
-                                move |_, _, _, cx| {
-                                let (wezen, op) = (wezen.clone(), op.clone());
-                                cx.background_executor().spawn(async move { wezen.iter().for_each(|naam| poorten::sluit(&op, naam)) }).detach();
-                                }
+                            cx.listener(move |_, _, _, cx| {
+                                let wezen = wezen.clone();
+                                cx.background_executor().spawn(async move { wezen.iter().for_each(|naam| poorten::sluit(naam)) }).detach();
                             }),
                         ))
                     })
@@ -248,20 +230,11 @@ impl Jera {
                 knop_vak(th)
                     .id(("openen", nummer as usize))
                     .child(t("Openen", "Open"))
-                    .on_click(cx.listener({
-                        let op = self.op();
-                        move |_, _, _, cx| {
-                            let op = op.clone();
-                            cx.background_executor().spawn(async move { poorten::open(&op, nummer) }).detach();
-                        }
-                    })),
+                    .on_click(cx.listener(move |_, _, _, _| poorten::open(nummer))),
             )
             .child(
                 gevaar_knop(("stoppen", nummer as usize), t("Stoppen", "Stop"), th)
-                    .on_click(cx.listener({
-                        let op = self.op();
-                        move |_, _, _, _| poorten::stop(&op, pid)
-                    })),
+                    .on_click(cx.listener(move |_, _, _, _| poorten::stop(pid))),
             )
             .into_any_element()
     }
@@ -286,9 +259,9 @@ impl Jera {
             )
             .child(
                 gevaar_knop(SharedString::from(format!("sluit-{naam}")), t("Sluiten", "Close"), th).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        let (naam, op) = (naam.clone(), this.op());
-                        cx.background_executor().spawn(async move { poorten::sluit(&op, &naam) }).detach();
+                    move |_, _, _, cx| {
+                        let naam = naam.clone();
+                        cx.background_executor().spawn(async move { poorten::sluit(&naam) }).detach();
                     },
                 )),
             )
@@ -345,7 +318,7 @@ fn artifact_rij(artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut C
 }
 
 /// De kop van een groep, in `mute`.
-pub(super) fn groepkop(kop: String, th: &Thema) -> Div {
+fn groepkop(kop: String, th: &Thema) -> Div {
     div()
         .flex()
         .items_center()
@@ -359,9 +332,4 @@ pub(super) fn groepkop(kop: String, th: &Thema) -> Div {
 /// Een knop van de soort gevaar: tekst in `bad`, voor wat iets stopt of sluit.
 fn gevaar_knop(id: impl Into<ElementId>, woord: &'static str, th: &Thema) -> Stateful<Div> {
     knop_vak(th).id(id).text_color(rgb(th.bad)).child(woord)
-}
-
-/// Het pid van de shell van de sessie: hier, of op haar andere computer.
-fn shell_van(sessie: &Sessie, cx: &App) -> Option<u32> {
-    sessie.terminal.read(cx).pid.or(sessie.shell_daar)
 }

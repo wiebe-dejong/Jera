@@ -43,8 +43,6 @@ enum Stand {
     Recent,
     Github,
     Nieuw,
-    /// De mappen op een andere computer.
-    Daar,
 }
 
 #[derive(Clone)]
@@ -54,20 +52,6 @@ enum Regel {
     Map(PathBuf),
     /// eigenaar/naam op GitHub.
     Repo(String),
-    /// Op een andere computer: de map waar ik nu ben openen, of een map hoger.
-    Hier,
-    Hoger,
-}
-
-/// Waar ik ben op een andere computer, en wat daar staat.
-struct Bladeren {
-    computer: String,
-    pad: PathBuf,
-    thuis: PathBuf,
-    mappen: Vec<String>,
-    /// Wat er misging bij het lezen. Leeg zolang het goed ging.
-    fout: Option<String>,
-    laden: bool,
 }
 
 pub struct Openen {
@@ -81,7 +65,6 @@ pub struct Openen {
     klonen: HashMap<String, Option<&'static str>>,
     /// Wat er mis is met de naam van een nieuw project.
     fout: Option<&'static str>,
-    daar: Option<Bladeren>,
     gekozen: usize,
     scroll: ScrollHandle,
     _volg: Subscription,
@@ -111,7 +94,6 @@ impl Openen {
             github_fout: false,
             klonen: HashMap::new(),
             fout: None,
-            daar: None,
             gekozen: 0,
             scroll: ScrollHandle::new(),
             _volg: volg,
@@ -124,56 +106,6 @@ impl Openen {
         self.zet_stand(if nieuw { Stand::Nieuw } else { Stand::Recent }, window, cx);
     }
 
-    /// Toont de mappen op `computer`, vanaf de thuismap daar.
-    pub fn toon_daar(&mut self, computer: String, thuis: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let pad = match &self.daar {
-            Some(b) if b.computer == computer => b.pad.clone(),
-            _ => thuis.clone(),
-        };
-        self.daar = Some(Bladeren { computer, pad: pad.clone(), thuis, mappen: Vec::new(), fout: None, laden: true });
-        self.zet_stand(Stand::Daar, window, cx);
-        self.ga(pad, window, cx);
-    }
-
-    /// Gaat op de andere computer naar `pad` en leest wat daar staat.
-    fn ga(&mut self, pad: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(b) = self.daar.as_mut() else { return };
-        b.laden = true;
-        b.pad = pad.clone();
-        let computer = b.computer.clone();
-        self.veld.update(cx, |veld, cx| veld.set_value("", window, cx));
-        self.gekozen = VAST;
-        cx.notify();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let pad_tekst = pad.to_string_lossy().into_owned();
-            let uit = cx.background_executor().spawn(async move { crate::afstand::mappen(&computer, &pad_tekst) }).await;
-            let _ = this.update(cx, |this, cx| {
-                let Some(b) = this.daar.as_mut().filter(|b| b.pad == pad) else { return };
-                b.laden = false;
-                match uit {
-                    Ok((echt, mappen)) => {
-                        b.pad = echt;
-                        b.mappen = mappen;
-                        b.fout = None;
-                    }
-                    Err(fout) => {
-                        b.mappen.clear();
-                        b.fout = Some(fout);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Een map hoger op de andere computer.
-    fn hoger(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ouder) = self.daar.as_ref().and_then(|b| b.pad.parent()).map(Path::to_path_buf) {
-            self.ga(ouder, window, cx);
-        }
-    }
-
     fn zet_stand(&mut self, stand: Stand, window: &mut Window, cx: &mut Context<Self>) {
         self.stand = stand;
         self.gekozen = VAST;
@@ -182,7 +114,6 @@ impl Openen {
             Stand::Recent => t("zoek", "search"),
             Stand::Github => t("zoek in github", "search github"),
             Stand::Nieuw => t("naam van het nieuwe project", "name of the new project"),
-            Stand::Daar => t("zoek in deze map", "search this folder"),
         };
         self.veld.update(cx, |veld, cx| {
             veld.set_value("", window, cx);
@@ -226,11 +157,6 @@ impl Openen {
             Stand::Recent => self.recent.iter().filter(|p| past(&naam(p))).cloned().map(Regel::Map).collect(),
             Stand::Github => self.repos.iter().filter(|r| past(repo_naam(r))).cloned().map(Regel::Repo).collect(),
             Stand::Nieuw => return Vec::new(),
-            Stand::Daar => {
-                let Some(b) = &self.daar else { return Vec::new() };
-                let mappen = b.mappen.iter().filter(|m| past(m)).map(|m| Regel::Map(b.pad.join(m)));
-                return [Regel::Hier, Regel::Hoger].into_iter().chain(mappen).collect();
-            }
         };
         [Regel::AndereMap, Regel::Github].into_iter().chain(lijst).collect()
     }
@@ -243,14 +169,7 @@ impl Openen {
                 self.zet_stand(stand, window, cx)
             }
             Regel::AndereMap => cx.emit(OpenenEvent::AndereMap),
-            Regel::Map(map) if self.stand == Stand::Daar => self.ga(map, window, cx),
             Regel::Map(map) => cx.emit(OpenenEvent::Gekozen(map)),
-            Regel::Hier => {
-                if let Some(b) = &self.daar {
-                    cx.emit(OpenenEvent::Gekozen(b.pad.clone()));
-                }
-            }
-            Regel::Hoger => self.hoger(window, cx),
             Regel::Repo(repo) => self.kloon(repo, cx),
         }
     }
@@ -351,14 +270,7 @@ impl Openen {
 
     /// Eén regel: de naam, en klein het pad eronder.
     fn regel(&self, index: usize, regel: &Regel, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
-        let daar = self.daar.as_ref().filter(|_| self.stand == Stand::Daar);
         let (titel, onder) = match regel {
-            Regel::Hier => {
-                let pad = daar.map(|b| tilde_van(&b.pad, &b.thuis)).unwrap_or_default();
-                (format!("open {pad}"), None)
-            }
-            Regel::Hoger => (t("map hoger", "up").to_string(), None),
-            Regel::Map(map) if daar.is_some() => (naam(map), None),
             Regel::AndereMap => ("open".to_string(), None),
             Regel::Github => ("clone repository".to_string(), None),
             Regel::Map(map) => (naam(map), Some(tilde(map))),
@@ -374,9 +286,6 @@ impl Openen {
         let icoon = match regel {
             Regel::AndereMap => Some(bestandsicoon::map(false, th)),
             Regel::Github => Some(bestandsicoon::git(th)),
-            Regel::Hier => Some(bestandsicoon::map(true, th)),
-            Regel::Hoger => Some(svg().data(crate::venster::PIJL_DICHT).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute)).into_any_element()),
-            Regel::Map(_) if daar.is_some() => Some(bestandsicoon::map(false, th)),
             Regel::Map(_) | Regel::Repo(_) => None,
         };
         let gekozen = index == self.gekozen;
@@ -440,11 +349,6 @@ impl Openen {
             }
             Stand::Github => Some(t("Geen repo met deze naam.", "No repo with this name.")),
             Stand::Recent if !self.veld.read(cx).value().trim().is_empty() => Some(t("Geen map met deze naam.", "No folder with this name.")),
-            Stand::Daar => match &self.daar {
-                Some(b) if b.laden => Some(t("Laden…", "Loading…")),
-                Some(Bladeren { fout: Some(_), .. }) => Some(t("Niet te lezen. Staat de computer aan?", "Cannot read. Is the computer on?")),
-                _ => Some(t("Geen mappen.", "No folders.")),
-            },
             _ => None,
         };
         let lijst = lijst.children(leeg.map(|tekst| {
@@ -479,7 +383,6 @@ impl Openen {
                 match e.keystroke.key.as_str() {
                     "escape" if this.stand == Stand::Github => this.zet_stand(Stand::Recent, window, cx),
                     "escape" => cx.emit(OpenenEvent::Sluit),
-                    "backspace" if this.stand == Stand::Daar && this.veld.read(cx).value().is_empty() => this.hoger(window, cx),
                     "up" => this.verschuif(-1, cx),
                     "down" => this.verschuif(1, cx),
                     _ => return,
@@ -531,15 +434,8 @@ pub fn onthoud(map: &Path) {
 
 /// Het pad met ~ voor de thuismap.
 fn tilde(map: &Path) -> String {
-    tilde_van(map, &crate::thuis())
-}
-
-/// Het pad met ~ voor de thuismap `thuis`.
-fn tilde_van(map: &Path, thuis: &Path) -> String {
-    if map == thuis {
-        return "~".into();
-    }
-    match map.strip_prefix(thuis) {
+    let thuis = crate::thuis();
+    match map.strip_prefix(&thuis) {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => map.display().to_string(),
     }

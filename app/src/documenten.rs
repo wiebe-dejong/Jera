@@ -56,8 +56,7 @@ fn soort(pad: &Path) -> Option<Soort> {
 
 /// Of Jera dit bestand zelf toont.
 pub fn kan(pad: &Path) -> bool {
-    // Van een andere computer weet Jera het pas na een vraag over de lijn; dan telt de extensie.
-    soort(pad).is_some() && (crate::plek::splits(pad).is_some() || !pad.is_dir())
+    soort(pad).is_some() && !pad.is_dir()
 }
 
 /// Of Jera dit bestand ook bewerkt; dan hoeft het niet naar een andere app.
@@ -180,7 +179,7 @@ enum Gelezen {
 fn lees(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
     let fout = |f: String| Gelezen::Fout(f);
     let gelezen = match soort {
-        Soort::Markdown | Soort::Json | Soort::Tekst => match crate::plek::lees(pad) {
+        Soort::Markdown | Soort::Json | Soort::Tekst => match std::fs::read(pad) {
             Ok(bytes) => {
                 let tekst = String::from_utf8_lossy(&bytes).into_owned();
                 return (uit_tekst(soort, &tekst), Some(tekst.into()));
@@ -196,7 +195,7 @@ fn lees(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
                 "svg" => ImageFormat::Svg,
                 _ => ImageFormat::Png,
             };
-            match crate::plek::lees(pad) {
+            match std::fs::read(pad) {
                 Ok(bytes) => Gelezen::Beeld(Arc::new(Image::from_bytes(formaat, bytes))),
                 Err(f) => fout(f.to_string()),
             }
@@ -537,7 +536,7 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
 }
 
 fn gewijzigd(pad: &Path) -> Option<SystemTime> {
-    crate::plek::info(pad).gewijzigd
+    std::fs::metadata(pad).and_then(|m| m.modified()).ok()
 }
 
 /// Eén korte regel midden in het venster, voor een fout of een leeg bestand.

@@ -28,8 +28,6 @@ const MARGE: f32 = 24.0;
 /// De maat van elke pagina in punten, breedte en hoogte, zoals hij in beeld staat.
 pub fn lees(pad: &Path) -> Result<Vec<(f32, f32)>, String> {
     let fout = || t("Kan deze pdf niet lezen.", "Cannot read this pdf.").to_string();
-    // Van een andere computer leest Jera een kopie hier; `document` gebruikt die daarna.
-    crate::plek::lokaal(pad).map_err(|_| fout())?;
     let doc = document(pad).ok_or_else(fout)?;
     let aantal = CGPDFDocument::number_of_pages(Some(&doc));
     let maten: Vec<(f32, f32)> =
@@ -41,7 +39,7 @@ pub fn lees(pad: &Path) -> Result<Vec<(f32, f32)>, String> {
 }
 
 fn document(pad: &Path) -> Option<CFRetained<CGPDFDocument>> {
-    let url = CFURL::from_file_path(crate::plek::kopie(pad))?;
+    let url = CFURL::from_file_path(pad)?;
     CGPDFDocument::with_url(Some(&url))
 }
 
