@@ -50,6 +50,17 @@ pub struct Bestand {
     pub cwd: PathBuf,
 }
 
+/// De stand in een sessiebestand.
+pub fn gelezen(json: &serde_json::Value) -> Gelezen {
+    match (json["status"].as_str(), json["waitingFor"].as_str()) {
+        (Some("idle"), _) => Gelezen::Klaar,
+        (Some("waiting"), Some("permission prompt")) => Gelezen::Toestemming,
+        (Some("waiting"), _) => Gelezen::Antwoord,
+        // busy, en shell als Claude een commando draait.
+        _ => Gelezen::Bezig,
+    }
+}
+
 /// Leest de sessiebestanden. De sleutel is het pid van de ouder van Claude,
 /// bij een sessie van Jera de shell die de terminal start.
 #[derive(Default)]
@@ -62,13 +73,7 @@ impl Lezer {
         let mut uit = HashMap::new();
         for json in claude::sessies() {
             let Some(pid) = json["pid"].as_u64().map(|p| p as u32) else { continue };
-            let gelezen = match (json["status"].as_str(), json["waitingFor"].as_str()) {
-                (Some("idle"), _) => Gelezen::Klaar,
-                (Some("waiting"), Some("permission prompt")) => Gelezen::Toestemming,
-                (Some("waiting"), _) => Gelezen::Antwoord,
-                // busy, en shell als Claude een commando draait.
-                _ => Gelezen::Bezig,
-            };
+            let gelezen = gelezen(&json);
             if let Some(ouder) = self.ouder(pid) {
                 let id = json["sessionId"].as_str().unwrap_or_default().to_string();
                 let cwd = PathBuf::from(json["cwd"].as_str().unwrap_or_default());

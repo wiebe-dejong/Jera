@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 mod bestandsboom;
+mod naar_laptop;
 mod naamveld;
 mod onderdelen;
 mod poortenpaneel;
@@ -33,6 +34,7 @@ use crate::bestandsicoon;
 use crate::bewerk;
 use crate::codex;
 use crate::gitpaneel::GitPaneel;
+use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
 use crate::poorten;
@@ -125,6 +127,12 @@ struct Sessie {
     agents_open: Option<bool>,
     /// De naam die ik de sessie gaf, in plaats van de titel van Claude.
     naam: Option<String>,
+    /// De sessie draait op de laptop; de terminal kijkt mee.
+    laptop: Option<Weg>,
+    /// De code gaat alvast naar de laptop; de sessie werkt hier nog door.
+    klaarzetten: bool,
+    /// De sessie gaat nu naar de laptop of komt terug.
+    onderweg: bool,
 }
 
 /// Eén tab per git-repo. Een map zonder git is zijn eigen tab.
@@ -183,6 +191,8 @@ pub struct Jera {
     plaatjes: HashMap<String, Arc<RenderImage>>,
     /// Per sessie-id de artifacts die de sessie publiceerde.
     artifacts: HashMap<String, Vec<Artifact>>,
+    /// De stand van de sessies op de laptop. Leeg als hij niet bereikbaar is.
+    laptop_standen: Option<HashMap<String, Gelezen>>,
 }
 
 impl Jera {
@@ -231,6 +241,7 @@ impl Jera {
             poorten_open: false,
             plaatjes: HashMap::new(),
             artifacts: HashMap::new(),
+            laptop_standen: None,
         }
     }
 
@@ -253,18 +264,25 @@ impl Jera {
 
     fn start_met(&mut self, map: PathBuf, soort: Soort, commando: &str, window: &mut Window, cx: &mut Context<Self>) {
         let root = repo_root(&map);
+        let nieuwe_tab = !self.tabs.iter().any(|tab| tab.root == root);
+        self.voeg_sessie_toe(map, soort, commando, None, window, cx);
+        // Wat er van deze map nog op de laptop staat, komt erbij; de nieuwe sessie blijft gekozen.
+        if nieuwe_tab {
+            self.koppel_laptop(Some(&root), window, cx);
+            self.tabs[self.actief].gekozen = 0;
+            self.focus(window, cx);
+        }
+    }
+
+    fn voeg_sessie_toe(&mut self, map: PathBuf, soort: Soort, commando: &str, laptop: Option<Weg>, window: &mut Window, cx: &mut Context<Self>) {
+        let root = repo_root(&map);
         // De thuismap heeft haar eigen tab en staat niet bij de recente mappen.
         if root != crate::thuis() {
             crate::openen::onthoud(&root);
         }
-        let terminal = cx.new(|cx| TerminalView::new(map.clone(), commando, cx));
         let id = self.volgende_id;
         self.volgende_id += 1;
-        cx.subscribe(&terminal, move |this, _, event, cx| match event {
-            TerminalEvent::Titel => cx.notify(),
-            TerminalEvent::Gestopt => this.verwijder(id, cx),
-        })
-        .detach();
+        let terminal = Self::maak_terminal(id, map.clone(), commando, cx);
 
         let index = match self.tabs.iter().position(|tab| tab.root == root) {
             Some(index) => index,
@@ -293,12 +311,32 @@ impl Jera {
             agents: Vec::new(),
             agents_open: None,
             naam: None,
+            laptop,
+            klaarzetten: false,
+            onderweg: false,
         });
         tab.gekozen = tab.sessies.len() - 1;
         self.actief = index;
         self.stand = Stand::Sessies;
         self.focus(window, cx);
         cx.notify();
+    }
+
+    /// De terminal van sessie `id`. Stopt hij, dan gaat de sessie weg, tenzij ze intussen een andere
+    /// terminal heeft of onderweg is van of naar de laptop.
+    fn maak_terminal(id: usize, map: PathBuf, commando: &str, cx: &mut Context<Self>) -> Entity<TerminalView> {
+        let terminal = cx.new(|cx| TerminalView::new(map, commando, cx));
+        cx.subscribe(&terminal, move |this, terminal, event, cx| match event {
+            TerminalEvent::Titel => cx.notify(),
+            TerminalEvent::Gestopt => {
+                let sessie = this.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id);
+                if sessie.is_some_and(|s| s.terminal == terminal && !s.onderweg) {
+                    this.verwijder(id, cx);
+                }
+            }
+        })
+        .detach();
+        terminal
     }
 
     /// De Jera-sessie: Claude in de thuismap, voor de hele computer. Draait ze al, dan gaat
@@ -338,6 +376,7 @@ impl Jera {
         })
         .detach();
         Self::volg_poorten(window, cx);
+        Self::volg_laptop(cx);
     }
 
     /// Leest de poorten en agent-browsers, steeds opnieuw. Zolang het paneel open is, ook
@@ -411,11 +450,22 @@ impl Jera {
     fn zet_status(&mut self, mut gelezen: HashMap<u32, (Gelezen, Vec<Agent>)>, cx: &mut Context<Self>) {
         let open = self.gekozen_id();
         let mut veranderd = false;
+        let standen = &self.laptop_standen;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
             let terminal = sessie.terminal.read(cx);
             // Wat het programma zelf meldt met OSC 7501.
             let (pid, gemeld) = (terminal.pid, terminal.gemeld());
+            if sessie.onderweg {
+                veranderd |= sessie.status != Status::Bezig;
+                sessie.status = Status::Bezig;
+                continue;
+            }
             let (stand, mut agents) = match sessie.soort {
+                // Zolang de laptop niet bereikbaar is, blijft de laatste status staan.
+                Soort::Claude if sessie.laptop.is_some() => match standen {
+                    Some(standen) => (sessie.laptop.as_ref().and_then(|weg| weg.stand_in(standen)), Vec::new()),
+                    None => continue,
+                },
                 // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
                 Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
                     Some((stand, agents)) => (Some(stand), agents),
@@ -457,7 +507,7 @@ impl Jera {
         }
         // zolang Claude bezig is in een repo, kan het git-paneel daar geen checkout doen
         for tab in &self.tabs {
-            let bezig = tab.sessies.iter().any(|s| s.status == Status::Bezig && s.map.starts_with(&tab.root));
+            let bezig = tab.sessies.iter().any(|s| s.status == Status::Bezig && s.laptop.is_none() && s.map.starts_with(&tab.root));
             tab.git.update(cx, |git, cx| git.zet_claude_bezig(bezig, cx));
         }
         if let Some(tab) = self.tabs.get(self.actief) {
@@ -479,7 +529,7 @@ impl Jera {
     /// repo's van GitHub. "agents" klapt
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
     /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
-    /// klikt op de vaste tab van de Jera-sessie.
+    /// klikt op de vaste tab van de Jera-sessie. "laptop" brengt de gekozen sessie naar de laptop, "terug" haalt haar terug.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -509,6 +559,8 @@ impl Jera {
                 }
             }
             "thuis" => self.open_thuis(window, cx),
+            "laptop" => self.gekozen_id().into_iter().for_each(|id| self.naar_laptop(id, window, cx)),
+            "terug" => self.gekozen_id().into_iter().for_each(|id| self.haal_terug(id, window, cx)),
             "openen" => self.toon_openen(false, window, cx),
             "nieuw" => self.toon_openen(true, window, cx),
             _ if stap.starts_with("zoek ") => {

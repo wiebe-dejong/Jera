@@ -14,6 +14,7 @@ mod documenten;
 mod git;
 mod gitpaneel;
 mod instellingen;
+mod laptop;
 mod openen;
 mod osc7501;
 mod oud;
@@ -118,7 +119,9 @@ fn main() {
                 })
                 .detach();
                 let mut jera = Jera::new(window, cx);
-                if mappen.is_empty() {
+                // De sessies op de laptop staan er weer.
+                jera.koppel_laptop(None, window, cx);
+                if mappen.is_empty() && jera.gekozen_terminal().is_none() {
                     jera.toon_openen(false, window, cx);
                 }
                 for map in mappen {

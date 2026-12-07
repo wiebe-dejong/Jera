@@ -1,5 +1,6 @@
 //! De sessies van een tab in de linkerkolom, met hun agents, het menu van een sessie en het blok oud.
 
+use super::naar_laptop::{LAPTOP, WERELDBOL};
 use super::*;
 use crate::taal;
 
@@ -79,6 +80,10 @@ pub(super) fn dag(tijd: std::time::SystemTime) -> String {
 pub(super) fn titel(sessie: &Sessie, cx: &App) -> String {
     if let Some(naam) = &sessie.naam {
         return naam.clone();
+    }
+    // Door tmux komt de titel van Claude niet mee.
+    if let Some(weg) = &sessie.laptop {
+        return weg.titel.clone();
     }
     let titel = &sessie.terminal.read(cx).title;
     let soort = sessie.soort.woord();
@@ -225,6 +230,7 @@ impl Jera {
                             Some(veld) => self.naam_invoer(veld, th, cx),
                             None => div().flex_1().min_w_0().truncate().child(titel(sessie, cx)).into_any_element(),
                         })
+                        .children(self.wereldbol(sessie, th))
                         .when(!sessie.agents.is_empty(), |d| {
                             let bezig = sessie.agents.iter().filter(|a| a.stand == agents::Stand::Bezig).count();
                             d.child(
@@ -440,7 +446,13 @@ impl Jera {
         };
         let titel = titel(sessie, cx);
         let soort = sessie.soort;
-        let vervang = match sessie.terminal.read(cx).getypt {
+        // Een sessie op de laptop stopt niet hier: eerst terughalen, anders blijft haar werk daar.
+        let (hier, onderweg) = (sessie.laptop.is_none(), sessie.onderweg);
+        let laptop = match hier {
+            true => self.kan_naar_laptop(sessie).then_some((WERELDBOL, t("naar laptop", "move to laptop"))),
+            false => Some((LAPTOP, t("haal terug", "bring back"))),
+        };
+        let vervang = match sessie.terminal.read(cx).getypt || !hier || onderweg {
             true => Vec::new(),
             false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort), &sessie.map, Some(id), th, cx),
         };
@@ -468,14 +480,22 @@ impl Jera {
                                     this.start_naam(Doel::Sessie(id), &titel, 0..lengte, window, cx);
                                 })),
                         )
-                        .child(
+                        .children(laptop.filter(|_| !onderweg).map(|(icoon, woord)| {
+                            regel("laptop").hover(|d| d.bg(rgb(th.sel))).child(actie_icoon(icoon, th)).child(woord).on_click(cx.listener(
+                                move |this, _, window, cx| match hier {
+                                    true => this.naar_laptop(id, window, cx),
+                                    false => this.haal_terug(id, window, cx),
+                                },
+                            ))
+                        }))
+                        .when(hier && !onderweg, |d| d.child(
                             regel("stoppen")
                                 .hover(|d| d.bg(rgb(th.sel)))
                                 .text_color(rgb(th.bad))
                                 .child(actie_icoon(STOP, th))
                                 .child(t("stoppen", "stop"))
                                 .on_click(cx.listener(move |this, _, window, cx| this.stop_sessie(id, window, cx))),
-                        ),
+                        )),
                 ),
             )
             .with_priority(1),

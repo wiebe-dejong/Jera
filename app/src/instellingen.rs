@@ -28,6 +28,11 @@ fn lees() -> serde_json::Value {
     std::fs::read_to_string(bestand()).ok().and_then(|tekst| serde_json::from_str(&tekst).ok()).unwrap_or_default()
 }
 
+/// De always on laptop, met zijn naam in ssh. Alleen met de hand in het bestand te zetten.
+pub fn laptop() -> Option<String> {
+    lees()["laptop"].as_str().map(String::from)
+}
+
 /// Zet `sleutel` op `waarde`; de andere instellingen blijven staan.
 fn bewaar(sleutel: &str, waarde: &str) {
     let mut json = lees();
