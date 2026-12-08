@@ -7,6 +7,7 @@ Geef het pad van het bestand. Een klik in de bestandsboom en een ⌘-klik op een
 - Een eigen venster, één vlak in `bg`, met de titelbalk van het hoofdvenster: `bar`, `h-titelbalk` hoog, ruimte voor de drie knoppen van macOS.
 - Per bestand een Tab: het icoon van het bestand uit de bestandsboom, `gap`, de naam. Onder de muis staat rechts het kruis. Hebben twee tabs dezelfde naam, dan staat de map erachter in `mute`. Te weinig ruimte: de naam wordt afgekapt met …
 - Rechts in de titelbalk `in app openen`, in `mute`, onder de muis `ink`. Bij markdown en json staat daar `bewerken`, en tijdens het bewerken `lezen`.
+- Heeft de actieve tab wijzigingen die niet bewaard zijn, dan staat links daarvan `opslaan`, vet in `ink`. Bij een .env staat het alleen. Na het bewaren is het weg.
 - Heeft een tab wijzigingen die niet bewaard zijn, dan staat na de naam een stip in `mute`; onder de muis wordt die het kruis.
 - Verandert het bestand op schijf, dan toont de tab de nieuwe versie; de plek blijft.
 - **Markdown**: hoogstens 760 px breed, in het midden. Koppen vet in `tekst`, even groot als de tekst. Links in `ink`, onderstreept. Inline code op `bar`. Een codeblok en een tabel met een rand in `line`, de kop van een tabel op `bar` en vet. De taal van een codeblok rechtsboven in `mute`.
@@ -16,4 +17,4 @@ Geef het pad van het bestand. Een klik in de bestandsboom en een ⌘-klik op een
 - **Pdf**: de pagina's onder elkaar op `bg`, hoogstens 900 px breed, 24 px ertussen.
 - Een fout is één regel in `mute` in het midden: `Geen geldige json: regel 3, teken 14.`
 - **Bewerken** (markdown en json): de platte tekst in JetBrains Mono, in `ink` op `bg`, zonder kleuren. Markdown staat even breed en op dezelfde plek als bij lezen en loopt door op de volgende regel. Json heeft regelnummers in `mute`. Een selectie in `line-strong`.
-- Lukt bewaren niet, dan staat de fout als één regel in `mute` in de titelbalk, links van `lezen`: `Geen geldige json: regel 3, teken 14.` Bij de volgende toets gaat hij weg.
+- Lukt bewaren niet, dan staat de fout als één regel in `mute` in de titelbalk, links van `opslaan`: `Geen geldige json: regel 3, teken 14.` Bij de volgende toets gaat hij weg.

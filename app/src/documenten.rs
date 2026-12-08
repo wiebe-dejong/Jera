@@ -444,6 +444,19 @@ impl Documenten {
                     })),
             ),
         };
+        // Alleen als er iets te bewaren is. De klik laat de cursor in de editor staan.
+        let opslaan = doc.filter(|doc| doc.gewijzigd(cx)).map(|_| {
+            tab_vak(th, false)
+                .id("opslaan")
+                .flex_none()
+                .text_color(rgb(th.ink))
+                .font_weight(FontWeight::BOLD)
+                .child(t("opslaan", "save"))
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.bewaar(this.actief, false, cx);
+                }))
+        });
         let fout = doc.and_then(|doc| doc.bewerk.as_ref()).and_then(|bewerk| bewerk.fout.clone());
         div()
             .flex()
@@ -473,6 +486,7 @@ impl Documenten {
                     .text_color(rgb(th.mute))
                     .child(div().truncate().child(fout))
             }))
+            .children(opslaan.into_iter().flat_map(|opslaan| [lijn(th).into_any_element(), opslaan.into_any_element()]))
             .children(rechts.into_iter().flat_map(|rechts| [lijn(th).into_any_element(), rechts.into_any_element()]))
     }
 }

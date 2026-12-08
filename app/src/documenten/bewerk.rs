@@ -1,4 +1,4 @@
-//! Markdown, json en tekst bewerken: de editor van GPUI Kit, ⌘S bewaart. Schrijft een sessie in het
+//! Markdown, json en tekst bewerken: de editor van GPUI Kit, `opslaan` en ⌘S bewaren. Schrijft een sessie in het
 //! bestand terwijl ik het open heb, dan neemt de editor dat over, tenzij ik zelf iets wijzigde
 //! dat nog niet bewaard is; dan vraagt bewaren of ik wil overschrijven.
 
@@ -162,6 +162,7 @@ impl Documenten {
         doc.gewijzigd = gewijzigd(&doc.pad);
         let id = doc.id;
         self.vul(id, gelezen, cx);
+        cx.notify();
         true
     }
 
@@ -204,7 +205,7 @@ impl Documenten {
         let naam = naam(&self.tabs.iter().find(|doc| doc.id == id)?.pad);
         let engels = crate::taal::engels();
         let (kop, gewoon, hoofd) = match (buiten, engels) {
-            (false, false) => (format!("Wijzigingen in {naam} bewaren?"), "Niet bewaren", "Bewaren"),
+            (false, false) => (format!("Wijzigingen in {naam} opslaan?"), "Niet opslaan", "Opslaan"),
             (false, true) => (format!("Save changes to {naam}?"), "Don't save", "Save"),
             (true, false) => (format!("{naam} is op schijf veranderd. Overschrijven?"), "Wijziging weggooien", "Overschrijven"),
             (true, true) => (format!("{naam} changed on disk. Overwrite?"), "Discard my changes", "Overwrite"),
