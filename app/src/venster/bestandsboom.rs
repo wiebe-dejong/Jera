@@ -175,7 +175,7 @@ impl Jera {
 
     /// Kopieert `bronnen` naar `map` in de actieve tab, en zet de mappen tot `map` open.
     /// Met `pad_kopieren` (uit Finder) is het eerste nieuwe bestand daarna gekozen en staan de
-    /// nieuwe paden vanaf de hoofdmap op het klembord. Een grote map kopiëren duurt even; het
+    /// nieuwe paden vanaf de hoofdmap op het klembord en in het kaartje in de kolom. Een grote map kopiëren duurt even; het
     /// venster wacht er niet op.
     pub(super) fn plak_in(&mut self, bronnen: Vec<PathBuf>, map: PathBuf, pad_kopieren: bool, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
@@ -191,6 +191,9 @@ impl Jera {
                 if pad_kopieren && !nieuw.is_empty() {
                     let paden: Vec<String> = nieuw.iter().map(|p| bewerk::vanaf(p, &root)).collect();
                     cx.write_to_clipboard(ClipboardItem::new_string(paden.join(" ")));
+                    this.gekopieerd = paden;
+                    this.start_kaartje_weg(cx);
+                    cx.notify();
                 }
                 if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
                     if let Some(i) = tab.plakken.iter().position(|p| *p == map) {

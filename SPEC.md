@@ -41,6 +41,7 @@ Gemeten op 2026-11-04:
 | Linkerkolom | Eén kolom met een schakelaar: Sessies of Bestanden | 2026-11-14 |
 | Sessies | De lijst toont alle sessies van de tab, ook als hun terminal niet open staat | 2026-11-14 |
 | Bestanden | De mappen en bestanden van het project. Een klik op een bestand opent het in Documenten, of in een externe app als Documenten het niet toont. Bij elke map kan ik er een sessie starten | 2026-11-15 |
+| Bestand uit Finder | Ik laat het overal in het venster los. Het wordt gekopieerd naar de hoofdmap, of naar de map onder de muis in Sessies of Bestanden; tijdens het slepen staat die map in beeld. Ik blijf waar ik ben. Het pad vanaf de hoofdmap staat op het klembord, en vijf seconden in een kaartje onder in de linkerkolom, zonder knoppen op het kruisje na. Gekozen uit vijf, https://claude.ai/artifact/6hw82uhziMh5McnWNuSeSN | 2026-12-08 |
 | Terminals in beeld | Standaard één. Een tweede ernaast door een sessie te slepen of met "open ernaast" | 2026-11-14 |
 | Sessiestatus | Per sessie is te zien: bezig, wacht op antwoord op een vraag, wacht op toestemming, net klaar, of idle (klaar en doet niets) | 2026-11-14 |
 | Schermen bij de start | Vraagt Claude Code bij de start of ik de map vertrouw of een MCP-server wil gebruiken, dan toont de sessie "wacht op toestemming" | 2026-11-14 |

@@ -102,6 +102,8 @@ const STATUS_ELKE: Duration = Duration::from_millis(500);
 const START_DUUR: Duration = Duration::from_secs(3);
 /// Zo vaak leest Jera de poorten en agent-browsers.
 const POORTEN_ELKE: Duration = Duration::from_secs(2);
+/// Zo lang staat het kaartje met het gekopieerde pad in de kolom.
+const KAARTJE_DUUR: Duration = Duration::from_secs(5);
 /// Zolang het paneel open is, een nieuw plaatje van elke agent-browser na zoveel keer lezen.
 const PLAATJE_RONDES: u64 = 2;
 
@@ -193,6 +195,12 @@ pub struct Jera {
     artifacts: HashMap<String, Vec<Artifact>>,
     /// De stand van de sessies op de laptop. Leeg als hij niet bereikbaar is.
     laptop_standen: Option<HashMap<String, Gelezen>>,
+    /// De map in de sessielijst waar ik een bestand uit Finder boven sleep. Anders is het de hoofdmap.
+    sleep_map: Option<PathBuf>,
+    /// De paden die net op het klembord kwamen door een bestand uit Finder, voor het kaartje in de kolom.
+    gekopieerd: Vec<String>,
+    /// Haalt het kaartje weg. Leeg zolang de muis erop staat.
+    kaartje_weg: Option<Task<()>>,
 }
 
 impl Jera {
@@ -242,6 +250,9 @@ impl Jera {
             plaatjes: HashMap::new(),
             artifacts: HashMap::new(),
             laptop_standen: None,
+            sleep_map: None,
+            gekopieerd: Vec::new(),
+            kaartje_weg: None,
         }
     }
 
@@ -896,12 +907,8 @@ impl Jera {
                     .id("boom")
                     .min_h_full()
                     .children(rijen)
-                    .on_drop::<Gesleept>({
-                        let root = root.clone();
-                        cx.listener(move |this, gesleept: &Gesleept, _, cx| this.zet_neer(&gesleept.0, &root, root.clone(), cx))
-                    })
-                    .on_drop::<ExternalPaths>(
-                        cx.listener(move |this, paden: &ExternalPaths, _, cx| this.plak_in(paden.paths().to_vec(), root.clone(), true, cx)),
+                    .on_drop::<Gesleept>(
+                        cx.listener(move |this, gesleept: &Gesleept, _, cx| this.zet_neer(&gesleept.0, &root, root.clone(), cx)),
                     )
                     .into_any_element()
             }
@@ -924,19 +931,80 @@ impl Jera {
             .border_r(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(schakelaar)
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .child(div().id("kolom").flex_1().overflow_y_scroll().child(inhoud))
-                    .when(self.stand == Stand::Sessies && !self.tabs.is_empty(), |d| d.child(toevoegen_vlak(th))),
-            )
+            .child(div().id("kolom").flex_1().min_h_0().overflow_y_scroll().child(inhoud))
+            .when(!self.gekopieerd.is_empty(), |d| d.child(self.kaartje(th, cx)))
             .when_some(self.tabs.get(self.actief).filter(|_| self.stand == Stand::Sessies), |d, tab| {
                 d.child(self.oud_blok(tab, th, cx))
             })
+    }
+
+    /// Onder in de kolom, nadat ik een bestand uit Finder losliet: welk pad er op het klembord staat.
+    fn kaartje(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+        let paden = self.gekopieerd.iter().map(|pad| {
+            let naam = pad.rfind('/').map_or(0, |i| i + 1);
+            let map = HighlightStyle { color: Some(rgb(th.mute).into()), ..Default::default() };
+            let vet = HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
+            div().child(StyledText::new(pad.clone()).with_highlights([(0..naam, map), (naam..pad.len(), vet)]))
+        });
+        div()
+            .id("kaartje")
+            .flex_none()
+            .bg(rgb(th.bg))
+            .border_t(px(t::LIJN))
+            .border_color(rgb(th.line_strong))
+            .on_hover(cx.listener(|this, erop: &bool, _, cx| match erop {
+                true => this.kaartje_weg = None,
+                false => this.start_kaartje_weg(cx),
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(t::GAP))
+                    .h(px(t::H_RIJ))
+                    .pl(px(t::PAD))
+                    .bg(rgb(th.bar))
+                    .border_b(px(t::LIJN))
+                    .border_color(rgb(th.line))
+                    .child(svg().data(VINK).flex_none().size(px(t::ICOON)).text_color(rgb(th.ok)))
+                    .child(div().flex_1().child(t("pad gekopieerd", "path copied")))
+                    .child(
+                        div()
+                            .id("kaartje-sluit")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(B_PLUS))
+                            .h_full()
+                            .text_color(rgb(th.mute))
+                            .hover(|d| d.text_color(rgb(th.ink)))
+                            .child("×")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.gekopieerd.clear();
+                                this.kaartje_weg = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("kaartje-paden")
+                    .max_h(px(120.0))
+                    .overflow_y_scroll()
+                    .p(px(t::PAD))
+                    .whitespace_normal()
+                    .children(paden),
+            )
+    }
+
+    fn start_kaartje_weg(&mut self, cx: &mut Context<Self>) {
+        self.kaartje_weg = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(KAARTJE_DUUR).await;
+            let _ = this.update(cx, |this, cx| {
+                this.gekopieerd.clear();
+                cx.notify();
+            });
+        }));
     }
 
     /// De vraag of de tab dicht mag terwijl er sessies draaien, met die sessies.
@@ -1087,6 +1155,16 @@ impl Render for Jera {
             }
             _ => None,
         };
+        // Waar een bestand uit Finder heen gaat als ik het nu loslaat. In Bestanden wijst de regel
+        // onder de muis de map aan, dus daar ligt het vlak alleen rechts van de kolom.
+        let root = self.tabs.get(self.actief).map(|tab| tab.root.clone());
+        let vlak = root.as_ref().map(|root| {
+            let doel = match self.sleep_map.as_ref().and_then(|map| map.strip_prefix(root).ok()) {
+                Some(rest) if !rest.as_os_str().is_empty() => format!("{}/{}/", naam(root), rest.display()),
+                _ => format!("{}/", naam(root)),
+            };
+            toevoegen_vlak(doel, th).left(px(if self.stand == Stand::Bestanden { t::B_KOLOM } else { 0.0 }))
+        });
         div()
             .relative()
             .size_full()
@@ -1103,9 +1181,21 @@ impl Render for Jera {
             .child(self.titelbalk(th, window, cx))
             .child(
                 div()
+                    .id("inhoud")
+                    .relative()
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    // Dit komt voor de mappen in de sessielijst, die zetten hun eigen map.
+                    .on_drag_move::<ExternalPaths>(cx.listener(|this, _, _, cx| {
+                        this.sleep_map = None;
+                        cx.notify();
+                    }))
+                    .when_some(root, |d, root| {
+                        d.on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
+                            this.plak_in(paden.paths().to_vec(), root.clone(), true, cx)
+                        }))
+                    })
                     .child(self.kolom(th, cx))
                     .child(
                         div()
@@ -1123,7 +1213,8 @@ impl Render for Jera {
                                     .children(self.rechts(th)),
                             )
                             .child(self.statusbalk(th, cx)),
-                    ),
+                    )
+                    .children(vlak),
             )
             .when(self.poorten_open, |d| d.child(self.lade(th, cx)))
             .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, cx)))
@@ -1157,31 +1248,32 @@ impl Jera {
 }
 
 /// Wat er staat als er niets is: één regel in `mute` en de knop die het laat verschijnen.
-/// Over de sessielijst zolang ik een bestand uit Finder erboven sleep. Het vlak vangt de drop
-/// niet zelf: die gaat naar de map eronder.
-fn toevoegen_vlak(th: &Thema) -> impl IntoElement {
-    let rand = px(8.0);
+/// Over het venster zolang ik een bestand uit Finder erboven sleep, met de map waar het heen gaat.
+/// Het vlak vangt de drop niet zelf: die gaat naar wat eronder ligt.
+fn toevoegen_vlak(doel: String, th: &Thema) -> Stateful<Div> {
     div()
         .id("toevoegen")
         .absolute()
-        .top(rand)
-        .bottom(rand)
-        .left(rand)
-        .right(rand)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(t::GAP))
-        .bg(rgba((th.bar << 8) | 0xE6))
-        .border(px(t::LIJN))
-        .border_dashed()
-        .border_color(rgb(th.accent))
-        .text_color(rgb(th.ink))
+        .inset_0()
+        .p(px(8.0))
         .invisible()
         .drag_over::<ExternalPaths>(|d, _, _, _| d.visible())
-        .child(svg().data(NIEUW).size(px(t::ICOON)).text_color(rgb(th.accent)))
-        .child(t("bestand toevoegen", "add file"))
+        .child(
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(t::GAP))
+                .bg(rgba((th.bar << 8) | 0xE6))
+                .border(px(t::LIJN))
+                .border_dashed()
+                .border_color(rgb(th.accent))
+                .child(svg().data(NIEUW).size(px(t::ICOON)).text_color(rgb(th.accent)))
+                .child(t("bestand toevoegen", "add file"))
+                .child(div().text_color(rgb(th.mute)).child(doel)),
+        )
 }
 
 fn lege_staat(th: &Thema, regel: &'static str, knop: impl IntoElement) -> impl IntoElement {

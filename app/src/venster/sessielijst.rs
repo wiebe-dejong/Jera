@@ -303,20 +303,22 @@ impl Jera {
                 .child(kop)
                 .children(rijen)
                 .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)))
+                .on_mouse_move({
+                    let map = map_buf.clone();
+                    cx.listener(move |this, _, _, cx| {
+                        if cx.has_active_drag() {
+                            this.sleep_map = Some(map.clone());
+                        }
+                    })
+                })
                 .on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
-                    this.stand = Stand::Bestanden;
                     this.plak_in(paden.paths().to_vec(), map_buf.clone(), true, cx)
                 }))
         });
-        let root = tab.root.clone();
         div()
             .id("sessielijst")
             .min_h_full()
             .children(groepen)
-            .on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
-                this.stand = Stand::Bestanden;
-                this.plak_in(paden.paths().to_vec(), root.clone(), true, cx)
-            }))
     }
 
     /// De bovenste of onderste helft van een sessie met haar agents. Een andere sessie uit dezelfde
