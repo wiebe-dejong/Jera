@@ -53,10 +53,10 @@ pub struct Bestand {
 /// De stand in een sessiebestand.
 pub fn gelezen(json: &serde_json::Value) -> Gelezen {
     match (json["status"].as_str(), json["waitingFor"].as_str()) {
-        (Some("idle"), _) => Gelezen::Klaar,
+        // shell: Claude is klaar, er draait alleen nog een shell op de achtergrond.
+        (Some("idle" | "shell"), _) => Gelezen::Klaar,
         (Some("waiting"), Some("permission prompt")) => Gelezen::Toestemming,
         (Some("waiting"), _) => Gelezen::Antwoord,
-        // busy, en shell als Claude een commando draait.
         _ => Gelezen::Bezig,
     }
 }
@@ -96,5 +96,17 @@ impl Lezer {
                 .collect();
         }
         self.ouders.get(&pid).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_op_de_achtergrond_is_klaar() {
+        for (status, verwacht) in [("busy", Gelezen::Bezig), ("shell", Gelezen::Klaar), ("idle", Gelezen::Klaar)] {
+            assert_eq!(gelezen(&serde_json::json!({ "status": status })), verwacht, "{status}");
+        }
     }
 }

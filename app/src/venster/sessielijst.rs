@@ -4,6 +4,26 @@ use super::naar_laptop::{LAPTOP, WERELDBOL};
 use super::*;
 use crate::taal;
 
+/// Een sessie die ik in de lijst versleep.
+#[derive(Clone)]
+struct GesleepteSessie {
+    id: usize,
+    map: PathBuf,
+    titel: String,
+}
+
+impl Render for GesleepteSessie {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        sleepvak(t::thema(window)).max_w(px(t::B_KOLOM)).child(div().min_w_0().truncate().child(self.titel.clone()))
+    }
+}
+
+/// Zet wat op plek `van` staat direct voor wat op plek `doel` staat, of met `onder` er direct na.
+fn verplaats<T>(lijst: &mut Vec<T>, van: usize, doel: usize, onder: bool) {
+    let item = lijst.remove(van);
+    lijst.insert(doel - usize::from(doel > van) + usize::from(onder && doel != van), item);
+}
+
 /// De agents onder een sessieregel. Een klik op een agent kiest de sessie, die op plek `plek` van de tab staat.
 pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, th: &Thema, cx: &mut Context<Jera>) -> Vec<AnyElement> {
     let id = sessie.id;
@@ -264,8 +284,17 @@ impl Jera {
                                 cx.notify();
                             }),
                         )
+                        // Niet terwijl ik de naam typ: dan selecteert slepen tekst.
+                        .when(!self.naam_veld.as_ref().is_some_and(|v| matches!(v.doel, Doel::Sessie(s) if s == id)), |d| {
+                            let gesleept = GesleepteSessie { id, map: sessie.map.clone(), titel: titel(sessie, cx) };
+                            d.on_drag(gesleept, |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| this.kies_sessie(index, window, cx)));
-                    div().child(regel).when(open, |d| d.children(agent_rijen(sessie, index, th, cx)))
+                    div()
+                        .relative()
+                        .child(regel)
+                        .when(open, |d| d.children(agent_rijen(sessie, index, th, cx)))
+                        .children([false, true].map(|onder| self.neerzetvlak(sessie, onder, th, cx)))
                 },
             );
             let (sel, map_buf) = (th.sel, map.to_path_buf());
@@ -290,12 +319,58 @@ impl Jera {
             }))
     }
 
+    /// De bovenste of onderste helft van een sessie met haar agents. Een andere sessie uit dezelfde
+    /// map komt daar erboven of eronder; de lijn toont waar.
+    fn neerzetvlak(&self, sessie: &Sessie, onder: bool, th: &Thema, cx: &mut Context<Self>) -> Div {
+        let (id, map, accent) = (sessie.id, sessie.map.clone(), th.accent);
+        div()
+            .absolute()
+            .left_0()
+            .w_full()
+            .h(relative(0.5))
+            .map(|d| if onder { d.bottom_0() } else { d.top_0() })
+            .can_drop(move |gesleept, _, _| {
+                gesleept.downcast_ref::<GesleepteSessie>().is_some_and(|g| g.id != id && g.map == map)
+            })
+            .drag_over::<GesleepteSessie>(move |d, _, _, _| {
+                let d = d.border_color(rgb(accent));
+                if onder { d.border_b(px(t::STREEP)) } else { d.border_t(px(t::STREEP)) }
+            })
+            .on_drop::<GesleepteSessie>(cx.listener(move |this, gesleept: &GesleepteSessie, _, cx| {
+                this.verplaats_sessie(gesleept.id, id, onder, cx)
+            }))
+    }
+
+    /// Zet sessie `id` boven sessie `doel`, of met `onder` eronder. De gekozen sessie blijft gekozen.
+    fn verplaats_sessie(&mut self, id: usize, doel: usize, onder: bool, cx: &mut Context<Self>) {
+        let gekozen = self.gekozen_id();
+        let Some(tab) = self.tabs.get_mut(self.actief) else { return };
+        let plek = |id| tab.sessies.iter().position(|s| s.id == id);
+        let (Some(van), Some(naar)) = (plek(id), plek(doel)) else { return };
+        verplaats(&mut tab.sessies, van, naar, onder);
+        if let Some(index) = tab.sessies.iter().position(|s| Some(s.id) == gekozen) {
+            tab.gekozen = index;
+        }
+        cx.notify();
+    }
+
     /// Kiest sessie `index` van de tab.
     pub(super) fn kies_sessie(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get_mut(self.actief) {
             tab.gekozen = index;
         }
         self.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Zet een idle sessie terug op net klaar, tot ik haar weer open.
+    fn zet_ongelezen(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.sessie_menu = None;
+        let sessie = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id);
+        // Terwijl het menu openstond, kan ze weer aan het werk zijn gegaan.
+        if let Some(sessie) = sessie.filter(|s| s.status == Status::Idle) {
+            sessie.status = Status::NetKlaar;
+        }
         cx.notify();
     }
 
@@ -437,7 +512,7 @@ impl Jera {
     }
 
     /// Het menu van een twee-vingerklik op een sessie: hoe lang hij loopt, de andere soorten
-    /// waardoor ik hem kan vervangen zolang ik er niets in typte, dan naam wijzigen en stoppen.
+    /// waardoor ik hem kan vervangen zolang ik er niets in typte, dan naam wijzigen, ongelezen (als hij idle is) en stoppen.
     pub(super) fn sessie_menu_vak(&self, id: usize, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let sessie = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id)?;
         let regel = |label: &'static str| div().id(label).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
@@ -480,6 +555,13 @@ impl Jera {
                                     this.start_naam(Doel::Sessie(id), &titel, 0..lengte, window, cx);
                                 })),
                         )
+                        .when(sessie.status == Status::Idle, |d| d.child(
+                            regel("ongelezen")
+                                .hover(|d| d.bg(rgb(th.sel)))
+                                .child(actie_icoon(VINK, th))
+                                .child(t("ongelezen", "unread"))
+                                .on_click(cx.listener(move |this, _, _, cx| this.zet_ongelezen(id, cx))),
+                        ))
                         .children(laptop.filter(|_| !onderweg).map(|(icoon, woord)| {
                             regel("laptop").hover(|d| d.bg(rgb(th.sel))).child(actie_icoon(icoon, th)).child(woord).on_click(cx.listener(
                                 move |this, _, window, cx| match hier {
@@ -500,5 +582,24 @@ impl Jera {
             )
             .with_priority(1),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::verplaats;
+
+    #[test]
+    fn verplaatst_voor_of_na_het_doel() {
+        let na = |van, doel, onder| {
+            let mut lijst = vec!['a', 'b', 'c', 'd'];
+            verplaats(&mut lijst, van, doel, onder);
+            lijst.into_iter().collect::<String>()
+        };
+        assert_eq!(na(0, 2, false), "bacd");
+        assert_eq!(na(0, 3, true), "bcda");
+        assert_eq!(na(3, 0, false), "dabc");
+        assert_eq!(na(3, 1, true), "abdc");
+        assert_eq!(na(1, 1, true), "abcd");
     }
 }

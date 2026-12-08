@@ -150,3 +150,19 @@ impl Render for Tip {
             )
     }
 }
+
+/// Wat er onder de muis hangt terwijl ik een bestand of een sessie sleep.
+pub(super) fn sleepvak(th: &Thema) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(GAP_KLEIN))
+        .h(px(t::H_RIJ))
+        .px(px(t::PAD))
+        .bg(rgb(th.bg))
+        .border(px(t::LIJN))
+        .border_color(rgb(th.line_strong))
+        .text_color(rgb(th.ink))
+        .font_family(t::LETTER)
+        .text_size(px(t::TEKST))
+}

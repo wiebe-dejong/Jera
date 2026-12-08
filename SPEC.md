@@ -37,13 +37,14 @@ Gemeten op 2026-11-04:
 | Tab | Eén tab per git-repo. Een map zonder git is zijn eigen tab. Een worktree valt onder zijn repo | 2026-11-14 |
 | Groep | Binnen een tab staan de sessies gegroepeerd per map: de hoofdmap of een submap | 2026-11-14 |
 | Sessie | Eén regel per sessie, met de titel die Claude Code eraan geeft en de status. Zolang er nog geen titel is, staat er de naam die Claude Code van de map afleidt | 2026-11-14 |
+| Volgorde van sessies | Ik versleep een sessie omhoog of omlaag binnen haar map; een lijn toont waar ze komt. Een nieuwe sessie komt onderaan | 2026-12-08 |
 | Linkerkolom | Eén kolom met een schakelaar: Sessies of Bestanden | 2026-11-14 |
 | Sessies | De lijst toont alle sessies van de tab, ook als hun terminal niet open staat | 2026-11-14 |
 | Bestanden | De mappen en bestanden van het project. Een klik op een bestand opent het in Documenten, of in een externe app als Documenten het niet toont. Bij elke map kan ik er een sessie starten | 2026-11-15 |
 | Terminals in beeld | Standaard één. Een tweede ernaast door een sessie te slepen of met "open ernaast" | 2026-11-14 |
 | Sessiestatus | Per sessie is te zien: bezig, wacht op antwoord op een vraag, wacht op toestemming, net klaar, of idle (klaar en doet niets) | 2026-11-14 |
 | Schermen bij de start | Vraagt Claude Code bij de start of ik de map vertrouw of een MCP-server wil gebruiken, dan toont de sessie "wacht op toestemming" | 2026-11-14 |
-| Net klaar en idle | "Net klaar" wordt "idle" zodra ik de sessie open | 2026-11-14 |
+| Net klaar en idle | "Net klaar" wordt "idle" zodra ik de sessie open. Met `ongelezen` in het menu van een idle sessie zet ik haar terug op "net klaar", tot ik haar weer open. Een Claude-sessie is ook klaar als er nog een shell op de achtergrond draait | 2026-12-08 |
 | Status tijdens Bestanden | De knop Sessies krijgt een stip als een sessie op mij wacht | 2026-11-14 |
 | Herstart | Na een herstart van Jera komen mijn tabs en sessies terug | 2026-11-14 |
 | Sessies van buiten Jera | Een sessie die buiten Jera draait, bijvoorbeeld in PyCharm, staat in de lijst met haar status en een knop Overnemen. Haar terminal is niet te zien | 2026-11-14 |

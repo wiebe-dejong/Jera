@@ -11,7 +11,7 @@ Hoe Jera ziet wat een sessie doet. Gemeten op deze Mac; de lijst met manieren ko
   - `~/.claude/sessions/*.json`.
 - **Gemeten op deze Mac op 2026-11-14** (Claude Code 2.1.325), met een proefsessie die een vraag stelde en om toestemming vroeg:
   - `~/.claude/sessions/<pid>.json` bevat per sessie onder meer `cwd`, `name`, `status` en `statusUpdatedAt`;
-  - `status` is `busy` terwijl Claude werkt en `idle` als Claude klaar is. Ook gezien: `shell`;
+  - `status` is `busy` terwijl Claude werkt en `idle` als Claude klaar is. `shell` betekent dat de beurt voorbij is en er nog een shell op de achtergrond draait (gemeten 2026-12-08, 2.1.337: 13 ms na het einde van de beurt). Een commando op de voorgrond is `busy`;
   - bij een vraag (de tool `AskUserQuestion`) staat er `status: "waiting"` met `waitingFor: "input needed"`;
   - bij een verzoek om toestemming staat er `status: "waiting"` met `waitingFor: "permission prompt"`;
   - het bestand verandert binnen een seconde na de gebeurtenis;

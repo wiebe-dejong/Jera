@@ -23,6 +23,7 @@ Geef het pad waarop geklikt is en wat er op het klembord van macOS staat.
 - Een lijn in `line`, dan de drie andere soorten uit `claude code`, `terminal`, `codex` en `antigravity`, elk met het teken van zijn merk in `ink` (een terminal: de prompt). De gekozen soort komt in de plaats van de sessie, op dezelfde plek in de lijst. Deze groep staat er alleen zolang ik niets in de sessie typte (1 december 2026).
 - Een lijn in `line`, dan `naam wijzigen` (potlood) en `stoppen` (vierkantje), `stoppen` in `bad`.
 - Tussen die twee staat bij een Claude-sessie in een repo `naar laptop` (wereldbol). Bij een sessie op de laptop staat daar `haal terug` (laptop), en ontbreken `stoppen` en de andere soorten (7 december 2026).
+- Bij een idle sessie staat onder `naam wijzigen` ook `ongelezen` (vinkje): de sessie staat weer op net klaar, tot ik haar open (8 december 2026).
 - Naam wijzigen opent het naamveld in de sessieregel, met de titel gekozen. Stoppen stopt Claude meteen; de sessie staat daarna bij oud.
 
 **Bij de + van een map** (voorstel, 1 december 2026): een twee-vingerklik op het plusteken in de sessielijst.
