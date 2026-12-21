@@ -34,7 +34,7 @@ use crate::bestandsicoon;
 use crate::bewerk;
 use crate::codex;
 use crate::opencode;
-use crate::gitpaneel::GitPaneel;
+use crate::gitpaneel::{self, GitPaneel};
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
@@ -1295,9 +1295,9 @@ impl Jera {
     }
 
     fn git_breedte(&self, git: &Entity<GitPaneel>, window: &Window, cx: &App) -> f32 {
-        let (smalst, vanzelf) = git.read(cx).breedtes();
+        let vanzelf = git.read(cx).breedte();
         let ruimte = f32::from(window.viewport_size().width) - self.kolom_breedte(window) - MIN_TERMINAL;
-        begrens(self.b_git.unwrap_or(vanzelf), smalst, ruimte)
+        begrens(self.b_git.unwrap_or(vanzelf), gitpaneel::SMALST, ruimte)
     }
 
     /// De muis staat op `x` met een rand vast; `vak` is het venster onder de titelbalk.
