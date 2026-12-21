@@ -20,7 +20,7 @@ Geef het pad waarop geklikt is en wat er op het klembord van macOS staat.
 **Bij een sessie** (voorstel, 15 november 2026): een twee-vingerklik op een sessieregel.
 
 - Bovenaan wat er over de sessie te weten is, een regel per feit: het woord in `mute` links, de waarde rechts in `ink`. Nu alleen `looptijd` (`40 s`, `12 min`, `1 u 12 min`).
-- Een lijn in `line`, dan de vier andere soorten uit `claude code`, `terminal`, `codex`, `antigravity` en `opencode`, elk met het teken van zijn merk in `ink` (een terminal: de prompt). De gekozen soort komt in de plaats van de sessie, op dezelfde plek in de lijst. Deze groep staat er alleen zolang ik niets in de sessie typte (1 december 2026).
+- Een lijn in `line`, dan de vier andere soorten uit `claude code`, `terminal`, `codex`, `antigravity` en `gebo`, elk met het teken van zijn merk in `ink` (een terminal: de prompt). De gekozen soort komt in de plaats van de sessie, op dezelfde plek in de lijst. Deze groep staat er alleen zolang ik niets in de sessie typte (1 december 2026).
 - Een lijn in `line`, dan `naam wijzigen` (potlood) en `stoppen` (vierkantje), `stoppen` in `bad`.
 - Tussen die twee staat bij een Claude-sessie in een repo `naar laptop` (wereldbol). Bij een sessie op de laptop staat daar `haal terug` (laptop), en ontbreken `stoppen` en de andere soorten (7 december 2026).
 - Bij een idle sessie staat onder `naam wijzigen` ook `ongelezen` (vinkje): de sessie staat weer op net klaar, tot ik haar open (8 december 2026).
@@ -28,4 +28,4 @@ Geef het pad waarop geklikt is en wat er op het klembord van macOS staat.
 
 **Bij de + van een map** (voorstel, 1 december 2026): een twee-vingerklik op het plusteken in de sessielijst.
 
-- De vijf regels `claude code`, `terminal`, `codex`, `antigravity`, `opencode`, elk met het teken van zijn merk in `ink` (een terminal: de prompt). Een klik start die soort erbij in de map. Een gewone klik op de + start Claude Code.
+- De vijf regels `claude code`, `terminal`, `codex`, `antigravity`, `gebo`, elk met het teken van zijn merk in `ink` (een terminal: de prompt). Een klik start die soort erbij in de map. Een gewone klik op de + start Claude Code.

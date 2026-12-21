@@ -1,5 +1,5 @@
 //! De statuscode OSC 7501: een programma in de terminal meldt zelf of het werkt, op mij wacht
-//! of klaar is. Claude Code, Codex, Antigravity en OpenCode sturen haar.
+//! of klaar is. Claude Code, Codex, Antigravity en Gebo (een fork van OpenCode) sturen haar.
 //! De specificatie en de meting staan in `research/osc-7501.md`.
 
 use crate::status::Gelezen;

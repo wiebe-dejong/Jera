@@ -33,7 +33,7 @@ use crate::artifacts::{self, Artifact};
 use crate::bestandsicoon;
 use crate::bewerk;
 use crate::codex;
-use crate::opencode;
+use crate::gebo;
 use crate::gitpaneel::{self, GitPaneel};
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
@@ -54,12 +54,12 @@ enum Soort {
     Terminal,
     Codex,
     Antigravity,
-    OpenCode,
+    Gebo,
 }
 
 impl Soort {
     /// Wat ik kan starten, in de volgorde van het menu.
-    const ALLE: [Soort; 5] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity, Soort::OpenCode];
+    const ALLE: [Soort; 5] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity, Soort::Gebo];
 
     /// Het commando waarmee de sessie start, via de eigen shell. Een terminal is de shell zelf.
     fn commando(self) -> &'static str {
@@ -73,9 +73,9 @@ impl Soort {
                 r#"agy --settings '{"title":{"type":"command","command":"/usr/bin/plutil -extract conversation_title raw -o - -- - 2>/dev/null || true"}}'"#
             }
             // Houd de melding zichtbaar tot de gebruiker de sessie sluit.
-            Soort::OpenCode => t(
-                "if command -v opencode >/dev/null; then opencode; else print 'OpenCode niet gevonden. Installeer in een terminal met npm install -g @opencode/cli en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
-                "if command -v opencode >/dev/null; then opencode; else print 'OpenCode not found. Run npm install -g @opencode/cli in a terminal and start a new session. Press Enter to close.'; read -r; fi",
+            Soort::Gebo => t(
+                "if command -v gebo >/dev/null; then gebo; else print 'Gebo niet gevonden. Bouw het met gebo.sh in de map van Gebo en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
+                "if command -v gebo >/dev/null; then gebo; else print 'Gebo not found. Build it with gebo.sh in the Gebo folder and start a new session. Press Enter to close.'; read -r; fi",
             ),
         }
     }
@@ -87,7 +87,7 @@ impl Soort {
             Soort::Terminal => "terminal",
             Soort::Codex => "codex",
             Soort::Antigravity => "antigravity",
-            Soort::OpenCode => "opencode",
+            Soort::Gebo => "gebo",
         }
     }
 
@@ -97,7 +97,7 @@ impl Soort {
             Soort::Claude => include_bytes!("../iconen/merk/claude.svg"),
             Soort::Terminal => include_bytes!("../iconen/terminal.svg"),
             Soort::Codex => include_bytes!("../iconen/merk/codex.svg"),
-            Soort::OpenCode => include_bytes!("../iconen/merk/opencode.svg"),
+            Soort::Gebo => include_bytes!("../iconen/gebo.svg"),
             Soort::Antigravity => include_bytes!("../iconen/merk/antigravity.svg"),
         }
     }
@@ -521,7 +521,7 @@ impl Jera {
                 // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
                 Soort::Codex => (gemeld.or_else(|| codex::stand(&terminal.title)), Vec::new()),
                 // Zonder statusmelding blijft de sessie op idle.
-                Soort::Antigravity | Soort::OpenCode => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
+                Soort::Antigravity | Soort::Gebo => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
                 Soort::Terminal => (Some(Gelezen::Klaar), Vec::new()),
             };
             let status = match stand {

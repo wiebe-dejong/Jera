@@ -80,6 +80,13 @@ OpenCode roept `renderer.setProgramStatus` aan in `packages/tui/src/context/prog
 - **Naam:** `app/src/opencode.rs` haalt hem uit de titel `OC | <naam>`; `OpenCode` en een lege titel geven het woord `opencode`.
 - **Starten:** `opencode` via de shell; staat het er niet, dan toont de sessie hoe het te installeren is.
 
+## De fork Gebo (2026-12-21)
+
+Jera start sinds 2026-12-21 Gebo in plaats van OpenCode: een fork om de naam, het logo en de titel, niet om wat Jera kan zien. Gemeten met Gebo 2.6.6-fork.1 ✓:
+
+- De titels zijn `Gebo` en `Gebo | <naam>`. OSC 7501 is gelijk, ook `app=opencode`.
+- Gebo heeft een eigen server (`service-fork.json`) en database (`opencode-fork.db`) naast die van OpenCode, en deelt de instellingen in `~/.config/opencode`.
+
 ## Wat zou een fork toevoegen?
 
 Wat Jera van Claude Code en Codex wel ziet en van OpenCode nog niet, en hoe dat zonder fork kan:
@@ -104,4 +111,3 @@ Wat Jera van Claude Code en Codex wel ziet en van OpenCode nog niet, en hoe dat 
 
 - OpenCode: https://github.com/anomalyco/opencode (tag `v2.6.6`: `packages/tui/src/context/program-status.ts`, `packages/tui/src/context/session-tabs.tsx`, `packages/tui/src/app.tsx`, `packages/tui/src/context/local.tsx`, `packages/util/src/global-roots.ts`, `packages/util/src/session-title-fallback.ts`, `packages/core/src/tool/plugin/shell.ts`, `packages/cli/src/index.ts`, `packages/cli/src/commands/handlers/default.ts`) · https://opencode.ai/docs/ (`cli/index`, `cli/commands`, `cli/config`, `cli/tui`, `models`, `console/models`, `permissions`)
 - OpenTUI: https://github.com/anomalyco/opentui (`packages/native/src/session.zig`, `packages/native/src/ansi.zig`, `packages/native/src/terminal.zig`) · https://opentui.com/docs/application-apis/program-status · https://opentui.com/docs/application-apis/program-resume
-- Het teken: `@lobehub/icons-static-svg` 1.107.0, `icons/opencode.svg` (MIT, `app/iconen/merk/LICENSE`).
