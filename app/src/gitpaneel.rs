@@ -281,7 +281,8 @@ impl GitPaneel {
 
     /// Haalt op bij GitHub als het paneel open is en het langer dan `OPHALEN` geleden is.
     fn haal_op(&mut self, cx: &mut Context<Self>) {
-        if !self.zichtbaar || self.haalt_op || self.remote != Some(true) {
+        // niet tijdens een actie: twee keer ophalen tegelijk laat er een mislukken
+        if !self.zichtbaar || self.haalt_op || self.bezig.is_some() || self.remote != Some(true) {
             return;
         }
         if self.opgehaald.is_some_and(|t| t.elapsed() < OPHALEN) {

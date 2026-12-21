@@ -372,6 +372,16 @@ pub struct Wijziging {
 /// Wat in de map nog niet gecommit is, nieuwe bestanden meegeteld.
 pub fn wijzigingen(map: &Path) -> Vec<Wijziging> {
     // niet via `git()`: die knipt de spatie weg waarmee de eerste regel kan beginnen
+/// Voor een commando dat ophaalt. Haalt er tegelijk iets anders op in dezelfde repo (het paneel zelf, een sessie in
+/// de terminal), dan laat git één van de twee mislukken met "cannot lock ref": de ander heeft de ref dan al
+/// bijgewerkt, dus nog een keer proberen lukt.
+fn opnieuw_bij_slot(mut doe: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    match doe() {
+        Err(fout) if fout.contains("cannot lock ref") => doe(),
+        uitkomst => uitkomst,
+    }
+}
+
     let uit = Command::new("git").env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(["status", "--porcelain", "-uall", "-z"]).output();
     let uit = uit.map(|u| String::from_utf8_lossy(&u.stdout).into_owned()).unwrap_or_default();
     let mut delen = uit.split('\0');
@@ -409,9 +419,9 @@ pub fn push(map: &Path, branch: &str, nieuw: bool) -> Result<(), String> {
 /// conflict wordt teruggedraaid. Anders alleen als het zonder samenvoegen kan.
 pub fn update(root: &Path, branch: &str, map: Option<&Path>) -> Result<(), String> {
     let Some(map) = map else {
-        return doe(root, &["fetch", "-q", "origin", &format!("{branch}:{branch}")]);
+        return opnieuw_bij_slot(|| doe(root, &["fetch", "-q", "origin", &format!("{branch}:{branch}")]));
     };
-    doe(map, &["pull", "-q", "--rebase", "--autostash", "origin", branch]).map_err(|fout| {
+    opnieuw_bij_slot(|| doe(map, &["pull", "-q", "--rebase", "--autostash", "origin", branch])).map_err(|fout| {
         let bezig = ["rebase-merge", "rebase-apply"].iter().any(|d| Path::new(&git(map, &["rev-parse", "--path-format=absolute", "--git-path", d])).exists());
         if bezig {
             let _ = doe(map, &["rebase", "--abort"]);
@@ -425,7 +435,7 @@ pub fn update(root: &Path, branch: &str, map: Option<&Path>) -> Result<(), Strin
 /// Haalt op bij origin en werkt dan elke branch bij die `update` kan bijwerken. Mislukt er een, dan gaat het
 /// door met de rest; de fout noemt de eerste die mislukte, en hoeveel er nog meer mislukten.
 pub fn update_alles(root: &Path) -> Result<(), String> {
-    doe(root, &["fetch", "-q", "origin"])?;
+    opnieuw_bij_slot(|| doe(root, &["fetch", "-q", "origin"]))?;
     let Some(repo) = lees(root) else { return Ok(()) };
     let mislukt: Vec<(String, String)> = repo
         .branches
@@ -707,4 +717,41 @@ mod tests {
         assert!(!lees(&map).unwrap().branches.iter().any(|b| b.naam == "feat/y"));
         let _ = std::fs::remove_dir_all(&map);
     }
+    #[test]
+    fn alleen_een_slot_probeert_het_opnieuw() {
+        let slot = || Err("error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2".to_string());
+        // de tweede keer lukt
+        let mut keren = 0;
+        assert_eq!(opnieuw_bij_slot(|| { keren += 1; if keren == 1 { slot() } else { Ok(()) } }), Ok(()));
+        assert_eq!(keren, 2);
+        // blijft het slot, dan na twee keer de fout
+        let mut keren = 0;
+        assert!(opnieuw_bij_slot(|| { keren += 1; slot() }).is_err());
+        assert_eq!(keren, 2);
+        // een andere fout niet opnieuw
+        let mut keren = 0;
+        assert!(opnieuw_bij_slot(|| { keren += 1; Err("fatal: unable to access".to_string()) }).is_err());
+        assert_eq!(keren, 1);
+    }
+
+    /// Het paneel haalt zelf op terwijl ik `update alles` klik. Van twee keer ophalen tegelijk laat git er een
+    /// mislukken met "cannot lock ref"; `update_alles` mag daar niet op stuklopen.
+    #[test]
+    fn update_alles_tegelijk_met_ophalen() {
+        let (werk, ander) = met_origin("tegelijk");
+        // zonder de tweede poging mislukt ongeveer de helft van de rondes
+        for i in 0..8 {
+            commit_op(&ander, "main", "m.txt", &format!("{i}\n"));
+            doe(&ander, &["push", "-q", "origin", "main"]).unwrap();
+            let paneel = {
+                let werk = werk.clone();
+                std::thread::spawn(move || haal_op(&werk))
+            };
+            update_alles(&werk).unwrap();
+            paneel.join().unwrap();
+            assert_eq!(git(&werk, &["rev-parse", "main"]), git(&ander, &["rev-parse", "main"]));
+        }
+        ruim_op(&werk);
+    }
+
 }
