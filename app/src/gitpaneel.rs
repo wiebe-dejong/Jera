@@ -80,6 +80,8 @@ enum Actie {
     Checkout,
     Verwijder,
     Opruimen,
+    /// Ophalen en daarna elke branch die `update` kan bijwerken.
+    UpdateAlles,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -161,16 +163,17 @@ impl GitPaneel {
                     repo.branches.iter().filter(|b| gemerged(b)).map(|b| (b.naam.clone(), !b.alleen_origin, b.alleen_origin || b.origin.is_some())).collect();
                 Box::new(move || weg.iter().try_for_each(|(n, lokaal, op_github)| git::verwijder(&root, n, *lokaal, *op_github)))
             }
+            Actie::UpdateAlles => Box::new(move || git::update_alles(&root)),
         };
         let woord = match actie {
             Actie::Commit { .. } => taal::t("committen", "committing"),
             Actie::Push { .. } => taal::t("pushen", "pushing"),
-            Actie::Update => taal::t("updaten", "updating"),
+            Actie::Update | Actie::UpdateAlles => taal::t("updaten", "updating"),
             Actie::Checkout => taal::t("checkout", "checking out"),
             Actie::Verwijder => taal::t("verwijderen", "deleting"),
             Actie::Opruimen => taal::t("opruimen", "cleaning up"),
         };
-        self.bezig = Some(if actie == Actie::Opruimen { woord.to_string() } else { format!("{woord} {}", kort(&b.naam)) });
+        self.bezig = Some(if matches!(actie, Actie::Opruimen | Actie::UpdateAlles) { woord.to_string() } else { format!("{woord} {}", kort(&b.naam)) });
         self.fout = None;
         self.menu = None;
         cx.notify();
@@ -225,6 +228,7 @@ impl GitPaneel {
                 Actie::Checkout => ("checkout", "checkout"),
                 Actie::Verwijder => ("verwijder", taal::t("verwijder", "delete")),
                 Actie::Opruimen => ("opruimen", taal::t("opruimen", "clean up")),
+                Actie::UpdateAlles => ("update-alles", taal::t("update alles", "update all")),
             };
             // geen checkout zolang Claude bezig is
             let kan = !(actie == Actie::Checkout && self.claude_bezig);
@@ -497,6 +501,10 @@ impl GitPaneel {
                             }
                         }
                         Klik::Agents => this.agents = !this.agents,
+                        Klik::UpdateAlles => {
+                            let hoofd = this.repo.as_ref().map(|r| r.hoofd.clone()).unwrap_or_default();
+                            this.doe(Actie::UpdateAlles, hoofd, cx);
+                        }
                         Klik::Branch(naam) => this.menu = Some((naam, e.position)),
                         // een klik op het open bolletje opent meteen de commit view
                         Klik::Commit(naam) => this.open_commit(naam, window, cx),
@@ -529,6 +537,7 @@ struct Staat {
 enum Klik {
     Groep(String),
     Agents,
+    UpdateAlles,
     /// Het menu van een branch.
     Branch(String),
     /// De commit view van een branch.
@@ -640,13 +649,16 @@ fn x(i: usize) -> f32 {
     X0 + i as f32 * LW
 }
 
-/// Zo breed als de lijnen en de getrapte namen vragen.
+/// Zo breed als de lijnen en de getrapte namen vragen, en op de eerste regel de naam met de knoppen ernaast.
 fn breedte(repo: &Repo, agents: bool) -> f32 {
-    volgorde(repo, agents)
-        .iter()
+    let l = volgorde(repo, agents);
+    let kop = l.first().map_or(0.0, |&b| {
+        x(0) + 7.0 + kort(&repo.branches[b].naam).chars().count() as f32 * 12.0 * TEKEN + knoppen(repo, agents).iter().map(|(k, _)| 8.0 + knop_breedte(k)).sum::<f32>() + 8.0
+    });
+    l.iter()
         .enumerate()
         .map(|(i, &b)| x(i) + 7.0 + kort(&repo.branches[b].naam).chars().count() as f32 * 12.0 * TEKEN + 50.0)
-        .fold(270.0, f32::max)
+        .fold(270.0_f32.max(kop), f32::max)
 }
 
 enum Item<'a> {
@@ -824,8 +836,7 @@ fn acties(repo: &Repo, b: &Branch, remote: bool) -> Vec<(Actie, String)> {
             _ => {}
         }
     }
-    // beide kanten verder kan alleen met een rebase, en dus alleen waar de branch uitgecheckt staat
-    if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0 && (o.ahead == 0 || b.map.is_some())) {
+    if let Some(o) = b.origin.as_ref().filter(|_| b.bij_te_werken()) {
         v.push((Actie::Update, format!("↓{}", o.behind)));
     }
     if !b.hier && b.map.is_none() {
@@ -1003,7 +1014,7 @@ fn teken(repo: &Repo, staat: &Staat, wd: f32, hh: f32, th: &Thema) -> Tekening {
         namen.push(teken_branch(&mut tek, &ind, staat, i, hh, th));
     }
     teken_namen(&mut tek, &ind, namen, th);
-    teken_agents_knop(&mut tek, repo, staat, wd, th);
+    teken_knoppen(&mut tek, repo, staat, wd, th);
     tek
 }
 
@@ -1211,18 +1222,34 @@ fn teken_namen(tek: &mut Tekening, ind: &Indeling, namen: Vec<Naam>, th: &Thema)
     }
 }
 
-/// De knop voor de branches van agents.
-fn teken_agents_knop(tek: &mut Tekening, repo: &Repo, staat: &Staat, wd: f32, th: &Thema) {
+/// De knoppen rechtsboven in de kop, van rechts naar links: die voor de branches van agents, en update alles
+/// als er een branch is die `update` kan bijwerken.
+fn knoppen(repo: &Repo, agents: bool) -> Vec<(String, Klik)> {
+    let mut v = Vec::new();
     let n_agent = repo.branches.iter().filter(|b| agent(b)).count();
-    if n_agent == 0 {
-        return;
+    if n_agent > 0 {
+        v.push((format!("{n_agent} agents {}", if agents { "▾" } else { "▸" }), Klik::Agents));
     }
-    let label = format!("{n_agent} agents {}", if staat.agents { "▾" } else { "▸" });
-    let w = label.chars().count() as f32 * t::KLEIN * TEKEN + 16.0;
-    let (cx_, cy) = (wd - 8.0 - w / 2.0, 6.0 + 10.0);
-    tek.boven.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: t::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
-    tek.boven.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, t::KLEIN, false, kleur(th.ink, 1.0), false));
-    tek.doelen.push(Doel { x: cx_, y: cy, rx: w / 2.0, ry: 10.0, punt: false, klik: Klik::Agents });
+    if repo.branches.iter().any(Branch::bij_te_werken) {
+        v.push((taal::t("update alles", "update all").to_string(), Klik::UpdateAlles));
+    }
+    v
+}
+
+fn knop_breedte(label: &str) -> f32 {
+    label.chars().count() as f32 * t::KLEIN * TEKEN + 16.0
+}
+
+fn teken_knoppen(tek: &mut Tekening, repo: &Repo, staat: &Staat, wd: f32, th: &Thema) {
+    let mut rechts = wd;
+    for (label, klik) in knoppen(repo, staat.agents) {
+        let w = knop_breedte(&label);
+        let (cx_, cy) = (rechts - 8.0 - w / 2.0, 6.0 + 10.0);
+        tek.boven.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: t::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
+        tek.boven.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, t::KLEIN, false, kleur(th.ink, 1.0), false));
+        tek.doelen.push(Doel { x: cx_, y: cy, rx: w / 2.0, ry: 10.0, punt: false, klik });
+        rechts = cx_ - w / 2.0;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

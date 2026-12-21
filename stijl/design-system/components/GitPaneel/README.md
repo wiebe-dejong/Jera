@@ -15,3 +15,4 @@ Geef de branches met hun commits, de dagen, en het moment waarop voor het laatst
 - De graaf zelf (bolletjes, pijlen, groepen met een getal) ligt vast in `app/src/gitpaneel.rs` van het project.
 - Het paneel haalt zelf op: bij het openen en elke 5 minuten zolang het open is.
 - Heeft de repo branches van agents (`worktree-agent-…`), dan staat rechtsboven in de kop een knop met hun aantal; die klapt ze in en uit.
+- Is er een branch die op GitHub verder is en die `update` kan bijwerken, dan staat links daarvan (of op diens plek) de knop `update alles`, 8 px ertussen: die haalt op en werkt elke branch bij die dat kan. De breedte houdt rekening met de knoppen, zodat ze nooit over de naam van de hoofdbranch vallen.

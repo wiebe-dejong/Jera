@@ -62,6 +62,14 @@ pub struct Branch {
     pub uniek: u32,
 }
 
+impl Branch {
+    /// Of `update` deze branch kan bijwerken: op GitHub verder, en lokaal niet ook verder tenzij hij ergens
+    /// uitgecheckt staat, want beide kanten verder kan alleen met een rebase in zijn map.
+    pub fn bij_te_werken(&self) -> bool {
+        self.origin.as_ref().is_some_and(|o| o.behind > 0 && (o.ahead == 0 || self.map.is_some()))
+    }
+}
+
 pub struct Repo {
     pub nu: i64,
     pub opgehaald: Option<i64>,
@@ -414,6 +422,24 @@ pub fn update(root: &Path, branch: &str, map: Option<&Path>) -> Result<(), Strin
     })
 }
 
+/// Haalt op bij origin en werkt dan elke branch bij die `update` kan bijwerken. Mislukt er een, dan gaat het
+/// door met de rest; de fout noemt de eerste die mislukte, en hoeveel er nog meer mislukten.
+pub fn update_alles(root: &Path) -> Result<(), String> {
+    doe(root, &["fetch", "-q", "origin"])?;
+    let Some(repo) = lees(root) else { return Ok(()) };
+    let mislukt: Vec<(String, String)> = repo
+        .branches
+        .iter()
+        .filter(|b| b.bij_te_werken())
+        .filter_map(|b| update(root, &b.naam, b.map.as_deref()).err().map(|fout| (b.naam.clone(), fout)))
+        .collect();
+    match mislukt.as_slice() {
+        [] => Ok(()),
+        [(naam, fout)] => Err(format!("{naam}: {fout}")),
+        [(naam, fout), rest @ ..] => Err(format!("{naam} {}: {fout}", crate::taal::t("en {} meer", "and {} more").replace("{}", &rest.len().to_string()))),
+    }
+}
+
 /// Zet de map op een andere branch. Wat in de map niet gecommit is, blijft geparkeerd bij zijn branch;
 /// wat bij de nieuwe branch geparkeerd stond, komt terug.
 pub fn checkout(map: &Path, branch: &str) -> Result<(), String> {
@@ -561,6 +587,111 @@ mod tests {
         assert_eq!(staat(&map), ["A blijft.txt"]);
         assert_eq!(git(&map, &["show", "--name-status", "--format=", "HEAD"]), "M\ta.txt\nA\tapp/[id]/nieuw.txt\nD\tb.txt");
         let _ = std::fs::remove_dir_all(&map);
+    }
+
+    /// Een repo met een eigen origin (een kale repo ernaast) en een tweede kloon daarvan, waarin "iemand anders"
+    /// commit en pusht. Main staat uitgecheckt, feat/a niet; beide staan op origin.
+    fn met_origin(naam: &str) -> (PathBuf, PathBuf) {
+        let werk = repo(&format!("{naam}-werk"));
+        let origin = werk.with_extension("git");
+        let ander = werk.with_extension("ander");
+        let _ = std::fs::remove_dir_all(&origin);
+        let _ = std::fs::remove_dir_all(&ander);
+        doe(&werk, &["init", "-q", "--bare", origin.to_str().unwrap()]).unwrap();
+        doe(&werk, &["remote", "add", "origin", origin.to_str().unwrap()]).unwrap();
+        doe(&werk, &["branch", "feat/a"]).unwrap();
+        doe(&werk, &["push", "-q", "origin", "main", "feat/a"]).unwrap();
+        doe(&werk, &["clone", "-q", origin.to_str().unwrap(), ander.to_str().unwrap()]).unwrap();
+        for args in [&["config", "user.email", "a@a"][..], &["config", "user.name", "a"]] {
+            doe(&ander, args).unwrap();
+        }
+        (werk, ander)
+    }
+
+    /// Commit in `map` een bestand op een branch en zet de map terug op de branch waar hij stond.
+    fn commit_op(map: &Path, tak: &str, bestand: &str, inhoud: &str) {
+        let terug = git(map, &["branch", "--show-current"]);
+        if terug != tak {
+            doe(map, &["switch", "-q", tak]).unwrap();
+        }
+        std::fs::write(map.join(bestand), inhoud).unwrap();
+        commit(map, bestand, &[bestand.into()]).unwrap();
+        if terug != tak {
+            doe(map, &["switch", "-q", &terug]).unwrap();
+        }
+    }
+
+    fn ruim_op(werk: &Path) {
+        for map in [werk.to_path_buf(), werk.with_extension("git"), werk.with_extension("ander")] {
+            let _ = std::fs::remove_dir_all(map);
+        }
+    }
+
+    #[test]
+    fn update_alles_werkt_uitgecheckt_en_niet_uitgecheckt_bij() {
+        let (werk, ander) = met_origin("alles");
+        doe(&ander, &["switch", "-q", "feat/a"]).unwrap();
+        commit_op(&ander, "main", "m.txt", "m\n");
+        commit_op(&ander, "feat/a", "f.txt", "f\n");
+        doe(&ander, &["push", "-q", "origin", "main", "feat/a"]).unwrap();
+        haal_op(&werk);
+        let r = lees(&werk).unwrap();
+        assert!(branch(&r, "main").bij_te_werken() && branch(&r, "feat/a").bij_te_werken());
+
+        update_alles(&werk).unwrap();
+        for tak in ["main", "feat/a"] {
+            assert_eq!(git(&werk, &["rev-parse", tak]), git(&werk, &["rev-parse", &format!("origin/{tak}")]));
+        }
+        assert!(werk.join("m.txt").exists());
+        ruim_op(&werk);
+    }
+
+    #[test]
+    fn update_alles_haalt_eerst_op() {
+        let (werk, ander) = met_origin("ophalen");
+        commit_op(&ander, "main", "m.txt", "m\n");
+        doe(&ander, &["push", "-q", "origin", "main"]).unwrap();
+        // nog niet opgehaald: volgens wat werk weet is er niets te halen
+        assert!(!branch(&lees(&werk).unwrap(), "main").bij_te_werken());
+
+        update_alles(&werk).unwrap();
+        assert_eq!(git(&werk, &["rev-parse", "main"]), git(&ander, &["rev-parse", "main"]));
+        ruim_op(&werk);
+    }
+
+    #[test]
+    fn update_alles_slaat_een_branch_over_die_aan_beide_kanten_verder_is() {
+        let (werk, ander) = met_origin("beide");
+        commit_op(&ander, "feat/a", "f.txt", "van ander\n");
+        doe(&ander, &["push", "-q", "origin", "feat/a"]).unwrap();
+        commit_op(&werk, "feat/a", "g.txt", "van werk\n");
+        let voor = git(&werk, &["rev-parse", "feat/a"]);
+
+        update_alles(&werk).unwrap();
+        assert_eq!(git(&werk, &["rev-parse", "feat/a"]), voor);
+        let r = lees(&werk).unwrap();
+        let o = branch(&r, "feat/a").origin.as_ref().unwrap();
+        assert_eq!((o.ahead, o.behind), (1, 1));
+        ruim_op(&werk);
+    }
+
+    #[test]
+    fn update_alles_gaat_door_na_een_conflict() {
+        let (werk, ander) = met_origin("conflict");
+        commit_op(&ander, "main", "a.txt", "van ander\n");
+        commit_op(&ander, "feat/a", "f.txt", "f\n");
+        doe(&ander, &["push", "-q", "origin", "main", "feat/a"]).unwrap();
+        commit_op(&werk, "main", "a.txt", "van werk\n");
+        let voor = git(&werk, &["rev-parse", "main"]);
+
+        let fout = update_alles(&werk).unwrap_err();
+        assert!(fout.starts_with("main: "), "{fout}");
+        assert_eq!(git(&werk, &["rev-parse", "feat/a"]), git(&werk, &["rev-parse", "origin/feat/a"]));
+        assert_eq!(git(&werk, &["rev-parse", "main"]), voor);
+        let rebase = ["rebase-merge", "rebase-apply"].iter().any(|d| Path::new(&git(&werk, &["rev-parse", "--path-format=absolute", "--git-path", d])).exists());
+        assert!(!rebase);
+        assert_eq!(std::fs::read_to_string(werk.join("a.txt")).unwrap(), "van werk\n");
+        ruim_op(&werk);
     }
 
     #[test]
