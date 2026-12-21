@@ -108,6 +108,13 @@ const GAP_KLEIN: f32 = 6.0;
 /// De breedte van de + rechts in een regel. Het pijltje van een dag in oud staat eronder.
 const B_PLUS: f32 = 32.0;
 
+/// Smaller kan de linkerkolom niet.
+const MIN_KOLOM: f32 = 200.0;
+/// Zoveel blijft er voor de terminal over als ik de panelen ernaast breder sleep.
+const MIN_TERMINAL: f32 = 240.0;
+/// Zoveel aan elke kant van de lijn naast een paneel pakt de muis hem vast.
+const GREEP: f32 = 4.0;
+
 /// Zo vaak leest Jera de sessiebestanden.
 const STATUS_ELKE: Duration = Duration::from_millis(500);
 /// Zonder sessiebestand na deze tijd staat Claude Code op een scherm bij de start, zoals
@@ -124,6 +131,13 @@ const PLAATJE_RONDES: u64 = 2;
 enum Stand {
     Sessies,
     Bestanden,
+}
+
+/// De lijn naast een paneel, die ik versleep.
+#[derive(Clone, Copy)]
+enum Rand {
+    Kolom,
+    Git,
 }
 
 struct Sessie {
@@ -188,6 +202,11 @@ pub struct Jera {
     actief: usize,
     stand: Stand,
     git_open: bool,
+    /// De breedtes die ik sleepte. Leeg: zoals ze vanzelf zijn.
+    b_kolom: Option<f32>,
+    b_git: Option<f32>,
+    /// Ik versleep nu een rand; bij het loslaten worden de breedtes bewaard.
+    rand_gesleept: bool,
     volgende_id: usize,
     menu: Option<Menu>,
     /// Het menu van een twee-vingerklik op de sessie met dit id, op die plek.
@@ -245,11 +264,15 @@ impl Jera {
             }
         })
         .detach();
+        let (b_kolom, b_git) = crate::instellingen::breedtes();
         Self {
             tabs: Vec::new(),
             actief: 0,
             stand: Stand::Sessies,
             git_open: false,
+            b_kolom,
+            b_git,
+            rand_gesleept: false,
             volgende_id: 0,
             menu: None,
             sessie_menu: None,
@@ -755,13 +778,11 @@ impl Jera {
 
     fn titelbalk(&self, th: &Thema, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // De vaste tab van de Jera-sessie, voor de projecten: het teken en de status van de sessie.
-        // Zo breed dat de lijn erachter op de lijn van de linkerkolom staat.
         let thuis = crate::thuis();
         let thuis_tab = self.tabs.iter().position(|tab| tab.root == thuis);
         let jera = tab_vak(th, thuis_tab == Some(self.actief))
             .id("thuis")
             .flex_none()
-            .w(px(t::B_KOLOM - t::B_LICHTEN - 2.0 * t::LIJN))
             .child(svg().data(LOGO).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
             .tooltip(|_, cx| cx.new(|_| Tip(vec!["kernel".into()])).into())
             .children(thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min()).map(|status| {
@@ -832,7 +853,8 @@ impl Jera {
             .flex()
             .flex_none()
             .h(px(t::H_TITELBALK))
-            .pl(px(t::B_LICHTEN))
+            // De tabs beginnen op de lijn van de linkerkolom.
+            .pl(px(self.kolom_breedte(window) - t::LIJN))
             .bg(rgb(th.bar))
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
@@ -861,7 +883,7 @@ impl Jera {
             .child(lijn(th))
     }
 
-    fn kolom(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+    fn kolom(&self, breed: f32, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         // De sessie die het dringendst op mij wacht, voor de stip op "sessies".
         let wacht = self.tabs.get(self.actief).and_then(|tab| {
             tab.sessies.iter().map(|s| s.status).filter(|s| s.wacht()).min()
@@ -939,7 +961,7 @@ impl Jera {
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(t::B_KOLOM))
+            .w(px(breed))
             .bg(rgb(th.bar))
             .border_r(px(t::LIJN))
             .border_color(rgb(th.line))
@@ -1152,6 +1174,7 @@ impl Render for Jera {
         if let Some(tab) = self.tabs.get(self.actief) {
             window.set_window_title(&naam(&tab.root));
         }
+        let b_kolom = self.kolom_breedte(window);
         let terminal = self.gekozen_terminal().cloned();
         // Een tab zonder sessies blijft open, met in plaats van de terminal een knop voor een nieuwe.
         let leeg = match (&terminal, self.tabs.get(self.actief)) {
@@ -1176,7 +1199,7 @@ impl Render for Jera {
                 Some(rest) if !rest.as_os_str().is_empty() => format!("{}/{}/", naam(root), rest.display()),
                 _ => format!("{}/", naam(root)),
             };
-            toevoegen_vlak(doel, th).left(px(if self.stand == Stand::Bestanden { t::B_KOLOM } else { 0.0 }))
+            toevoegen_vlak(doel, th).left(px(if self.stand == Stand::Bestanden { b_kolom } else { 0.0 }))
         });
         div()
             .relative()
@@ -1184,6 +1207,9 @@ impl Render for Jera {
             .flex()
             .flex_col()
             .bg(rgb(th.bg))
+            // Samen horen deze twee het loslaten overal, ook buiten het venster.
+            .capture_any_mouse_up(cx.listener(|this, _, _, _| this.bewaar_breedtes()))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.bewaar_breedtes()))
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
             .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
             .text_color(rgb(th.ink))
@@ -1204,12 +1230,16 @@ impl Render for Jera {
                         this.sleep_map = None;
                         cx.notify();
                     }))
+                    .on_drag_move::<Rand>(cx.listener(|this, e: &DragMoveEvent<Rand>, window, cx| {
+                        let rand = *e.drag(cx);
+                        this.versleep(rand, e.event.position.x, e.bounds, window, cx);
+                    }))
                     .when_some(root, |d, root| {
                         d.on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
                             this.plak_in(paden.paths().to_vec(), root.clone(), true, cx)
                         }))
                     })
-                    .child(self.kolom(th, cx))
+                    .child(self.kolom(b_kolom, th, cx))
                     .child(
                         div()
                             .flex()
@@ -1223,10 +1253,11 @@ impl Render for Jera {
                                     .flex_1()
                                     .min_h_0()
                                     .child(div().flex_1().min_w_0().children(terminal).children(leeg))
-                                    .children(self.rechts(th)),
+                                    .children(self.rechts(th, window, cx)),
                             )
                             .child(self.statusbalk(th, cx)),
                     )
+                    .child(greep("rand-kolom", Rand::Kolom).left(px(b_kolom - GREEP)))
                     .children(vlak),
             )
             .when(self.poorten_open, |d| d.child(self.lade(th, cx)))
@@ -1242,9 +1273,54 @@ impl Render for Jera {
 
 impl Jera {
     /// De kolom rechts van de terminal: het git-paneel.
-    fn rechts(&self, th: &Thema) -> Option<impl IntoElement> {
+    fn rechts(&self, th: &Thema, window: &Window, cx: &App) -> Option<impl IntoElement> {
         let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone())?;
-        Some(div().flex_none().h_full().border_l(px(t::LIJN)).border_color(rgb(th.line)).child(git))
+        let breed = self.git_breedte(&git, window, cx);
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .w(px(breed + t::LIJN))
+                .h_full()
+                .border_l(px(t::LIJN))
+                .border_color(rgb(th.line))
+                .child(git)
+                .child(greep("rand-git", Rand::Git).left(px(-GREEP))),
+        )
+    }
+
+    fn kolom_breedte(&self, window: &Window) -> f32 {
+        let ruimte = f32::from(window.viewport_size().width) - MIN_TERMINAL;
+        begrens(self.b_kolom.unwrap_or(t::B_KOLOM), MIN_KOLOM, ruimte)
+    }
+
+    fn git_breedte(&self, git: &Entity<GitPaneel>, window: &Window, cx: &App) -> f32 {
+        let (smalst, vanzelf) = git.read(cx).breedtes();
+        let ruimte = f32::from(window.viewport_size().width) - self.kolom_breedte(window) - MIN_TERMINAL;
+        begrens(self.b_git.unwrap_or(vanzelf), smalst, ruimte)
+    }
+
+    /// De muis staat op `x` met een rand vast; `vak` is het venster onder de titelbalk.
+    fn versleep(&mut self, rand: Rand, x: Pixels, vak: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
+        match rand {
+            Rand::Kolom => {
+                self.b_kolom = Some(f32::from(x - vak.left()).round());
+                self.b_kolom = Some(self.kolom_breedte(window));
+            }
+            Rand::Git => {
+                let Some(git) = self.tabs.get(self.actief).map(|tab| tab.git.clone()) else { return };
+                self.b_git = Some(f32::from(vak.right() - x).round());
+                self.b_git = Some(self.git_breedte(&git, window, cx));
+            }
+        }
+        self.rand_gesleept = true;
+        cx.notify();
+    }
+
+    fn bewaar_breedtes(&mut self) {
+        if std::mem::take(&mut self.rand_gesleept) {
+            crate::instellingen::bewaar_breedtes(self.b_kolom, self.b_git);
+        }
     }
 
     /// De regel onderaan rechts van de linkerkolom, op één lijn met de kop oud, met rechts de teller.
@@ -1258,6 +1334,24 @@ impl Jera {
                 .when_some(teller, |d, teller| d.child(lijn(th)).child(teller)),
         )
     }
+}
+
+/// Een breedte tussen `smalst` en `ruimte`. Is er te weinig ruimte, dan wint `smalst`.
+fn begrens(breed: f32, smalst: f32, ruimte: f32) -> f32 {
+    breed.min(ruimte).max(smalst)
+}
+
+/// De greep over de lijn naast een paneel. Wat eronder ligt krijgt de klik niet.
+fn greep(id: &'static str, rand: Rand) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top_0()
+        .w(px(2.0 * GREEP))
+        .h_full()
+        .block_mouse_except_scroll()
+        .cursor_col_resize()
+        .on_drag(rand, |_, _, _, cx| cx.new(|_| Empty))
 }
 
 /// Wat er staat als er niets is: één regel in `mute` en de knop die het laat verschijnen.
@@ -1331,5 +1425,45 @@ fn repo_root(map: &Path) -> PathBuf {
             }
         }
         _ => map.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tijdelijk {
+    use super::{GitPaneel, Jera, Tab};
+    use gpui_pre::{AppContext, Modifiers, MouseButton, TestAppContext, point, px, size};
+    #[test]
+    fn slepen() {
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| gpui_kit::init(cx));
+        let (jera, cx) = cx.add_window_view(|window, cx| {
+            let mut j = Jera::new(window, cx);
+            let root = std::path::PathBuf::from("/Users/wiebedejong/Downloads/Code/jera");
+            let git = cx.new(|cx| GitPaneel::new(root.clone(), cx));
+            j.tabs.push(Tab::new(root, git));
+            j.git_open = true;
+            j
+        });
+        cx.simulate_resize(size(px(1280.0), px(800.0)));
+        cx.run_until_parked();
+        let maten = |cx: &mut gpui_pre::VisualTestContext| {
+            jera.update_in(cx, |j, w, cx| (j.kolom_breedte(w), j.git_breedte(&j.tabs[0].git.clone(), w, cx), j.rand_gesleept))
+        };
+        let sleep = |cx: &mut gpui_pre::VisualTestContext, van: f32, naar: f32, y: f32| {
+            let m = Modifiers::default();
+            cx.simulate_mouse_move(point(px(van), px(300.0)), None, m);
+            cx.simulate_mouse_down(point(px(van), px(300.0)), MouseButton::Left, m);
+            cx.simulate_mouse_move(point(px((van + naar) / 2.0), px(300.0)), MouseButton::Left, m);
+            cx.simulate_mouse_move(point(px(naar), px(y)), MouseButton::Left, m);
+            cx.simulate_mouse_up(point(px(naar), px(y)), MouseButton::Left, m);
+            cx.run_until_parked();
+        };
+        println!("begin {:?}", maten(cx));
+        for (wat, git, naar, y) in [("kolom breder", false, 400.0, 300.0), ("kolom te smal", false, 20.0, 300.0), ("kolom te breed", false, 1270.0, 300.0), ("kolom terug", false, 300.0, 300.0),
+            ("git breder", true, 700.0, 300.0), ("git te smal", true, 1275.0, 300.0), ("git, los buiten het venster", true, 900.0, -50.0)] {
+            let (k, g, _) = maten(cx);
+            sleep(cx, if git { 1280.0 - g + 2.0 } else { k + 2.0 }, naar, y);
+            println!("{wat}: {:?} bewaard {:?}", maten(cx), crate::instellingen::breedtes());
+        }
     }
 }

@@ -94,7 +94,7 @@ Masie is een schijf van 635, even breed als de ring van Hidde, met een hap van 3
 
 Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents onder een sessie: de subagents die bezig zijn en de teamleden), Statusicoon, RenderRegel, Terminal, GitPaneel, Knop, Bestandsboom, EerderRegel (de regel in het blok oud), Poortenpaneel, Dialoog en LegeStaat.
 
-- Voorstel: de vaste tab van de Jera-sessie, links in de titelbalk voor de projecten: het teken ᛃ in `ink`, de naam, en het statusicoon van de sessie erachter. Zo breed dat de lijn erachter op de lijn van de linkerkolom staat. Geen aantal en geen kruisje. Al gebouwd in de app.
+- Voorstel: de vaste tab van de Jera-sessie, de eerste in de rij met projecttabs: het teken ᛃ in `ink` en het statusicoon van de sessie erachter. De rij begint op de lijn van de linkerkolom; boven de kolom staat geen tab. Geen aantal en geen kruisje. Al gebouwd in de app.
 - Voorstel: Contextmenu, het menu van een twee-vingerklik in de bestandsboom. Al gebouwd in de app.
 - Voorstel: Openen, het scherm waarin ik een project kies of een nieuw maak. Al gebouwd in de app.
 - Voorstel: Statusbalk, de rij onderaan rechts van de linkerkolom: `h-rij` hoog, op `bg`, met een lijn erboven, op één lijn met de kop `oud`. Rechts de teller: `poorten`, `browsers` en `artifacts` met hun aantal; een soort met 0 staat er niet. Een klik opent het Poortenpaneel als lade boven de teller, over de terminal, rechts tegen de rand. Gekozen op het bord in `stijl/server/`. Al gebouwd in de app.
