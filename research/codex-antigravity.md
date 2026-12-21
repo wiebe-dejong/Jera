@@ -89,6 +89,10 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
   - `agy` stuurt het alleen als de terminal antwoordt op de vraag `OSC 7501 ; ? ST`, of met `AGY_CLI_OSC7501=on` in de omgeving.
   - Bekende fouten: blijft op `working` hangen met achtergrondtaken (issue 1915), valse `blocked` (issue 1765).
 - **Titel:** zonder eigen `title`-commando zet `agy` geen terminaltitel (d). De naam van het gesprek staat in de JSON van `statusLine` en in `agy conversations list` (d).
+- **Titel per sessie, gemeten op 2026-12-21 met 1.5.20, ingelogd:** `agy --settings '{"title":{"type":"command","command":"…"}}'` werkt voor alleen die sessie; `settings.json` blijft zoals hij is (d). Het commando krijgt de sessie als JSON op stdin en wat het print komt als `OSC 2` naar de terminal.
+  - Een hervat gesprek: `conversation_title` staat in de JSON en de titel komt binnen 0,4 s.
+  - Een nieuw gesprek: `conversation_title` ontbreekt, ook na een tweede opdracht, terwijl de naam wel in `annotations/<id>.pbtxt` en `conversation_summaries.db` staat. Het changelog noemt dit als fout, opgelost in 1.5.28.
+  - Een nieuw gesprek met 1.6.1, gemeten op 2026-12-21: de titel komt 1,4 s na het begin van de eerste opdracht, nog voor het antwoord klaar is. OSC 7501 stuurt de naam dan ook, in `title` (base64); Jera gebruikt die niet.
 - **`statusLine`-commando:** krijgt bij elke wijziging JSON met `conversation_id`, `conversation_title`, `cwd`, `model`, `agent_state`, `tool_confirmation_pending` en `subagents` (d). Het staat alleen in `~/.gemini/antigravity-cli/settings.json`: Jera zou dan mijn instellingen moeten wijzigen.
 - **Hooks:** SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation, Stop. Geen hook voor toestemming (d).
 - **Oude sessies:** `agy conversations list` (tekst, geen JSON); de gesprekken staan in `~/.gemini/antigravity-cli/conversations` (d).

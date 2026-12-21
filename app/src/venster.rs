@@ -67,7 +67,11 @@ impl Soort {
             Soort::Claude => STARTCOMMANDO,
             Soort::Terminal => "",
             Soort::Codex => "codex",
-            Soort::Antigravity => "agy",
+            // `agy` zet alleen een titel met een eigen `title`-commando. `--settings` geldt voor
+            // deze sessie en laat `settings.json` met rust. Zie `research/codex-antigravity.md`.
+            Soort::Antigravity => {
+                r#"agy --settings '{"title":{"type":"command","command":"/usr/bin/plutil -extract conversation_title raw -o - -- - 2>/dev/null || true"}}'"#
+            }
             // Houd de melding zichtbaar tot de gebruiker de sessie sluit.
             Soort::OpenCode => t(
                 "if command -v opencode >/dev/null; then opencode; else print 'OpenCode niet gevonden. Installeer in een terminal met npm install -g @opencode/cli en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
