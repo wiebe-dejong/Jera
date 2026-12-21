@@ -560,7 +560,7 @@ impl GitPaneel {
                         opzij.set(opzij.get().min(f32::from(breed - vak.size.width)));
                         let bounds = Bounds::new(point(vak.left() - px(opzij.get()), vak.top()), size(breed, vak.size.height));
                         oorsprong.set(bounds.origin);
-                        let tek = teken(&repo, &staat, f32::from(bounds.size.width), f32::from(bounds.size.height), th);
+                        let tek = teken(&repo, &staat, f32::from(bounds.size.width), opzij.get() + f32::from(vak.size.width), f32::from(bounds.size.height), th);
                         verf(&tek, bounds, th, window, cx);
                         schuif.set(tek.schuif);
                         *doelen.borrow_mut() = tek.doelen;
@@ -999,7 +999,7 @@ pub fn svg(map: &std::path::Path, licht: bool, hh: f32) -> Option<String> {
     let repo = git::lees(map)?;
     let staat = Staat { agents: false, open: HashSet::new(), schuif: 0.0 };
     let wd = breedte(&repo, false);
-    let tek = teken(&repo, &staat, wd, hh, th);
+    let tek = teken(&repo, &staat, wd, wd, hh, th);
     let k = |c: &Hsla| {
         let r = Rgba::from(*c);
         format!("rgba({},{},{},{:.3})", (r.r * 255.0).round(), (r.g * 255.0).round(), (r.b * 255.0).round(), r.a)
@@ -1082,16 +1082,19 @@ struct Naam {
     leeg: bool,
 }
 
-fn teken(repo: &Repo, staat: &Staat, wd: f32, hh: f32, th: &Thema) -> Tekening {
+/// `wd` is de breedte van de graaf, `rand` waar de rechterrand van het paneel er nu op ligt.
+fn teken(repo: &Repo, staat: &Staat, wd: f32, rand: f32, hh: f32, th: &Thema) -> Tekening {
     let mut ind = Indeling::new(repo, staat);
     let schuif = ind.scroll(staat.schuif, hh);
     let vanaf = if schuif > 0.0 { ind.kop_h + 1.0 } else { 0.0 };
     let mut tek = Tekening { schuif, vanaf, lees_verder: ind.lees_verder(hh), ..Default::default() };
-    teken_tijd(&mut tek, &ind, wd, hh, th);
+    let tijden = teken_tijd(&mut tek, &ind, wd, rand, hh, th);
     let mut namen = Vec::new();
     for i in 0..ind.l.len() {
         namen.push(teken_branch(&mut tek, &ind, staat, i, hh, th));
     }
+    // in een smal paneel staan de dagen over de graaf
+    tek.boven.extend(tijden);
     // wat onder de kop schoof is niet aan te klikken
     tek.doelen.retain(|d| d.y >= vanaf);
     snij_strepen(&mut tek.onder, hh);
@@ -1114,10 +1117,18 @@ fn snij_strepen(vormen: &mut [Vorm], hh: f32) {
     }
 }
 
-/// De kop, de dagen rechts op hun lijn en het moment van ophalen.
-fn teken_tijd(tek: &mut Tekening, ind: &Indeling, wd: f32, hh: f32, th: &Thema) {
+/// De kop, en de lijnen van de dagen en het moment van ophalen. Geeft terug wat er rechts op die lijnen staat:
+/// dat blijft aan de rechterrand van het paneel, op een vlak in `bg`.
+fn teken_tijd(tek: &mut Tekening, ind: &Indeling, wd: f32, rand: f32, hh: f32, th: &Thema) -> Vec<Vorm> {
     let repo = ind.repo;
-    let (onder, boven) = (&mut tek.onder, &mut tek.boven);
+    let onder = &mut tek.onder;
+    let mut tijden = Vec::new();
+    let mut zet = |y: f32, woord: String, vet: bool, k: Hsla| {
+        let w = woord.chars().count() as f32 * t::KLEIN * TEKEN + 12.0;
+        let bg = kleur(th.bg, 1.0);
+        tijden.push(Vorm::Knop { x: rand - w, y: y + 2.0, w, h: RN - 4.0, rand: bg, vul: bg });
+        tijden.push(tekst(rand - 8.0, y, woord, t::KLEIN, vet, k, true));
+    };
     tek.kop.push(lijn(vec![(0.0, ind.kop_h + 0.5), (wd, ind.kop_h + 0.5)], 1.0, kleur(th.line, 1.0), None));
     let mut vorige = ind.kop_h;
     for q in (0..ind.rijen.len()).rev() {
@@ -1128,7 +1139,7 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, wd: f32, hh: f32, th: &Thema) 
             continue;
         }
         // de dag bovenaan blijft staan tot de volgende hem wegduwt
-        boven.push(tekst(wd - 8.0, (vorige + 4.0).min(ind.ys[q] - RN), dag_naam(ind.rijen[q].ts, repo.nu), t::KLEIN, false, kleur(th.mute, 1.0), true));
+        zet((vorige + 4.0).min(ind.ys[q] - RN), dag_naam(ind.rijen[q].ts, repo.nu), false, kleur(th.mute, 1.0));
         onder.push(lijn(vec![(0.0, ind.ys[q] + 0.5), (wd, ind.ys[q] + 0.5)], 1.0, kleur(th.line, 1.0), None));
         vorige = ind.ys[q];
     }
@@ -1143,8 +1154,9 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, wd: f32, hh: f32, th: &Thema) 
         };
         let k = kleur(if oud { th.warn } else { th.line_strong }, 1.0);
         onder.push(lijn(vec![(0.0, yf + 0.5), (wd, yf + 0.5)], 1.0, k, Some([3.0, 4.0])));
-        boven.push(tekst(wd - 8.0, yf + 3.0, format!("{} {wanneer}", taal::t("opgehaald", "fetched")), t::KLEIN, oud, if oud { k } else { kleur(th.mute, 1.0) }, true));
+        zet(yf + 3.0, format!("{} {wanneer}", taal::t("opgehaald", "fetched")), oud, if oud { k } else { kleur(th.mute, 1.0) });
     }
+    tijden
 }
 
 /// Lijn `i`: de lijn zelf, waar hij aftakt of in ging, zijn commits en zijn eindpunt.
@@ -1555,7 +1567,8 @@ mod tests {
         let repo = git::lees(&map).unwrap();
         let staat = Staat { agents: false, open: HashSet::new(), schuif: 0.0 };
         let ind = Indeling::new(&repo, &staat);
-        let tek = teken(&repo, &staat, breedte(&repo, false), 2000.0, &t::DONKER);
+        let wd = breedte(&repo, false);
+        let tek = teken(&repo, &staat, wd, wd, 2000.0, &t::DONKER);
         let lijnen: Vec<&Vec<(f32, f32)>> = tek.onder.iter().filter_map(|v| if let Vorm::Lijn { punten, .. } = v { Some(punten) } else { None }).collect();
         let tak = branch(&repo, "tweestaps");
         let (xs, xt, yt) = (x(ind.lane["staging"]), x(ind.lane["tweestaps"]), ind.y(&tak.h));
@@ -1634,7 +1647,7 @@ mod tests {
             commit(&map, dag * 24 * 60, &format!("c{dag}"));
         }
         let hh = 400.0;
-        let teken_op = |repo: &Repo, schuif: f32| teken(repo, &Staat { agents: false, open: HashSet::new(), schuif }, 270.0, hh, &t::DONKER);
+        let teken_op = |repo: &Repo, schuif: f32| teken(repo, &Staat { agents: false, open: HashSet::new(), schuif }, 270.0, 270.0, hh, &t::DONKER);
         let kop = |tek: &Tekening| tek.kop.iter().filter_map(|v| if let Vorm::Tekst { x, y, tekst, .. } = v { Some((*x, *y, tekst.clone())) } else { None }).collect::<Vec<_>>();
 
         let repo = git::lees_diep(&map, 20).unwrap();
