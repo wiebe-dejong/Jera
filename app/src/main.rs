@@ -16,6 +16,7 @@ mod gitpaneel;
 mod instellingen;
 mod laptop;
 mod openen;
+mod opencode;
 mod osc7501;
 mod oud;
 mod poorten;

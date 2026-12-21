@@ -1,5 +1,5 @@
 //! De statuscode OSC 7501: een programma in de terminal meldt zelf of het werkt, op mij wacht
-//! of klaar is. Claude Code, Codex en Antigravity sturen haar.
+//! of klaar is. Claude Code, Codex, Antigravity en OpenCode sturen haar.
 //! De specificatie en de meting staan in `research/osc-7501.md`.
 
 use crate::status::Gelezen;
@@ -151,6 +151,28 @@ mod tests {
         assert_eq!(berichten(&reeksen), []);
         assert_eq!(berichten(&[b"\x1b]7501;state=clear\x07"]), [Bericht::Stand(None)]);
         assert_eq!(berichten(&[b"\x1b]7501;state=onbekend\x07"]), []);
+    }
+
+    /// De reeksen die OpenCode 2.6.6 stuurde: één melding voor het geheel en een met `id` per
+    /// sessie in zijn tabs. Een subagent valt onder zijn sessie en krijgt geen eigen melding.
+    #[test]
+    fn opencode() {
+        let stand = |g| Bericht::Stand(Some(g));
+        let reeksen: [(&[u8], Option<Bericht>); 7] = [
+            (b"\x1b]7501;?\x1b\\", Some(Bericht::Vraag)),
+            (b"\x1b]7501;state=idle:app=opencode\x1b\\", Some(stand(Gelezen::Klaar))),
+            (b"\x1b]7501;state=working:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl\x1b\\", Some(stand(Gelezen::Bezig))),
+            (b"\x1b]7501;state=working:id=ses_d67e3cd80ffeMdD8Wm71bQIDYw:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl\x1b\\", None),
+            (
+                b"\x1b]7501;state=blocked:kind=permission:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl:msg=UGVybWlzc2lvbiBuZWVkcyBpbnB1dA==\x1b\\",
+                Some(stand(Gelezen::Toestemming)),
+            ),
+            (b"\x1b]7501;state=blocked:kind=question:app=opencode:title=UmVkIG9yIGJsdWUgcHJlZmVyZW5jZQ==:msg=SW5wdXQgbmVlZHMgcmVzcG9uc2U=\x1b\\", Some(stand(Gelezen::Antwoord))),
+            (b"\x1b]7501;state=clear:id=ses_d67e3cd80ffeMdD8Wm71bQIDYw\x1b\\", None),
+        ];
+        for (reeks, bericht) in reeksen {
+            assert_eq!(berichten(&[reeks]), bericht.into_iter().collect::<Vec<_>>(), "{}", String::from_utf8_lossy(reeks));
+        }
     }
 
     /// Tussen andere uitvoer, en in stukken geknipt op elke plek.

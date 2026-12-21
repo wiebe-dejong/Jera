@@ -33,6 +33,7 @@ use crate::artifacts::{self, Artifact};
 use crate::bestandsicoon;
 use crate::bewerk;
 use crate::codex;
+use crate::opencode;
 use crate::gitpaneel::GitPaneel;
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
@@ -53,11 +54,12 @@ enum Soort {
     Terminal,
     Codex,
     Antigravity,
+    OpenCode,
 }
 
 impl Soort {
     /// Wat ik kan starten, in de volgorde van het menu.
-    const ALLE: [Soort; 4] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity];
+    const ALLE: [Soort; 5] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity, Soort::OpenCode];
 
     /// Het commando waarmee de sessie start, via de eigen shell. Een terminal is de shell zelf.
     fn commando(self) -> &'static str {
@@ -66,6 +68,11 @@ impl Soort {
             Soort::Terminal => "",
             Soort::Codex => "codex",
             Soort::Antigravity => "agy",
+            // Houd de melding zichtbaar tot de gebruiker de sessie sluit.
+            Soort::OpenCode => t(
+                "if command -v opencode >/dev/null; then opencode; else print 'OpenCode niet gevonden. Installeer in een terminal met npm install -g @opencode/cli en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
+                "if command -v opencode >/dev/null; then opencode; else print 'OpenCode not found. Run npm install -g @opencode/cli in a terminal and start a new session. Press Enter to close.'; read -r; fi",
+            ),
         }
     }
 
@@ -76,6 +83,7 @@ impl Soort {
             Soort::Terminal => "terminal",
             Soort::Codex => "codex",
             Soort::Antigravity => "antigravity",
+            Soort::OpenCode => "opencode",
         }
     }
 
@@ -85,6 +93,7 @@ impl Soort {
             Soort::Claude => include_bytes!("../iconen/merk/claude.svg"),
             Soort::Terminal => include_bytes!("../iconen/terminal.svg"),
             Soort::Codex => include_bytes!("../iconen/merk/codex.svg"),
+            Soort::OpenCode => include_bytes!("../iconen/merk/opencode.svg"),
             Soort::Antigravity => include_bytes!("../iconen/merk/antigravity.svg"),
         }
     }
@@ -484,8 +493,8 @@ impl Jera {
                 },
                 // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
                 Soort::Codex => (gemeld.or_else(|| codex::stand(&terminal.title)), Vec::new()),
-                // Zolang Antigravity niets meldt, staat het op idle.
-                Soort::Antigravity => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
+                // Zonder statusmelding blijft de sessie op idle.
+                Soort::Antigravity | Soort::OpenCode => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
                 Soort::Terminal => (Some(Gelezen::Klaar), Vec::new()),
             };
             let status = match stand {

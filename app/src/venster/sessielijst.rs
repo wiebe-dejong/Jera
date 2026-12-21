@@ -115,6 +115,7 @@ pub(super) fn titel(sessie: &Sessie, cx: &App) -> String {
         Soort::Codex => codex::naam(titel).unwrap_or(soort).to_string(),
         // De titel van een shell is zijn map; die staat al boven de sessies.
         Soort::Terminal => soort.to_string(),
+        Soort::OpenCode => opencode::naam(titel).unwrap_or(soort).to_string(),
         Soort::Antigravity => if titel.is_empty() { soort.to_string() } else { titel.clone() },
     }
 }
