@@ -16,6 +16,9 @@ const VAST: [&str; 6] = ["main", "master", "staging", "develop", "development", 
 /// Zoveel eigen commits leest `lees` hooguit per branch.
 const MEEST_EIGEN: usize = 300;
 
+/// Zoveel oudere commits leest `lees` per branch. Het paneel leest er meer als ik verder naar beneden scroll.
+pub const DIEP: usize = 150;
+
 pub struct Commit {
     pub h: String,
     pub ts: i64,
@@ -59,6 +62,8 @@ pub struct Branch {
     pub eigen: Vec<Commit>,
     pub op_origin: Vec<Commit>,
     pub oud: Vec<Commit>,
+    /// Onder `oud` staan nog oudere commits, die niet gelezen zijn.
+    pub meer: bool,
     pub uniek: u32,
 }
 
@@ -113,6 +118,11 @@ fn patch_id(map: &Path, args: &[&str]) -> String {
 
 /// Leest de branches. `None` als de map geen git-repo is.
 pub fn lees(map: &Path) -> Option<Repo> {
+    lees_diep(map, DIEP)
+}
+
+/// Als `lees`, met `diep` oudere commits per branch.
+pub fn lees_diep(map: &Path, diep: usize) -> Option<Repo> {
     let g = |args: &[&str]| git(map, args);
     if g(&["rev-parse", "--is-inside-work-tree"]) != "true" {
         return None;
@@ -298,8 +308,10 @@ pub fn lees(map: &Path) -> Option<Repo> {
             mb = Some(aftak.unwrap_or(m));
         }
         let gezien: HashSet<&str> = eigen.iter().chain(&op_origin).map(|c| c.h.as_str()).collect();
-        let oud: Vec<Commit> =
-            lijst(n, &top, None, 150 + gezien.len()).into_iter().filter(|c| !gezien.contains(c.h.as_str()) && c.h != eind.h).collect();
+        let tot = diep + gezien.len();
+        let alles = lijst(n, &top, None, tot);
+        let meer = alles.len() == tot;
+        let oud: Vec<Commit> = alles.into_iter().filter(|c| !gezien.contains(c.h.as_str()) && c.h != eind.h).collect();
         let (hier, wijzigingen, map) = match worktrees.get(n) {
             Some((hier, w, pad)) => (*hier, *w, Some(pad.clone())),
             None => (false, 0, None),
@@ -324,6 +336,7 @@ pub fn lees(map: &Path) -> Option<Repo> {
             eigen,
             op_origin,
             oud,
+            meer,
             uniek,
         });
     }
@@ -359,6 +372,16 @@ fn doe(map: &Path, args: &[&str]) -> Result<(), String> {
     Err(tekst.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("hint:")).unwrap_or("mislukt").to_string())
 }
 
+/// Voor een commando dat ophaalt. Haalt er tegelijk iets anders op in dezelfde repo (het paneel zelf, een sessie in
+/// de terminal), dan laat git één van de twee mislukken met "cannot lock ref": de ander heeft de ref dan al
+/// bijgewerkt, dus nog een keer proberen lukt.
+fn opnieuw_bij_slot(mut doe: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    match doe() {
+        Err(fout) if fout.contains("cannot lock ref") => doe(),
+        uitkomst => uitkomst,
+    }
+}
+
 /// Een bestand dat nog niet gecommit is.
 pub struct Wijziging {
     /// M gewijzigd, A nieuw, D verwijderd, R hernoemd.
@@ -372,16 +395,6 @@ pub struct Wijziging {
 /// Wat in de map nog niet gecommit is, nieuwe bestanden meegeteld.
 pub fn wijzigingen(map: &Path) -> Vec<Wijziging> {
     // niet via `git()`: die knipt de spatie weg waarmee de eerste regel kan beginnen
-/// Voor een commando dat ophaalt. Haalt er tegelijk iets anders op in dezelfde repo (het paneel zelf, een sessie in
-/// de terminal), dan laat git één van de twee mislukken met "cannot lock ref": de ander heeft de ref dan al
-/// bijgewerkt, dus nog een keer proberen lukt.
-fn opnieuw_bij_slot(mut doe: impl FnMut() -> Result<(), String>) -> Result<(), String> {
-    match doe() {
-        Err(fout) if fout.contains("cannot lock ref") => doe(),
-        uitkomst => uitkomst,
-    }
-}
-
     let uit = Command::new("git").env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(["status", "--porcelain", "-uall", "-z"]).output();
     let uit = uit.map(|u| String::from_utf8_lossy(&u.stdout).into_owned()).unwrap_or_default();
     let mut delen = uit.split('\0');
@@ -705,19 +718,6 @@ mod tests {
     }
 
     #[test]
-    fn verwijder_haalt_een_gemergde_branch_weg() {
-        let map = repo("verwijder");
-        doe(&map, &["switch", "-q", "-c", "feat/y"]).unwrap();
-        std::fs::write(map.join("y.txt"), "y\n").unwrap();
-        commit(&map, "y", &["y.txt".into()]).unwrap();
-        doe(&map, &["switch", "-q", "main"]).unwrap();
-        doe(&map, &["merge", "-q", "--no-ff", "-m", "Merge branch 'feat/y'", "feat/y"]).unwrap();
-        assert!(branch(&lees(&map).unwrap(), "feat/y").merged_into.is_some());
-        verwijder(&map, "feat/y", true, false).unwrap();
-        assert!(!lees(&map).unwrap().branches.iter().any(|b| b.naam == "feat/y"));
-        let _ = std::fs::remove_dir_all(&map);
-    }
-    #[test]
     fn alleen_een_slot_probeert_het_opnieuw() {
         let slot = || Err("error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2".to_string());
         // de tweede keer lukt
@@ -754,4 +754,17 @@ mod tests {
         ruim_op(&werk);
     }
 
+    #[test]
+    fn verwijder_haalt_een_gemergde_branch_weg() {
+        let map = repo("verwijder");
+        doe(&map, &["switch", "-q", "-c", "feat/y"]).unwrap();
+        std::fs::write(map.join("y.txt"), "y\n").unwrap();
+        commit(&map, "y", &["y.txt".into()]).unwrap();
+        doe(&map, &["switch", "-q", "main"]).unwrap();
+        doe(&map, &["merge", "-q", "--no-ff", "-m", "Merge branch 'feat/y'", "feat/y"]).unwrap();
+        assert!(branch(&lees(&map).unwrap(), "feat/y").merged_into.is_some());
+        verwijder(&map, "feat/y", true, false).unwrap();
+        assert!(!lees(&map).unwrap().branches.iter().any(|b| b.naam == "feat/y"));
+        let _ = std::fs::remove_dir_all(&map);
+    }
 }

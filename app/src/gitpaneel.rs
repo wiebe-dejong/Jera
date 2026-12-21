@@ -49,6 +49,10 @@ pub struct GitPaneel {
     gelezen: Option<Instant>,
     agents: bool,
     open: HashSet<String>,
+    /// Hoe ver ik naar beneden scrolde. Het tekenen begrenst het op de onderkant.
+    schuif: Rc<Cell<f32>>,
+    /// Hoeveel oudere commits per branch gelezen worden.
+    diep: usize,
     oorsprong: Rc<Cell<Point<Pixels>>>,
     doelen: Rc<RefCell<Vec<Doel>>>,
     /// `Some(false)` als de repo geen remote heeft: dan staat bovenaan Op GitHub.
@@ -101,6 +105,8 @@ impl GitPaneel {
             gelezen: None,
             agents: false,
             open: HashSet::new(),
+            schuif: Rc::default(),
+            diep: git::DIEP,
             oorsprong: Rc::default(),
             doelen: Rc::default(),
             remote: None,
@@ -309,14 +315,14 @@ impl GitPaneel {
             return;
         }
         self.leest = true;
-        let root = self.root.clone();
+        let (root, diep) = (self.root.clone(), self.diep);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let (repo, remote, eigenaars) = cx
                 .background_executor()
                 .spawn(async move {
                     let remote = git::heeft_remote(&root);
                     let eigenaars = if remote == Some(false) { GitHub::eigenaars() } else { Vec::new() };
-                    (git::lees(&root), remote, eigenaars)
+                    (git::lees_diep(&root, diep), remote, eigenaars)
                 })
                 .await;
             let _ = this.update(cx, |p, cx| {
@@ -332,6 +338,16 @@ impl GitPaneel {
             });
         })
         .detach();
+    }
+
+    /// Leest verder terug in de tijd. Leest het paneel al, dan vraagt het tekenen er daarna opnieuw om.
+    fn lees_verder(&mut self, cx: &mut Context<Self>) {
+        if self.leest {
+            return;
+        }
+        self.diep *= 4;
+        self.gelezen = None;
+        self.ververs(cx);
     }
 
     /// Maakt een privé repo op GitHub bij de gekozen eigenaar en zet de code erop.
@@ -474,9 +490,9 @@ impl GitPaneel {
                 .when(self.geen_git, |d| d.child(taal::t("Geen git in deze map", "No git in this folder")))
                 .into_any_element();
         };
-        let staat = Staat { agents: self.agents, open: self.open.clone() };
+        let staat = Staat { agents: self.agents, open: self.open.clone(), schuif: self.schuif.get() };
         let breedte = breedte(&repo, staat.agents);
-        let (oorsprong, doelen) = (self.oorsprong.clone(), self.doelen.clone());
+        let (oorsprong, doelen, schuif, paneel) = (self.oorsprong.clone(), self.doelen.clone(), self.schuif.clone(), cx.weak_entity());
         div()
             .id("git-paneel")
             .flex_none()
@@ -484,6 +500,11 @@ impl GitPaneel {
             .flex_1()
             .min_h_0()
             .overflow_hidden()
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
+                let dy = f32::from(e.delta.pixel_delta(window.line_height()).y);
+                this.schuif.set((this.schuif.get() - dy).max(0.0));
+                cx.notify();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
@@ -520,7 +541,11 @@ impl GitPaneel {
                         oorsprong.set(bounds.origin);
                         let tek = teken(&repo, &staat, f32::from(bounds.size.width), f32::from(bounds.size.height), th);
                         verf(&tek, bounds, th, window, cx);
+                        schuif.set(tek.schuif);
                         *doelen.borrow_mut() = tek.doelen;
+                        if tek.lees_verder {
+                            let _ = paneel.update(cx, |p, cx| p.lees_verder(cx));
+                        }
                     },
                 )
                 .size_full(),
@@ -532,6 +557,7 @@ impl GitPaneel {
 struct Staat {
     agents: bool,
     open: HashSet<String>,
+    schuif: f32,
 }
 
 #[derive(Clone)]
@@ -571,7 +597,15 @@ enum Vorm {
 struct Tekening {
     onder: Vec<Vorm>,
     boven: Vec<Vorm>,
+    /// De kop met de namen en de knoppen: die blijft staan als de graaf eronder scrollt.
+    kop: Vec<Vorm>,
     doelen: Vec<Doel>,
+    /// Waar de graaf afgekapt wordt: onder de kop zodra er gescrold is.
+    vanaf: f32,
+    /// `Staat::schuif`, begrensd op de onderkant.
+    schuif: f32,
+    /// De onderkant van wat gelezen is komt in beeld, en er zijn nog oudere commits.
+    lees_verder: bool,
 }
 
 fn kleur(c: u32, a: f32) -> Hsla {
@@ -691,6 +725,8 @@ struct Indeling<'a> {
     ys: Vec<f32>,
     vakken: Vec<Vak<'a>>,
     kop_h: f32,
+    /// Tot waar de doorlopende lijnen lopen: de onderkant van de graaf, of van het paneel als dat lager is.
+    bodem: f32,
 }
 
 impl<'a> Indeling<'a> {
@@ -790,7 +826,26 @@ impl<'a> Indeling<'a> {
             ys[q] = acc;
             acc += gaps[q];
         }
-        Indeling { repo, l, lane, rijen, rij, ys, vakken, kop_h }
+        Indeling { repo, l, lane, rijen, rij, ys, vakken, kop_h, bodem: acc }
+    }
+
+    /// Schuift de rijen omhoog, hooguit tot de oudste rij onderaan staat. Geeft hoe ver.
+    fn scroll(&mut self, schuif: f32, hh: f32) -> f32 {
+        let schuif = schuif.min(self.bodem - hh).max(0.0);
+        for y in &mut self.ys {
+            *y -= schuif;
+        }
+        self.bodem = (self.bodem - schuif).max(hh);
+        schuif
+    }
+
+    /// Of een doorlopende lijn in beeld ophoudt terwijl er oudere commits zijn.
+    fn lees_verder(&self, hh: f32) -> bool {
+        self.l.iter().map(|&b| &self.repo.branches[b]).filter(|b| b.meer && self.doorlopend(b)).any(|b| {
+            let oudste = b.oud.iter().chain(&b.eigen).map(|c| c.ts).min().unwrap_or(b.ts);
+            // de rij net boven de oudste commit
+            self.rijen.iter().position(|r| r.ts >= oudste).is_none_or(|q| self.ys[q] < hh)
+        })
     }
 
     fn y(&self, h: &str) -> f32 {
@@ -921,7 +976,7 @@ fn straal(o: &Item, b: &Branch, in_l: &dyn Fn(&str) -> bool) -> f32 {
 pub fn svg(map: &std::path::Path, licht: bool, hh: f32) -> Option<String> {
     let th = if licht { &t::LICHT } else { &t::DONKER };
     let repo = git::lees(map)?;
-    let staat = Staat { agents: false, open: HashSet::new() };
+    let staat = Staat { agents: false, open: HashSet::new(), schuif: 0.0 };
     let wd = breedte(&repo, false);
     let tek = teken(&repo, &staat, wd, hh, th);
     let k = |c: &Hsla| {
@@ -932,7 +987,7 @@ pub fn svg(map: &std::path::Path, licht: bool, hh: f32) -> Option<String> {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{wd}\" height=\"{hh}\" viewBox=\"0 0 {wd} {hh}\" font-family=\"JetBrains Mono, ui-monospace, Menlo, monospace\"><rect width=\"{wd}\" height=\"{hh}\" fill=\"#{:06x}\"/>",
         th.bg
     );
-    for vorm in tek.onder.iter().chain(&tek.boven) {
+    for vorm in tek.onder.iter().chain(&tek.boven).chain(&tek.kop) {
         s += &match vorm {
             Vorm::Lijn { punten, dik, kleur, streep } => {
                 let p: Vec<String> = punten.iter().map(|(x, y)| format!("{x:.2},{y:.2}")).collect();
@@ -1007,32 +1062,52 @@ struct Naam {
 }
 
 fn teken(repo: &Repo, staat: &Staat, wd: f32, hh: f32, th: &Thema) -> Tekening {
-    let ind = Indeling::new(repo, staat);
-    let mut tek = Tekening::default();
+    let mut ind = Indeling::new(repo, staat);
+    let schuif = ind.scroll(staat.schuif, hh);
+    let vanaf = if schuif > 0.0 { ind.kop_h + 1.0 } else { 0.0 };
+    let mut tek = Tekening { schuif, vanaf, lees_verder: ind.lees_verder(hh), ..Default::default() };
     teken_tijd(&mut tek, &ind, wd, hh, th);
     let mut namen = Vec::new();
     for i in 0..ind.l.len() {
         namen.push(teken_branch(&mut tek, &ind, staat, i, hh, th));
     }
+    // wat onder de kop schoof is niet aan te klikken
+    tek.doelen.retain(|d| d.y >= vanaf);
+    snij_strepen(&mut tek.onder, hh);
     teken_namen(&mut tek, &ind, namen, th);
     teken_knoppen(&mut tek, repo, staat, wd, th);
     tek
+}
+
+/// Kort gestreepte lijnen in tot wat in beeld is, met hele strepen: dan schuiven de strepen mee met de graaf.
+fn snij_strepen(vormen: &mut [Vorm], hh: f32) {
+    for vorm in vormen {
+        let Vorm::Lijn { punten, streep: Some([a, b]), .. } = vorm else { continue };
+        if let [van, naar] = &mut punten[..] {
+            if van.0 == naar.0 && van.1 > naar.1 {
+                let stap = *a + *b;
+                van.1 -= ((van.1 - hh) / stap).floor().max(0.0) * stap;
+                naar.1 = naar.1.max(0.0).min(van.1);
+            }
+        }
+    }
 }
 
 /// De kop, de dagen rechts op hun lijn en het moment van ophalen.
 fn teken_tijd(tek: &mut Tekening, ind: &Indeling, wd: f32, hh: f32, th: &Thema) {
     let repo = ind.repo;
     let (onder, boven) = (&mut tek.onder, &mut tek.boven);
-    onder.push(lijn(vec![(0.0, ind.kop_h + 0.5), (wd, ind.kop_h + 0.5)], 1.0, kleur(th.line, 1.0), None));
+    tek.kop.push(lijn(vec![(0.0, ind.kop_h + 0.5), (wd, ind.kop_h + 0.5)], 1.0, kleur(th.line, 1.0), None));
     let mut vorige = ind.kop_h;
     for q in (0..ind.rijen.len()).rev() {
         if vorige >= hh {
             break;
         }
-        if !ind.rijen[q].dag {
+        if !ind.rijen[q].dag || ind.ys[q] <= ind.kop_h {
             continue;
         }
-        boven.push(tekst(wd - 8.0, vorige + 4.0, dag_naam(ind.rijen[q].ts, repo.nu), t::KLEIN, false, kleur(th.mute, 1.0), true));
+        // de dag bovenaan blijft staan tot de volgende hem wegduwt
+        boven.push(tekst(wd - 8.0, (vorige + 4.0).min(ind.ys[q] - RN), dag_naam(ind.rijen[q].ts, repo.nu), t::KLEIN, false, kleur(th.mute, 1.0), true));
         onder.push(lijn(vec![(0.0, ind.ys[q] + 0.5), (wd, ind.ys[q] + 0.5)], 1.0, kleur(th.line, 1.0), None));
         vorige = ind.ys[q];
     }
@@ -1079,7 +1154,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, staat: &Staat, i: usize, hh:
     } else {
         "vol"
     };
-    let voet = if door { hh } else { b.mb.as_ref().map_or(hh, |mb| y(&mb.h).min(hh)) };
+    let voet = if door { ind.bodem } else { b.mb.as_ref().map_or(ind.bodem, |mb| y(&mb.h)) };
     let yp = match &b.origin {
         Some(o) if soort == "vol" && o.ahead > 0 && o.behind == 0 => y(&o.h),
         _ => yt,
@@ -1131,7 +1206,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, staat: &Staat, i: usize, hh:
 
     // één bolletje per commit; waar een branch binnenkomt een ruit in de kleur van die branch
     let punt = |onder: &mut Vec<Vorm>, boven: &mut Vec<Vorm>, doelen: &mut Vec<Doel>, c: &Commit, yy: f32, vaag: bool, key: Option<String>| {
-        if yy > hh + 10.0 {
+        if yy > hh + 10.0 || yy < -10.0 {
             return;
         }
         let bron = c.van.as_deref().filter(|v| *v != b.naam).and_then(|v| ind.lane.get(v)).copied().or_else(|| {
@@ -1166,7 +1241,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, staat: &Staat, i: usize, hh:
             let r = straal(&o, b, &|n| ind.in_l(n));
             yy -= tussen + r;
             match o {
-                Item::Groep { run, key, vaag } if yy <= hh + 10.0 => {
+                Item::Groep { run, key, vaag } if (-10.0..=hh + 10.0).contains(&yy) => {
                     bolletje(boven, yy, vaag);
                     let n = run.len();
                     boven.push(tekst(xi + PUNT + 6.0, yy - 9.0, n.to_string(), t::KLEIN, true, kleur(k, 1.0), false));
@@ -1209,16 +1284,22 @@ fn teken_namen(tek: &mut Tekening, ind: &Indeling, namen: Vec<Naam>, th: &Thema)
     for Naam { i, xi, tot, oud, leeg } in namen {
         let rn = 8.0 + i as f32 * RN;
         let k = lk(th, i);
-        if tot > rn + 4.0 {
-            tek.onder.push(lijn(vec![(xi, rn + 4.0), (xi, tot)], LIJN, kleur(k, if leeg { 0.2 } else { 0.4 }), None));
+        let dun = kleur(k, if leeg { 0.2 } else { 0.4 });
+        // in de kop, en eronder verder tot het eindpunt; is dat weggeschoven, dan alleen in de kop
+        let in_kop = if tek.schuif > 0.0 { ind.kop_h } else { tot.min(ind.kop_h) };
+        if in_kop > rn + 4.0 {
+            tek.kop.push(lijn(vec![(xi, rn + 4.0), (xi, in_kop)], LIJN, dun, None));
+        }
+        if tot > ind.kop_h {
+            tek.onder.push(lijn(vec![(xi, ind.kop_h), (xi, tot)], LIJN, dun, None));
         }
         let naam = kort(&ind.repo.branches[ind.l[i]].naam);
         let breed = naam.chars().count() as f32 * 12.0 * TEKEN;
-        tek.boven.push(tekst(xi + 7.0, rn, naam, 12.0, true, kleur(k, if leeg { 0.45 } else { 1.0 }), false));
+        tek.kop.push(tekst(xi + 7.0, rn, naam, 12.0, true, kleur(k, if leeg { 0.45 } else { 1.0 }), false));
         let volledig = ind.repo.branches[ind.l[i]].naam.clone();
         tek.doelen.push(Doel { x: xi + 7.0 + breed / 2.0, y: rn + RN / 2.0, rx: breed / 2.0 + 4.0, ry: RN / 2.0, punt: false, klik: Klik::Branch(volledig) });
         if let Some(oud) = oud {
-            tek.boven.push(tekst(xi + 7.0 + breed + 7.0, rn + 1.0, oud, t::KLEIN, false, kleur(th.mute, 1.0), false));
+            tek.kop.push(tekst(xi + 7.0 + breed + 7.0, rn + 1.0, oud, t::KLEIN, false, kleur(th.mute, 1.0), false));
         }
     }
 }
@@ -1246,8 +1327,8 @@ fn teken_knoppen(tek: &mut Tekening, repo: &Repo, staat: &Staat, wd: f32, th: &T
     for (label, klik) in knoppen(repo, staat.agents) {
         let w = knop_breedte(&label);
         let (cx_, cy) = (rechts - 8.0 - w / 2.0, 6.0 + 10.0);
-        tek.boven.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: t::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
-        tek.boven.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, t::KLEIN, false, kleur(th.ink, 1.0), false));
+        tek.kop.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: t::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
+        tek.kop.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, t::KLEIN, false, kleur(th.ink, 1.0), false));
         tek.doelen.push(Doel { x: cx_, y: cy, rx: w / 2.0, ry: 10.0, punt: false, klik });
         rechts = cx_ - w / 2.0;
     }
@@ -1300,10 +1381,17 @@ fn groepeer<'a>(b: &Branch, lijst: &[(&'a Commit, bool)], open: &HashSet<String>
 }
 
 fn verf(tek: &Tekening, bounds: Bounds<Pixels>, th: &Thema, window: &mut Window, cx: &mut App) {
-    let o = bounds.origin;
-    let p = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
     window.paint_quad(fill(bounds, rgb(th.bg)));
-    for vorm in tek.onder.iter().chain(&tek.boven) {
+    let graaf = Bounds::from_corners(point(bounds.left(), bounds.top() + px(tek.vanaf)), bounds.bottom_right());
+    window.with_content_mask(Some(ContentMask { bounds: graaf }), |window| {
+        verf_vormen(tek.onder.iter().chain(&tek.boven), bounds.origin, window, cx);
+    });
+    verf_vormen(tek.kop.iter(), bounds.origin, window, cx);
+}
+
+fn verf_vormen<'a>(vormen: impl Iterator<Item = &'a Vorm>, o: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let p = |x: f32, y: f32| point(o.x + px(x), o.y + px(y));
+    for vorm in vormen {
         match vorm {
             Vorm::Lijn { punten, dik, kleur, streep } => {
                 let mut pad = PathBuilder::stroke(px(*dik));
@@ -1386,7 +1474,7 @@ fn schrijf(s: &str, grootte: f32, vet: bool, kleur: Hsla, plek: Point<Pixels>, r
 #[cfg(test)]
 mod tests {
     // geen `super::*`: dan komt `test` uit gpui mee
-    use super::{BOCHT, Branch, HashSet, Indeling, LIJN, PathBuf, RUIT, Repo, Staat, Vorm, breedte, git, t, teken, x};
+    use super::{RHMIN, Tekening, BOCHT, Branch, HashSet, Indeling, LIJN, PathBuf, RUIT, Repo, Staat, Vorm, breedte, git, t, teken, x};
     use std::{path::Path, process::Command};
 
     /// Een git-commando op een vast moment, in minuten na de eerste commit: zo staan de commits in een vaste volgorde.
@@ -1444,7 +1532,7 @@ mod tests {
     fn zijtakje(naam: &str, merge: bool, dataveiligheid: bool) {
         let map = proef(naam, merge, dataveiligheid);
         let repo = git::lees(&map).unwrap();
-        let staat = Staat { agents: false, open: HashSet::new() };
+        let staat = Staat { agents: false, open: HashSet::new(), schuif: 0.0 };
         let ind = Indeling::new(&repo, &staat);
         let tek = teken(&repo, &staat, breedte(&repo, false), 2000.0, &t::DONKER);
         let lijnen: Vec<&Vec<(f32, f32)>> = tek.onder.iter().filter_map(|v| if let Vorm::Lijn { punten, .. } = v { Some(punten) } else { None }).collect();
@@ -1502,7 +1590,7 @@ mod tests {
         g(&map, 8, &["merge", "-q", "--no-ff", "-m", "Merge branch 'tweestaps' into combinatie", "tweestaps"]);
         g(&map, 8, &["switch", "-q", "main"]);
         let repo = git::lees(&map).unwrap();
-        let staat = Staat { agents: false, open: HashSet::new() };
+        let staat = Staat { agents: false, open: HashSet::new(), schuif: 0.0 };
         let ind = Indeling::new(&repo, &staat);
         let combinatie = branch(&repo, "combinatie");
 
@@ -1510,5 +1598,44 @@ mod tests {
         assert!(ind.doorlopend(combinatie));
         assert!(!ind.doorlopend(branch(&repo, "tweestaps")));
         let _ = std::fs::remove_dir_all(map.parent().unwrap());
+    }
+
+    /// Een repo met alleen main en een commit per dag: naar beneden scrollen tot de oudste, en dan verder lezen.
+    #[test]
+    fn scrollen_naar_het_verleden() {
+        let map = std::env::temp_dir().join(format!("jera-gitpaneel-scroll-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&map);
+        std::fs::create_dir_all(&map).unwrap();
+        for args in [&["init", "-q", "-b", "main"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"]] {
+            g(&map, 0, args);
+        }
+        for dag in 0..40 {
+            commit(&map, dag * 24 * 60, &format!("c{dag}"));
+        }
+        let hh = 400.0;
+        let teken_op = |repo: &Repo, schuif: f32| teken(repo, &Staat { agents: false, open: HashSet::new(), schuif }, 270.0, hh, &t::DONKER);
+        let kop = |tek: &Tekening| tek.kop.iter().filter_map(|v| if let Vorm::Tekst { x, y, tekst, .. } = v { Some((*x, *y, tekst.clone())) } else { None }).collect::<Vec<_>>();
+
+        let repo = git::lees_diep(&map, 20).unwrap();
+        assert!(repo.branches[0].meer);
+        let boven = teken_op(&repo, 0.0);
+        assert!(!boven.lees_verder);
+        assert_eq!((boven.schuif, boven.vanaf), (0.0, 0.0));
+        // voorbij de onderkant scrollen stopt op de oudste rij, en vraagt om meer; de kop blijft staan
+        let onder = teken_op(&repo, 1e6);
+        assert!(onder.lees_verder);
+        assert!(onder.schuif > 0.0 && onder.schuif < 1e6);
+        assert_eq!(kop(&onder), kop(&boven));
+
+        // alles gelezen: verder te scrollen, en niets meer te lezen
+        let repo = git::lees_diep(&map, 80).unwrap();
+        assert!(!repo.branches[0].meer);
+        let eind = teken_op(&repo, 1e6);
+        assert!(!eind.lees_verder);
+        assert!(eind.schuif > onder.schuif);
+        // de oudste commit staat in beeld
+        let laagste = eind.boven.iter().filter_map(|v| if let Vorm::Bol { y, .. } = v { Some(*y) } else { None }).fold(0.0, f32::max);
+        assert!(laagste > hh - 3.0 * RHMIN && laagste < hh, "{laagste}");
+        let _ = std::fs::remove_dir_all(&map);
     }
 }
