@@ -1,7 +1,7 @@
 //! Een tabel uit csv, tsv of een werkboek (xlsx, xls, ods). Alleen de rijen in beeld worden
 //! getekend, dus ook een groot bestand blijft vlot.
 
-use std::{path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use calamine::{Data, Reader};
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -16,8 +16,12 @@ const TEKEN: f32 = t::TEKST * 0.6;
 const CEL_PAD: f32 = 8.0;
 /// Een kolom is hoogstens zoveel tekens breed; wat langer is, krijgt …
 const MAX_TEKENS: usize = 40;
+/// Een kolom is minstens zoveel tekens breed, ook als ik hem smaller sleep.
+const MIN_TEKENS: usize = 3;
 /// Zoveel rijen bepalen de breedte van een kolom.
 const MEET_RIJEN: usize = 2000;
+/// De greep om een kolom te verslepen reikt zo ver aan beide kanten van de lijn.
+const GREEP: f32 = 4.0;
 
 /// Eén blad: bij csv het hele bestand, bij een werkboek een tabblad.
 pub struct Blad {
@@ -157,15 +161,28 @@ impl Gemeten {
                 }
             }
         }
-        let breedtes = tekens.iter().map(|&n| breedte(n.clamp(3, MAX_TEKENS))).collect();
+        let breedtes = tekens.iter().map(|&n| breedte(n.clamp(MIN_TEKENS, MAX_TEKENS))).collect();
         let rechts = getallen.iter().zip(&gevuld).map(|(g, v)| *g && *v).collect();
         let nummers = breedte((blad.begin.0 + blad.rijen.len()).to_string().len().max(2));
         Self { blad, kop, breedtes, rechts, nummers }
     }
 
-    fn totaal(&self) -> f32 {
-        self.nummers + self.breedtes.iter().sum::<f32>()
-    }
+}
+
+/// De breedtes van een blad: wat ik zelf sleepte, anders wat gemeten is.
+fn breedtes(gemeten: &Gemeten, eigen: &HashMap<(String, usize), f32>) -> Vec<f32> {
+    let naam = &gemeten.blad.naam;
+    gemeten.breedtes.iter().enumerate().map(|(k, &b)| eigen.get(&(naam.clone(), k)).copied().unwrap_or(b)).collect()
+}
+
+/// Na het vervangen blijven de breedtes die ik sleepte, als blad en kolom er nog zijn.
+fn houd_eigen(eigen: &mut HashMap<(String, usize), f32>, bladen: &[Arc<Gemeten>]) {
+    eigen.retain(|(naam, k), _| bladen.iter().any(|b| &b.blad.naam == naam && *k < b.breedtes.len()));
+}
+
+/// De breedte tijdens het slepen: de breedte bij het begin plus hoever de muis ging.
+fn gesleept(begin_breedte: f32, begin_x: f32, x: f32) -> f32 {
+    (begin_breedte + x - begin_x).max(breedte(MIN_TEKENS))
 }
 
 fn breedte(tekens: usize) -> f32 {
@@ -177,10 +194,23 @@ fn is_getal(tekst: &str) -> bool {
     tekst.replace(',', ".").parse::<f64>().is_ok()
 }
 
+/// Wat versleept wordt: de rand rechts van een kolom in de kopregel.
+struct KolomRand;
+
+/// Een kolom die ik versleep. De plek is vanaf de linkerkant van de tabel, niet van het venster.
+struct Slepen {
+    kolom: usize,
+    begin_breedte: f32,
+    begin_x: f32,
+}
+
 pub struct Tabel {
     bladen: Vec<Arc<Gemeten>>,
     gekozen: usize,
     scroll: UniformListScrollHandle,
+    /// De breedtes die ik sleepte, per bladnaam en kolom. Alleen zolang de tab open is.
+    eigen: HashMap<(String, usize), f32>,
+    slepen: Option<Slepen>,
 }
 
 impl Tabel {
@@ -189,6 +219,8 @@ impl Tabel {
             bladen: bladen.into_iter().map(|b| Arc::new(Gemeten::new(b))).collect(),
             gekozen: 0,
             scroll: UniformListScrollHandle::new(),
+            eigen: HashMap::new(),
+            slepen: None,
         }
     }
 
@@ -197,6 +229,7 @@ impl Tabel {
         let naam = self.bladen.get(self.gekozen).map(|b| b.blad.naam.clone());
         self.bladen = bladen.into_iter().map(|b| Arc::new(Gemeten::new(b))).collect();
         self.gekozen = self.bladen.iter().position(|b| Some(&b.blad.naam) == naam.as_ref()).unwrap_or(0);
+        houd_eigen(&mut self.eigen, &self.bladen);
         cx.notify();
     }
 
@@ -226,7 +259,7 @@ impl Tabel {
 }
 
 /// Een rij: het nummer en de cellen.
-fn rij(gemeten: &Gemeten, nummer: SharedString, cellen: &[SharedString], kop: bool, th: &Thema) -> Div {
+fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[SharedString], kop: bool, th: &Thema) -> Div {
     let cel = |breed: f32| {
         div()
             .flex()
@@ -241,13 +274,13 @@ fn rij(gemeten: &Gemeten, nummer: SharedString, cellen: &[SharedString], kop: bo
     div()
         .flex()
         .flex_none()
-        .w(px(gemeten.totaal()))
+        .w(px(gemeten.nummers + breedtes.iter().sum::<f32>()))
         .h(px(t::H_RIJ))
         .border_b(px(t::LIJN))
         .border_color(rgb(if kop { th.line_strong } else { th.line }))
         .when(kop, |d| d.font_weight(FontWeight::BOLD))
         .child(cel(gemeten.nummers).justify_end().text_color(rgb(th.mute)).font_weight(FontWeight::NORMAL).child(nummer))
-        .children(gemeten.breedtes.iter().enumerate().map(|(k, &breed)| {
+        .children(breedtes.iter().enumerate().map(|(k, &breed)| {
             let rechts = gemeten.rechts[k] && !kop;
             let tekst = cellen.get(k).cloned().unwrap_or_default();
             cel(breed).child(div().w_full().truncate().when(rechts, |d| d.text_right()).child(tekst))
@@ -261,14 +294,41 @@ impl Render for Tabel {
             return super::regel(th, t("Leeg.", "Empty.").into());
         };
         let rijen = gemeten.blad.rijen.len();
+        let breedtes = breedtes(&gemeten, &self.eigen);
+        let totaal = gemeten.nummers + breedtes.iter().sum::<f32>();
+        // Een greep op elke lijn rechts van een kolom; de rijnummers hebben er geen.
+        let tabel = cx.entity().downgrade();
+        let mut rand = gemeten.nummers;
+        let grepen: Vec<_> = breedtes
+            .iter()
+            .enumerate()
+            .map(|(kolom, &breed)| {
+                rand += breed;
+                let (links, tabel) = (rand - GREEP, tabel.clone());
+                div()
+                    .id(("kolomrand", kolom))
+                    .absolute()
+                    .top_0()
+                    .left(px(links))
+                    .w(px(2.0 * GREEP))
+                    .h_full()
+                    .cursor_col_resize()
+                    .on_drag(KolomRand, move |_, plek, _, cx| {
+                        let begin_x = links + f32::from(plek.x);
+                        tabel.update(cx, |this, _| this.slepen = Some(Slepen { kolom, begin_breedte: breed, begin_x })).ok();
+                        cx.new(|_| Empty)
+                    })
+            })
+            .collect();
         let lijst = {
             let gemeten = gemeten.clone();
+            let breedtes = breedtes.clone();
             uniform_list("rijen", rijen, move |bereik, window, _| {
                 let th = t::thema(window);
                 bereik
                     .map(|i| {
                         let nummer = SharedString::from((gemeten.blad.begin.0 + i + 1).to_string());
-                        rij(&gemeten, nummer, &gemeten.blad.rijen[i], false, th)
+                        rij(&gemeten, &breedtes, nummer, &gemeten.blad.rijen[i], false, th)
                     })
                     .collect()
             })
@@ -286,13 +346,71 @@ impl Render for Tabel {
                         .flex()
                         .flex_col()
                         .h_full()
-                        .w(px(gemeten.totaal()))
-                        .child(rij(&gemeten, SharedString::default(), &gemeten.kop, true, th))
+                        .w(px(totaal))
+                        .on_drag_move::<KolomRand>(cx.listener(move |this, e: &DragMoveEvent<KolomRand>, _, cx| {
+                            let Some(slepen) = &this.slepen else { return };
+                            let Some(gemeten) = this.bladen.get(this.gekozen) else { return };
+                            let x = f32::from(e.event.position.x - e.bounds.origin.x);
+                            let breed = gesleept(slepen.begin_breedte, slepen.begin_x, x);
+                            this.eigen.insert((gemeten.blad.naam.clone(), slepen.kolom), breed);
+                            cx.notify();
+                        }))
+                        .child(rij(&gemeten, &breedtes, SharedString::default(), &gemeten.kop, true, th).relative().children(grepen))
                         .child(lijst),
                 ),
             )
             .when(leeg, |d| d.child(super::regel(th, t("Leeg.", "Empty.").into())))
             .when(self.bladen.len() > 1, |d| d.child(self.bladen_balk(th, cx)))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Niet `super::*`: daarmee komt de `test` van GPUI mee.
+    use super::{Arc, Blad, Gemeten, HashMap, MIN_TEKENS, SharedString, breedte, breedtes, gesleept, houd_eigen};
+
+    fn blad(naam: &str, kolommen: usize) -> Arc<Gemeten> {
+        let rij = (0..kolommen).map(|k| SharedString::from(format!("waarde {k}"))).collect();
+        Arc::new(Gemeten::new(Blad { naam: naam.into(), kop: None, rijen: vec![rij], begin: (0, 0) }))
+    }
+
+    #[test]
+    fn slepen_volgt_de_muis() {
+        assert_eq!(gesleept(100.0, 250.0, 290.0), 140.0);
+        assert_eq!(gesleept(100.0, 250.0, 230.0), 80.0);
+        // Geen bovengrens.
+        assert_eq!(gesleept(100.0, 250.0, 2250.0), 2100.0);
+    }
+
+    #[test]
+    fn slepen_houdt_drie_tekens() {
+        assert_eq!(gesleept(100.0, 250.0, 0.0), breedte(MIN_TEKENS));
+        assert_eq!(gesleept(100.0, 250.0, -500.0), breedte(MIN_TEKENS));
+    }
+
+    #[test]
+    fn eigen_breedte_gaat_voor_gemeten() {
+        let gemeten = blad("Blad1", 3);
+        let eigen = HashMap::from([(("Blad1".to_string(), 1), 300.0), (("Blad2".to_string(), 0), 50.0)]);
+        let uit = breedtes(&gemeten, &eigen);
+        assert_eq!(uit, vec![gemeten.breedtes[0], 300.0, gemeten.breedtes[2]]);
+    }
+
+    #[test]
+    fn vervangen_houdt_mijn_breedtes() {
+        let mut eigen = HashMap::from([
+            (("Blad1".to_string(), 0), 200.0),
+            (("Blad1".to_string(), 4), 210.0),
+            (("Blad2".to_string(), 1), 220.0),
+            (("Weg".to_string(), 0), 230.0),
+        ]);
+        // Blad1 heeft nog drie kolommen, Blad2 twee, Weg bestaat niet meer.
+        let bladen = [blad("Blad1", 3), blad("Blad2", 2)];
+        houd_eigen(&mut eigen, &bladen);
+        let over = HashMap::from([(("Blad1".to_string(), 0), 200.0), (("Blad2".to_string(), 1), 220.0)]);
+        assert_eq!(eigen, over);
+        // Wat ik niet aanraakte, is opnieuw gemeten.
+        assert_eq!(breedtes(&bladen[0], &eigen)[1], bladen[0].breedtes[1]);
     }
 }
