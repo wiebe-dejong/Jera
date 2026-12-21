@@ -120,7 +120,7 @@ impl GitPaneel {
         .detach();
     }
 
-    /// De commit view, zo breed als de graaf.
+    /// De commit view, zo breed als het paneel.
     pub(super) fn commit_vak(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = self.commit.as_ref()?;
         let repo = self.repo.as_ref()?;
@@ -203,7 +203,7 @@ impl GitPaneel {
             div()
                 .flex()
                 .flex_col()
-                .w(px(breedte(repo, self.agents)))
+                .w_full()
                 .flex_1()
                 .min_h_0()
                 .capture_key_down(cx.listener(|p, e: &KeyDownEvent, _, cx| {

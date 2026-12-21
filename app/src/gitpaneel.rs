@@ -40,6 +40,15 @@ const KOP: f32 = 6.5;
 const KOP_LIJN: f32 = 2.0;
 /// Breedte van een teken in JetBrains Mono, per px lettergrootte.
 const TEKEN: f32 = 0.6;
+/// Smaller kan het paneel niet: dan passen de knoppen van de commit view niet meer.
+const SMALST: f32 = 230.0;
+/// Zo breed is het paneel vanzelf minstens.
+const VANZELF: f32 = 270.0;
+/// Zoveel tekens van een branchnaam staan er hoogstens, en in een smal paneel minstens.
+const NAAM_MAX: usize = 24;
+const NAAM_MIN: usize = 6;
+/// Rechts van een branchnaam, voor hoe oud hij is.
+const NAAST_NAAM: f32 = 50.0;
 
 pub struct GitPaneel {
     root: PathBuf,
@@ -277,6 +286,11 @@ impl GitPaneel {
         )
     }
 
+    /// Hoe smal het paneel kan, en hoe breed het vanzelf is.
+    pub fn breedtes(&self) -> (f32, f32) {
+        self.repo.as_ref().map_or((SMALST, VANZELF), |repo| (smalst(repo, self.agents), breedte(repo, self.agents)))
+    }
+
     /// Of het paneel open staat. Bij het openen haalt het meteen op.
     pub fn zet_zichtbaar(&mut self, open: bool) {
         if open && !self.zichtbaar {
@@ -468,7 +482,7 @@ impl Render for GitPaneel {
             .flex()
             .flex_col()
             .h_full()
-            .when(self.remote == Some(false), |d| d.min_w(px(270.0)).child(self.op_github_rij(th, cx)))
+            .when(self.remote == Some(false), |d| d.child(self.op_github_rij(th, cx)))
             .children(self.melding_rij(th))
             .child(inhoud)
             .children(self.menu_vak(th, cx))
@@ -481,8 +495,7 @@ impl GitPaneel {
         let th = t::thema(window);
         let Some(repo) = self.repo.clone() else {
             return div()
-                .flex_none()
-                .w(px(270.0))
+                .w_full()
                 .flex_1()
                 .min_h_0()
                 .p(px(t::PAD))
@@ -491,12 +504,10 @@ impl GitPaneel {
                 .into_any_element();
         };
         let staat = Staat { agents: self.agents, open: self.open.clone(), schuif: self.schuif.get() };
-        let breedte = breedte(&repo, staat.agents);
         let (oorsprong, doelen, schuif, paneel) = (self.oorsprong.clone(), self.doelen.clone(), self.schuif.clone(), cx.weak_entity());
         div()
             .id("git-paneel")
-            .flex_none()
-            .w(px(breedte))
+            .w_full()
             .flex_1()
             .min_h_0()
             .overflow_hidden()
@@ -619,7 +630,11 @@ fn agent(b: &Branch) -> bool {
 }
 
 fn kort(n: &str) -> String {
-    if n.chars().count() > 24 { n.chars().take(23).chain(['…']).collect() } else { n.to_string() }
+    kort_tot(n, NAAM_MAX)
+}
+
+fn kort_tot(n: &str, tekens: usize) -> String {
+    if n.chars().count() > tekens { n.chars().take(tekens - 1).chain(['…']).collect() } else { n.to_string() }
 }
 
 fn middernacht(ts: i64) -> i64 {
@@ -686,14 +701,33 @@ fn x(i: usize) -> f32 {
 
 /// Zo breed als de lijnen en de getrapte namen vragen, en op de eerste regel de naam met de knoppen ernaast.
 fn breedte(repo: &Repo, agents: bool) -> f32 {
-    let l = volgorde(repo, agents);
-    let kop = l.first().map_or(0.0, |&b| {
-        x(0) + 7.0 + kort(&repo.branches[b].naam).chars().count() as f32 * 12.0 * TEKEN + knoppen(repo, agents).iter().map(|(k, _)| 8.0 + knop_breedte(k)).sum::<f32>() + 8.0
-    });
-    l.iter()
+    breedte_met(repo, agents, NAAM_MAX, VANZELF)
+}
+
+/// Zo smal als het paneel kan: van elke naam staan er dan nog `NAAM_MIN` tekens.
+fn smalst(repo: &Repo, agents: bool) -> f32 {
+    breedte_met(repo, agents, NAAM_MIN, SMALST)
+}
+
+fn breedte_met(repo: &Repo, agents: bool, tekens: usize, minstens: f32) -> f32 {
+    let knoppen = knoppen_breedte(repo, agents);
+    volgorde(repo, agents)
+        .iter()
         .enumerate()
-        .map(|(i, &b)| x(i) + 7.0 + kort(&repo.branches[b].naam).chars().count() as f32 * 12.0 * TEKEN + 50.0)
-        .fold(270.0_f32.max(kop), f32::max)
+        .map(|(i, &b)| x(i) + 7.0 + repo.branches[b].naam.chars().count().min(tekens) as f32 * 12.0 * TEKEN + naast_naam(i, knoppen))
+        .fold(minstens, f32::max)
+}
+
+/// Wat er rechts van de naam van lijn `i` vrij blijft: op de eerste regel staan daar ook de knoppen.
+fn naast_naam(i: usize, knoppen: f32) -> f32 {
+    if i == 0 { NAAST_NAAM.max(knoppen) } else { NAAST_NAAM }
+}
+
+/// Hoeveel tekens van de naam van lijn `i` passen in een paneel van `wd` breed.
+fn naam_tekens(i: usize, wd: f32, knoppen: f32) -> usize {
+    // de kleine marge vangt de afronding op: in een paneel van `breedte` past elke naam
+    let vrij = wd - x(i) - 7.0 - naast_naam(i, knoppen) + 0.01;
+    ((vrij / (12.0 * TEKEN)) as usize).clamp(NAAM_MIN, NAAM_MAX)
 }
 
 enum Item<'a> {
@@ -1074,7 +1108,7 @@ fn teken(repo: &Repo, staat: &Staat, wd: f32, hh: f32, th: &Thema) -> Tekening {
     // wat onder de kop schoof is niet aan te klikken
     tek.doelen.retain(|d| d.y >= vanaf);
     snij_strepen(&mut tek.onder, hh);
-    teken_namen(&mut tek, &ind, namen, th);
+    teken_namen(&mut tek, &ind, namen, wd, knoppen_breedte(repo, staat.agents), th);
     teken_knoppen(&mut tek, repo, staat, wd, th);
     tek
 }
@@ -1280,7 +1314,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, staat: &Staat, i: usize, hh:
 }
 
 /// De namen, getrapt boven de lijnen: elke naam op een eigen regel, met de lijn er dun naartoe.
-fn teken_namen(tek: &mut Tekening, ind: &Indeling, namen: Vec<Naam>, th: &Thema) {
+fn teken_namen(tek: &mut Tekening, ind: &Indeling, namen: Vec<Naam>, wd: f32, knoppen: f32, th: &Thema) {
     for Naam { i, xi, tot, oud, leeg } in namen {
         let rn = 8.0 + i as f32 * RN;
         let k = lk(th, i);
@@ -1293,7 +1327,7 @@ fn teken_namen(tek: &mut Tekening, ind: &Indeling, namen: Vec<Naam>, th: &Thema)
         if tot > ind.kop_h {
             tek.onder.push(lijn(vec![(xi, ind.kop_h), (xi, tot)], LIJN, dun, None));
         }
-        let naam = kort(&ind.repo.branches[ind.l[i]].naam);
+        let naam = kort_tot(&ind.repo.branches[ind.l[i]].naam, naam_tekens(i, wd, knoppen));
         let breed = naam.chars().count() as f32 * 12.0 * TEKEN;
         tek.kop.push(tekst(xi + 7.0, rn, naam, 12.0, true, kleur(k, if leeg { 0.45 } else { 1.0 }), false));
         let volledig = ind.repo.branches[ind.l[i]].naam.clone();
@@ -1320,6 +1354,11 @@ fn knoppen(repo: &Repo, agents: bool) -> Vec<(String, Klik)> {
 
 fn knop_breedte(label: &str) -> f32 {
     label.chars().count() as f32 * t::KLEIN * TEKEN + 16.0
+}
+
+/// Hoeveel de knoppen in de kop samen innemen, met de ruimte eromheen.
+fn knoppen_breedte(repo: &Repo, agents: bool) -> f32 {
+    knoppen(repo, agents).iter().map(|(k, _)| 8.0 + knop_breedte(k)).sum::<f32>() + 8.0
 }
 
 fn teken_knoppen(tek: &mut Tekening, repo: &Repo, staat: &Staat, wd: f32, th: &Thema) {
@@ -1474,7 +1513,7 @@ fn schrijf(s: &str, grootte: f32, vet: bool, kleur: Hsla, plek: Point<Pixels>, r
 #[cfg(test)]
 mod tests {
     // geen `super::*`: dan komt `test` uit gpui mee
-    use super::{RHMIN, Tekening, BOCHT, Branch, HashSet, Indeling, LIJN, PathBuf, RUIT, Repo, Staat, Vorm, breedte, git, t, teken, x};
+    use super::{RHMIN, Tekening, BOCHT, Branch, HashSet, Indeling, LIJN, PathBuf, NAAM_MIN, RUIT, Repo, Staat, TEKEN, Vorm, breedte, git, smalst, t, teken, x};
     use std::{path::Path, process::Command};
 
     /// Een git-commando op een vast moment, in minuten na de eerste commit: zo staan de commits in een vaste volgorde.
@@ -1526,6 +1565,33 @@ mod tests {
 
     fn branch<'a>(repo: &'a Repo, naam: &str) -> &'a Branch {
         repo.branches.iter().find(|b| b.naam == naam).unwrap()
+    }
+
+    /// De namen in de kop, met waar ze ophouden.
+    fn namen(repo: &Repo, wd: f32) -> Vec<(String, f32)> {
+        let staat = Staat { agents: false, open: HashSet::new(), schuif: 0.0 };
+        let tek = teken(repo, &staat, wd, 2000.0, &t::DONKER);
+        tek.kop
+            .iter()
+            .filter_map(|v| match v {
+                Vorm::Tekst { x, tekst, vet: true, .. } => Some((tekst.clone(), x + tekst.chars().count() as f32 * 12.0 * TEKEN)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Vanzelf staat elke naam er heel; in het smalste paneel wordt hij korter en blijft hij in beeld.
+    #[test]
+    fn smal_paneel_kort_de_namen_af() {
+        let map = proef("smal", false, true);
+        let repo = git::lees(&map).unwrap();
+        assert!(namen(&repo, breedte(&repo, false)).iter().any(|(n, _)| n == "dataveiligheid"));
+        let wd = smalst(&repo, false);
+        assert!(wd < breedte(&repo, false));
+        let smal = namen(&repo, wd);
+        assert!(smal.iter().any(|(n, _)| n.ends_with('…') && n.chars().count() >= NAAM_MIN));
+        assert!(smal.iter().all(|(_, eind)| *eind <= wd));
+        let _ = std::fs::remove_dir_all(map.parent().unwrap());
     }
 
     /// Tweestaps is een zijtakje van staging: van zijn aftakpunt tot zijn eindpunt, met alleen zijn eigen commit.

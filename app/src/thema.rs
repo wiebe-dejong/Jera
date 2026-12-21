@@ -19,6 +19,7 @@ pub const H_RIJ: f32 = 26.0;
 pub const H_TITELBALK: f32 = 40.0;
 pub const H_SCHAKELAAR: f32 = 30.0;
 pub const H_RENDER: f32 = 30.0;
+/// De linkerkolom, zolang ik hem niet versleepte.
 pub const B_KOLOM: f32 = 290.0;
 
 pub const H_KNOP: f32 = 20.0;

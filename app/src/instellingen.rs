@@ -33,8 +33,20 @@ pub fn laptop() -> Option<String> {
     lees()["laptop"].as_str().map(String::from)
 }
 
+/// De breedte van de linkerkolom en van het git-paneel, als ik ze versleepte.
+pub fn breedtes() -> (Option<f32>, Option<f32>) {
+    let json = lees();
+    let breed = |sleutel: &str| json[sleutel].as_f64().map(|b| b as f32);
+    (breed("breedte_kolom"), breed("breedte_git"))
+}
+
+pub fn bewaar_breedtes(kolom: Option<f32>, git: Option<f32>) {
+    bewaar("breedte_kolom", kolom);
+    bewaar("breedte_git", git);
+}
+
 /// Zet `sleutel` op `waarde`; de andere instellingen blijven staan.
-fn bewaar(sleutel: &str, waarde: &str) {
+fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
     let mut json = lees();
     json[sleutel] = waarde.into();
     let pad = bestand();
