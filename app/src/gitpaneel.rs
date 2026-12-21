@@ -1099,7 +1099,7 @@ fn teken(repo: &Repo, staat: &Staat, wd: f32, rand: f32, hh: f32, th: &Thema) ->
     tek.doelen.retain(|d| d.y >= vanaf);
     snij_strepen(&mut tek.onder, hh);
     teken_namen(&mut tek, &ind, namen, th);
-    teken_knoppen(&mut tek, repo, staat, wd, th);
+    teken_knoppen(&mut tek, repo, staat, rand, th);
     tek
 }
 
@@ -1355,8 +1355,8 @@ fn knop_breedte(label: &str) -> f32 {
     label.chars().count() as f32 * t::KLEIN * TEKEN + 16.0
 }
 
-fn teken_knoppen(tek: &mut Tekening, repo: &Repo, staat: &Staat, wd: f32, th: &Thema) {
-    let mut rechts = wd;
+fn teken_knoppen(tek: &mut Tekening, repo: &Repo, staat: &Staat, rand: f32, th: &Thema) {
+    let mut rechts = rand;
     for (label, klik) in knoppen(repo, staat.agents) {
         let w = knop_breedte(&label);
         let (cx_, cy) = (rechts - 8.0 - w / 2.0, 6.0 + 10.0);
