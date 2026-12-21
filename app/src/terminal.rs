@@ -78,6 +78,12 @@ const RUST_NA_SLEPEN: Duration = Duration::from_millis(150);
 /// Zo lang staat de cursor aan, en zo lang uit.
 const KNIPPER: Duration = Duration::from_millis(500);
 
+/// Staat de muis tijdens slepen boven of onder het raster, dan scrolt de terminal zo vaak.
+const ROL_TIK: Duration = Duration::from_millis(50);
+
+/// Zoveel regels scrolt een tik hoogstens, hoe ver de muis ook van het raster staat.
+const ROL_MAX: usize = 10;
+
 pub enum TerminalEvent {
     /// Het programma heeft een andere titel gezet.
     Titel,
@@ -128,6 +134,14 @@ pub struct TerminalView {
     /// De cursor is nu te zien.
     cursor_aan: bool,
     _knipper: Task<()>,
+    /// De linkerknop is ingedrukt na een klik in de terminal: de selectie volgt de muis,
+    /// ook buiten het raster en buiten het venster.
+    slepen: bool,
+    /// Waar de muis het laatst stond tijdens slepen.
+    muis: Point<Pixels>,
+    /// De terminal scrolt vanzelf, omdat de muis tijdens slepen boven of onder het raster staat.
+    rolt: bool,
+    _rol: Task<()>,
 }
 
 impl EventEmitter<TerminalEvent> for TerminalView {}
@@ -187,6 +201,10 @@ impl TerminalView {
             knippert: false,
             cursor_aan: true,
             _knipper: Task::ready(()),
+            slepen: false,
+            muis: Point::default(),
+            rolt: false,
+            _rol: Task::ready(()),
         }
     }
 
@@ -331,17 +349,7 @@ impl TerminalView {
     /// De cel onder de muis, en of de muis links of rechts in die cel staat.
     fn cell_at(&self, position: Point<Pixels>) -> Option<(CellPoint, Side)> {
         let metrics = *self.metrics.lock().unwrap();
-        if metrics.cell_w <= px(0.0) {
-            return None;
-        }
-        let term = self.term.lock();
-        let x = f32::from(position.x - metrics.origin.x) / f32::from(metrics.cell_w);
-        let y = f32::from(position.y - metrics.origin.y) / f32::from(metrics.cell_h);
-        let col = (x.max(0.0) as usize).min(term.columns() - 1);
-        let row = (y.max(0.0) as usize).min(term.screen_lines() - 1);
-        let line = Line(row as i32 - term.grid().display_offset() as i32);
-        let side = if x.fract() < 0.5 { Side::Left } else { Side::Right };
-        Some((CellPoint::new(line, Column(col)), side))
+        cel_onder(&self.term.lock(), &metrics, position)
     }
 
     /// De link onder de muis, als de muis boven het raster staat.
@@ -384,6 +392,8 @@ impl TerminalView {
             _ => SelectionType::Simple,
         };
         self.term.lock().selection = Some(Selection::new(kind, point, side));
+        self.slepen = true;
+        self.muis = event.position;
         cx.notify();
     }
 
@@ -392,16 +402,50 @@ impl TerminalView {
         if event.modifiers.platform || self.link.is_some() {
             cx.notify();
         }
-        if event.pressed_button != Some(MouseButton::Left) {
+    }
+
+    /// De muis beweegt ergens tijdens slepen: het eind van de selectie gaat mee, en boven of
+    /// onder het raster gaat de terminal vanzelf scrollen.
+    fn sleep(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.slepen {
             return;
         }
-        let Some((point, side)) = self.cell_at(event.position) else {
+        if event.pressed_button != Some(MouseButton::Left) {
+            // Het loslaten is gemist.
+            self.stop_slepen();
             return;
-        };
-        if let Some(selection) = self.term.lock().selection.as_mut() {
-            selection.update(point, side);
+        }
+        self.muis = event.position;
+        if let Some((point, side)) = self.cell_at(event.position) {
+            if let Some(selection) = self.term.lock().selection.as_mut() {
+                selection.update(point, side);
+            }
+        }
+        let m = *self.metrics.lock().unwrap();
+        if !self.rolt && regels_per_tik(&m, self.term.lock().screen_lines(), event.position.y) != 0 {
+            self.rolt = true;
+            self._rol = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                loop {
+                    cx.background_executor().timer(ROL_TIK).await;
+                    let door = this.update(cx, |view, cx| {
+                        let m = *view.metrics.lock().unwrap();
+                        view.rolt = view.slepen && rol_tik(&mut view.term.lock(), &m, view.muis);
+                        cx.notify();
+                        view.rolt
+                    });
+                    if !matches!(door, Ok(true)) {
+                        break;
+                    }
+                }
+            });
         }
         cx.notify();
+    }
+
+    fn stop_slepen(&mut self) {
+        self.slepen = false;
+        self.rolt = false;
+        self._rol = Task::ready(());
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -409,9 +453,23 @@ impl TerminalView {
         self.scroll_rest += f32::from(event.delta.pixel_delta(line).y) / f32::from(line);
         let lines = self.scroll_rest.trunc();
         self.scroll_rest -= lines;
-        if lines != 0.0 {
-            self.term.lock().scroll_display(Scroll::Delta(lines as i32));
-            cx.notify();
+        if lines == 0.0 {
+            return;
+        }
+        let (mode, offset) = {
+            let term = self.term.lock();
+            (*term.mode(), term.grid().display_offset() as i32)
+        };
+        let cel = self
+            .cell_at(event.position)
+            .map(|(p, _)| (p.column.0, (p.line.0 + offset).max(0) as usize))
+            .unwrap_or((0, 0));
+        match wiel_bytes(mode, lines > 0.0, lines.abs() as usize, cel) {
+            Some(bytes) => self.write(bytes),
+            None => {
+                self.term.lock().scroll_display(Scroll::Delta(lines as i32));
+                cx.notify();
+            }
         }
     }
 }
@@ -432,6 +490,7 @@ impl Render for TerminalView {
         let term = self.term.clone();
         let pty = self.pty.clone();
         let metrics = self.metrics.clone();
+        let slepen = self.slepen.then(|| cx.weak_entity());
         div()
             .size_full()
             .bg(rgb(thema.bg))
@@ -447,12 +506,111 @@ impl Render for TerminalView {
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, cx| {
-                        paint(bounds, &term, pty.as_ref(), &metrics, thema, cursor_aan, link, window, cx)
+                        paint(bounds, &term, pty.as_ref(), &metrics, thema, cursor_aan, link, window, cx);
+                        // Tijdens slepen luistert de terminal naar het hele venster: de div
+                        // hoort de muis alleen zolang die erboven staat.
+                        if let Some(view) = slepen {
+                            let bij_loslaten = view.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture {
+                                    let _ = view.update(cx, |view, cx| view.sleep(event, cx));
+                                }
+                            });
+                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                                    let _ = bij_loslaten.update(cx, |view, _| view.stop_slepen());
+                                }
+                            });
+                        }
                     },
                 )
                 .size_full(),
             )
     }
+}
+
+/// De cel onder de muis, en of de muis links of rechts in die cel staat. Buiten het raster
+/// de dichtstbijzijnde cel in beeld.
+fn cel_onder<T>(term: &Term<T>, metrics: &Metrics, position: Point<Pixels>) -> Option<(CellPoint, Side)> {
+    if metrics.cell_w <= px(0.0) {
+        return None;
+    }
+    let x = f32::from(position.x - metrics.origin.x) / f32::from(metrics.cell_w);
+    let y = f32::from(position.y - metrics.origin.y) / f32::from(metrics.cell_h);
+    let col = (x.max(0.0) as usize).min(term.columns() - 1);
+    let row = (y.max(0.0) as usize).min(term.screen_lines() - 1);
+    let line = Line(row as i32 - term.grid().display_offset() as i32);
+    let side = if x.fract() < 0.5 { Side::Left } else { Side::Right };
+    Some((CellPoint::new(line, Column(col)), side))
+}
+
+/// Hoeveel regels een tik scrolt als de muis tijdens slepen op hoogte `y` staat: positief
+/// omhoog boven de eerste regel, negatief omlaag onder de laatste, 0 ertussen. Hoe verder
+/// van de rand, hoe sneller.
+fn regels_per_tik(metrics: &Metrics, regels: usize, y: Pixels) -> i32 {
+    if metrics.cell_h <= px(0.0) {
+        return 0;
+    }
+    let boven = metrics.origin.y;
+    let onder = boven + metrics.cell_h * regels as f32;
+    let (afstand, richting) = if y < boven {
+        (boven - y, 1)
+    } else if y >= onder {
+        (y - onder, -1)
+    } else {
+        return 0;
+    };
+    let aantal = 1 + (f32::from(afstand) / f32::from(metrics.cell_h)) as usize;
+    richting * aantal.min(ROL_MAX) as i32
+}
+
+/// Eén tik van het vanzelf scrollen tijdens slepen, met de muis op `muis`: de terminal scrolt
+/// en het eind van de selectie komt op de cel onder de muis, in beeld. Geeft `false` als er
+/// niets te scrollen is: de muis staat in het raster, het is het alt screen (daar is geen
+/// geschiedenis), of de geschiedenis is op.
+fn rol_tik<T: EventListener>(term: &mut Term<T>, metrics: &Metrics, muis: Point<Pixels>) -> bool {
+    let stap = regels_per_tik(metrics, term.screen_lines(), muis.y);
+    if stap == 0 || term.mode().contains(TermMode::ALT_SCREEN) {
+        return false;
+    }
+    let voor = term.grid().display_offset();
+    term.scroll_display(Scroll::Delta(stap));
+    if term.grid().display_offset() == voor {
+        return false;
+    }
+    if let Some((point, side)) = cel_onder(term, metrics, muis) {
+        if let Some(selection) = term.selection.as_mut() {
+            selection.update(point, side);
+        }
+    }
+    true
+}
+
+/// Wat het wieltje stuurt, `aantal` regels omhoog of omlaag met de muis boven `cel` (kolom en
+/// regel in beeld, vanaf 0): de bytes voor het programma, of niets als de eigen geschiedenis
+/// moet scrollen. Volgens xterm (ctlseqs, "Mouse Tracking" en "Alternate Scroll Mode").
+fn wiel_bytes(mode: TermMode, omhoog: bool, aantal: usize, cel: (usize, usize)) -> Option<Vec<u8>> {
+    if mode.intersects(TermMode::MOUSE_MODE) {
+        // Het programma vraagt zelf om de muis (Codex): het wieltje gaat als knop 64 of 65 naar hem,
+        // met de plek vanaf 1.
+        let (col, row) = (cel.0 + 1, cel.1 + 1);
+        let knop = if omhoog { 64 } else { 65 };
+        let bericht = if mode.contains(TermMode::SGR_MOUSE) {
+            format!("\x1b[<{knop};{col};{row}M").into_bytes()
+        } else {
+            // De oude vorm: elk getal plus 32 in één byte, een plek dus hoogstens 223.
+            vec![0x1b, b'[', b'M', 32 + knop, 32 + col.min(223) as u8, 32 + row.min(223) as u8]
+        };
+        return Some(bericht.repeat(aantal));
+    }
+    if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+        // Een volledig scherm zonder muis (less, Antigravity): het wieltje wordt pijltjes,
+        // dezelfde als de toetsen.
+        let prefix = if mode.contains(TermMode::APP_CURSOR) { "\x1bO" } else { "\x1b[" };
+        let pijl = format!("{prefix}{}", if omhoog { 'A' } else { 'B' });
+        return Some(pijl.repeat(aantal).into_bytes());
+    }
+    None
 }
 
 /// Wat zsh meekrijgt. Een gewoon commando dat als laatste staat, voert zsh uit in plaats van
@@ -905,6 +1063,87 @@ mod tests {
         // Doorlopend over twee regels.
         let t = term("xx https://example.com/abcdef", 12);
         assert_eq!(at(&t, 1, 2), Some(Doel::Url("https://example.com/abcdef".into())));
+    }
+
+    #[::core::prelude::v1::test]
+    fn wieltje() {
+        let muis = TermMode::ALT_SCREEN | TermMode::MOUSE_REPORT_CLICK | TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION;
+        // Codex: SGR, met de plek vanaf 1, één bericht per regel.
+        let sgr = muis | TermMode::SGR_MOUSE;
+        assert_eq!(wiel_bytes(sgr, true, 2, (4, 9)), Some(b"\x1b[<64;5;10M\x1b[<64;5;10M".to_vec()));
+        assert_eq!(wiel_bytes(sgr, false, 1, (0, 0)), Some(b"\x1b[<65;1;1M".to_vec()));
+        // Alleen klikken melden is ook muis, ook in het gewone scherm.
+        assert_eq!(wiel_bytes(TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE, true, 1, (0, 0)), Some(b"\x1b[<64;1;1M".to_vec()));
+        // De oude vorm: knop en plek plus 32, de plek hoogstens 223.
+        assert_eq!(wiel_bytes(muis, true, 1, (4, 9)), Some(vec![0x1b, b'[', b'M', 96, 37, 42]));
+        assert_eq!(wiel_bytes(muis, false, 1, (300, 0)), Some(vec![0x1b, b'[', b'M', 97, 255, 33]));
+        // Alt screen zonder muis: pijltjes, als de toetsen.
+        let alt = TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL;
+        assert_eq!(wiel_bytes(alt, true, 3, (0, 0)), Some(b"\x1b[A\x1b[A\x1b[A".to_vec()));
+        assert_eq!(wiel_bytes(alt | TermMode::APP_CURSOR, false, 1, (0, 0)), Some(b"\x1bOB".to_vec()));
+        // Alt screen met alternate scroll uit, en het gewone scherm (Claude Code): de eigen geschiedenis.
+        assert_eq!(wiel_bytes(TermMode::ALT_SCREEN, true, 1, (0, 0)), None);
+        assert_eq!(wiel_bytes(TermMode::default(), true, 1, (0, 0)), None);
+        assert_eq!(wiel_bytes(*term("", 80).mode(), false, 1, (0, 0)), None);
+    }
+
+    /// Een raster van 5 regels op y 12, regels van 20 px: van 12 tot 112.
+    fn maat() -> Metrics {
+        Metrics { origin: point(px(10.0), px(12.0)), cell_w: px(8.0), cell_h: px(20.0), ..Metrics::default() }
+    }
+
+    #[::core::prelude::v1::test]
+    fn tempo_bij_slepen() {
+        let m = maat();
+        let tik = |y: f32| regels_per_tik(&m, 5, px(y));
+        assert_eq!(tik(12.0), 0);
+        assert_eq!(tik(111.9), 0);
+        // Boven de eerste regel, ook in de marge.
+        assert_eq!(tik(11.9), 1);
+        assert_eq!(tik(0.0), 1);
+        assert_eq!(tik(-8.0), 2);
+        assert_eq!(tik(-1000.0), ROL_MAX as i32);
+        // Onder de laatste regel.
+        assert_eq!(tik(112.0), -1);
+        assert_eq!(tik(131.0), -1);
+        assert_eq!(tik(132.0), -2);
+        assert_eq!(tik(5000.0), -(ROL_MAX as i32));
+    }
+
+    #[::core::prelude::v1::test]
+    fn slepen_scrolt_de_geschiedenis_in() {
+        let tekst: String = (0..20).map(|i| format!("regel {i}\r\n")).collect();
+        let mut t = term(&tekst, 20);
+        let m = maat();
+        assert_eq!(t.grid().display_offset(), 0);
+        // In beeld: regel 16 tot 19 en de lege regel van de cursor. Het begin op "regel 17".
+        t.selection = Some(Selection::new(SelectionType::Simple, CellPoint::new(Line(1), Column(0)), Side::Left));
+        // De muis net boven het raster, en net erin.
+        assert!(!rol_tik(&mut t, &m, point(px(20.0), px(30.0))));
+        assert!(rol_tik(&mut t, &m, point(px(10.0), px(5.0))));
+        assert_eq!(t.grid().display_offset(), 1);
+        assert!(rol_tik(&mut t, &m, point(px(10.0), px(-30.0))));
+        // 42 px boven de rand: drie regels.
+        assert_eq!(t.grid().display_offset(), 4);
+        let gekozen = t.selection_to_string().unwrap();
+        assert!(gekozen.starts_with("regel 12"), "{gekozen:?}");
+        assert!(gekozen.contains("regel 16"), "{gekozen:?}");
+        // Tot de geschiedenis op is.
+        while rol_tik(&mut t, &m, point(px(10.0), px(-300.0))) {}
+        assert_eq!(t.grid().display_offset(), t.grid().history_size());
+        assert!(t.selection_to_string().unwrap().starts_with("regel 0"));
+        // Onder het raster weer terug.
+        assert!(rol_tik(&mut t, &m, point(px(10.0), px(200.0))));
+        assert_eq!(t.grid().display_offset(), t.grid().history_size() - 5);
+    }
+
+    #[::core::prelude::v1::test]
+    fn slepen_in_het_alt_screen_scrolt_niet() {
+        let tekst: String = (0..20).map(|i| format!("regel {i}\r\n")).collect();
+        let mut t = term(&(tekst + "\x1b[?1049h"), 20);
+        t.selection = Some(Selection::new(SelectionType::Simple, CellPoint::new(Line(1), Column(0)), Side::Left));
+        assert!(!rol_tik(&mut t, &maat(), point(px(10.0), px(-30.0))));
+        assert_eq!(t.grid().display_offset(), 0);
     }
 
     /// Zonder eigen `.zshrc` is `claude` een gewoon commando, zoals `sh` hier.
