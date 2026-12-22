@@ -33,6 +33,8 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$versie</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Zonder deze tekst weigert macOS de microfoon aan elk programma in de terminal, zonder het te vragen. -->
+  <key>NSMicrophoneUsageDescription</key><string>Een programma in de terminal wil de microfoon gebruiken.</string>
 </dict>
 </plist>
 EOF
