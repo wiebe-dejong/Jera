@@ -9,6 +9,8 @@ gpui-kit = { version = "0.9.1", default-features = false }
 alacritty_terminal = "0.26.0"
 # De typen waarmee `alacritty_terminal` de pty volgt; nodig voor de eigen lezer in `terminal.rs`.
 polling = "3"
+# Signalen naar het programma in een sessie, zie `Drop` van `Pty` in `terminal.rs`.
+libc = "0.2"
 flume = "0.12"
 serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

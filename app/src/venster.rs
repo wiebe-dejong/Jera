@@ -66,16 +66,18 @@ impl Soort {
         match self {
             Soort::Claude => STARTCOMMANDO,
             Soort::Terminal => "",
-            Soort::Codex => "codex",
+            // Zonder `--no-daemon` werkt de gedeelde server na het sluiten door aan de beurt.
+            Soort::Codex => "codex --no-daemon",
             // `agy` zet alleen een titel met een eigen `title`-commando. `--settings` geldt voor
             // deze sessie en laat `settings.json` met rust. Zie `research/codex-antigravity.md`.
             Soort::Antigravity => {
                 r#"agy --settings '{"title":{"type":"command","command":"/usr/bin/plutil -extract conversation_title raw -o - -- - 2>/dev/null || true"}}'"#
             }
-            // Houd de melding zichtbaar tot de gebruiker de sessie sluit.
+            // Met `--standalone` stopt de server mee met de sessie; de gedeelde server werkt na het
+            // sluiten door aan de beurt. Houd de melding zichtbaar tot de gebruiker de sessie sluit.
             Soort::Gebo => t(
-                "if command -v gebo >/dev/null; then gebo; else print 'Gebo niet gevonden. Bouw het met gebo.sh in de map van Gebo en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
-                "if command -v gebo >/dev/null; then gebo; else print 'Gebo not found. Build it with gebo.sh in the Gebo folder and start a new session. Press Enter to close.'; read -r; fi",
+                "if command -v gebo >/dev/null; then gebo --standalone; else print 'Gebo niet gevonden. Bouw het met gebo.sh in de map van Gebo en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
+                "if command -v gebo >/dev/null; then gebo --standalone; else print 'Gebo not found. Build it with gebo.sh in the Gebo folder and start a new session. Press Enter to close.'; read -r; fi",
             ),
         }
     }

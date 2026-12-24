@@ -6,6 +6,7 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{self, Read},
+    os::fd::AsRawFd,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -234,7 +235,7 @@ impl TerminalView {
         *self.gemeld.lock().unwrap()
     }
 
-    /// Stopt het programma: de pty gaat dicht en de shell krijgt SIGHUP.
+    /// Stopt het programma, zie `Drop` van `Pty`.
     pub fn stop(&self) {
         if let Some(pty) = &self.pty {
             let _ = pty.send(Msg::Shutdown);
@@ -628,6 +629,56 @@ fn shell_args(command: &str) -> Vec<String> {
 struct Pty {
     pty: tty::Pty,
     lezer: Lezer,
+    /// De shell is uit zichzelf gestopt.
+    klaar: bool,
+}
+
+/// Zo lang krijgt een programma om zelf te stoppen; daarna krijgt het SIGKILL.
+const STOPTIJD: Duration = Duration::from_secs(5);
+
+/// Stopt de shell en het programma erin. `tty::Pty` stuurt SIGHUP en wacht op de shell, maar leest
+/// de pty niet meer uit. macOS houdt een proces dat stopt vast tot zijn uitvoer gelezen is, dus dan
+/// blijven ze allebei hangen. Daarom leest Jera door tot ze weg zijn. Dit draait op de draad van de lezer.
+impl Drop for Pty {
+    fn drop(&mut self) {
+        if self.klaar {
+            return;
+        }
+        let shell = self.pty.child().id() as i32;
+        let groep = unsafe { libc::tcgetpgrp(self.pty.file().as_raw_fd()) };
+        unsafe { libc::kill(shell, libc::SIGHUP) };
+        let begin = Instant::now();
+        let mut gedwongen = false;
+        let mut buf = [0u8; 4096];
+        loop {
+            // Dicht: de shell heeft de pty losgelaten.
+            let dicht = loop {
+                match self.lezer.bestand.read(&mut buf) {
+                    Ok(0) => break true,
+                    Ok(_) => {}
+                    Err(fout) if fout.kind() == io::ErrorKind::Interrupted => {}
+                    Err(fout) => break fout.kind() != io::ErrorKind::WouldBlock,
+                }
+                if begin.elapsed() > STOPTIJD * 2 {
+                    break false;
+                }
+            };
+            let weg = groep <= 0 || unsafe { libc::kill(-groep, 0) } != 0;
+            if (dicht && weg) || begin.elapsed() > STOPTIJD * 2 {
+                return;
+            }
+            if !gedwongen && begin.elapsed() > STOPTIJD {
+                gedwongen = true;
+                unsafe {
+                    if groep > 0 {
+                        libc::kill(-groep, libc::SIGKILL);
+                    }
+                    libc::kill(shell, libc::SIGKILL);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 /// Leest de uitvoer van het programma voor de terminal, en zoekt daarin de statuscode OSC 7501:
@@ -679,7 +730,9 @@ impl tty::EventedReadWrite for Pty {
 
 impl tty::EventedPty for Pty {
     fn next_child_event(&mut self) -> Option<tty::ChildEvent> {
-        self.pty.next_child_event()
+        let event = self.pty.next_child_event();
+        self.klaar |= event.is_some();
+        event
     }
 }
 
@@ -700,7 +753,7 @@ fn start(
     let pty = tty::new(options, size, 0)?;
     let pid = pty.child().id();
     let lezer = Lezer { bestand: pty.file().try_clone()?, zoeker: Zoeker::default(), gemeld, proxy: proxy.clone() };
-    let pty = Pty { pty, lezer };
+    let pty = Pty { pty, lezer, klaar: false };
     let event_loop = EventLoop::new(term, proxy, pty, false, false)?;
     let sender = event_loop.channel();
     event_loop.spawn();
@@ -1159,5 +1212,48 @@ mod tests {
         let pid = shell.id().to_string();
         let uit = shell.wait_with_output().unwrap();
         assert_eq!(String::from_utf8_lossy(&uit.stdout).trim(), pid);
+    }
+
+    /// Start `commando` zoals een sessie, wacht tot het `klaar` toont, sluit het, en geeft hoe lang
+    /// het duurde tot het programma weg was.
+    fn sluit(commando: &str) -> Duration {
+        let (tx, _rx) = flume::unbounded();
+        let proxy = Proxy(tx);
+        let grid = Grid { cols: 80, rows: 5 };
+        let term = Arc::new(FairMutex::new(Term::new(Config::default(), &grid, proxy.clone())));
+        let options = tty::Options {
+            shell: Some(tty::Shell::new("/bin/zsh".into(), shell_args(commando))),
+            env: HashMap::from([("ZDOTDIR".into(), "/var/empty".into())]),
+            ..Default::default()
+        };
+        let size = WindowSize { num_lines: 5, num_cols: 80, cell_width: 8, cell_height: 16 };
+        let (pty, shell) = start(&options, size, term.clone(), proxy, Arc::default()).unwrap();
+        let begin = Instant::now();
+        let kind = loop {
+            assert!(begin.elapsed() < Duration::from_secs(10), "start niet: {commando}");
+            std::thread::sleep(Duration::from_millis(50));
+            let term = term.lock();
+            let beeld: String = term.grid().display_iter().map(|cel| cel.c).collect();
+            // Het programma toont `klaar <pid>.`
+            if let Some((pid, _)) = beeld.split_once("klaar ").and_then(|(_, rest)| rest.split_once('.')) {
+                break pid.parse::<i32>().unwrap();
+            }
+        };
+        let begin = Instant::now();
+        pty.send(Msg::Shutdown).unwrap();
+        while [shell as i32, kind].iter().any(|pid| unsafe { libc::kill(*pid, 0) } == 0) {
+            assert!(begin.elapsed() < STOPTIJD * 3, "draait nog: {commando}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        begin.elapsed()
+    }
+
+    #[::core::prelude::v1::test]
+    fn sluiten_stopt_het_programma() {
+        assert!(sluit(r#"sh -c 'echo "klaar $$."; exec sleep 300'"#) < STOPTIJD);
+        // Schrijft nog bij het stoppen, meer dan er in de pty past.
+        assert!(sluit(r#"perl -e '$|=1; $SIG{HUP}=sub{print "x" x 200000; exit}; print "klaar $$.\n"; sleep 1 while 1'"#) < STOPTIJD);
+        // Luistert niet naar SIGHUP.
+        assert!(sluit(r#"perl -e '$|=1; $SIG{HUP}="IGNORE"; print "klaar $$.\n"; sleep 1 while 1'"#) >= STOPTIJD);
     }
 }

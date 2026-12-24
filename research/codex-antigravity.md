@@ -37,6 +37,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
   - Een nieuwe of gewijzigde hook draait niet tot ik haar in Codex vertrouw ✓: bij de start kwam "Hooks need review" voor de hook van de PostHog-plugin.
 - **`notify`** in `config.toml` vuurt alleen bij klaar (`agent-turn-complete`) (d).
 - **App-server:** `thread/status/changed` geeft `active` met `waitingOnApproval` of `waitingOnUserInput` (d). Een gewone `codex` heeft geen socket; dat werkt alleen met de daemon (`codex app-server daemon start`, experimenteel) (b).
+- **Na het sluiten** ✓ 0.180.0 (2026-12-24): draait de daemon in dezelfde versie, dan werkt hij door aan de beurt van een gesloten sessie. Met `--no-daemon` stopt de beurt mee; zo start Jera Codex.
 
 ### Schermen bij de start ✓
 
