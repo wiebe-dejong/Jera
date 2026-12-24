@@ -137,8 +137,11 @@ impl Jera {
             let r = root.clone();
             let oud = cx.background_executor().spawn(async move { oud::lees(&r) }).await;
             let _ = this.update(cx, |this, cx| {
+                // Van Codex, Antigravity en Gebo weet alleen Jera welk gesprek nu draait.
+                let open: HashSet<String> =
+                    this.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.gesprek.clone()).collect();
                 if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
-                    tab.oud = oud;
+                    tab.oud = oud.into_iter().filter(|oud| !open.contains(&oud.id)).collect();
                     cx.notify();
                 }
             });
@@ -173,7 +176,11 @@ impl Jera {
             return;
         }
         let oud = tab.oud.remove(index);
-        self.start_met(oud.map, Soort::Claude, &format!("{STARTCOMMANDO} --resume {}", oud.id), window, cx);
+        let id = self.volgende_id;
+        self.start_met(oud.map, oud.soort, &oud.soort.commando(Some(&oud.id)), window, cx);
+        if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id) {
+            sessie.gesprek = Some(oud.id);
+        }
     }
 
     /// De sessies van de tab, per map: de hoofdmap eerst, dan de submappen.
@@ -446,9 +453,11 @@ impl Jera {
                         .id(("hervat", index))
                         .flex()
                         .items_center()
+                        .gap(px(t::GAP))
                         .h(px(t::H_RIJ))
                         .px(px(t::PAD))
                         .hover(|d| d.bg(rgb(th.sel)))
+                        .child(svg().data(oud.soort.icoon()).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
                         .child(div().flex_1().min_w_0().truncate().child(oud.titel.clone()))
                         .on_click(cx.listener(move |this, _, window, cx| this.hervat(index, window, cx))),
                 );

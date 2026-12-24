@@ -99,6 +99,8 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - **`statusLine`-commando:** krijgt bij elke wijziging JSON met `conversation_id`, `conversation_title`, `cwd`, `model`, `agent_state`, `tool_confirmation_pending` en `subagents` (d). Het staat alleen in `~/.gemini/antigravity-cli/settings.json`: Jera zou dan mijn instellingen moeten wijzigen.
 - **Hooks:** SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation, Stop. Geen hook voor toestemming (d).
 - **Oude sessies:** `agy conversations list` (tekst, geen JSON); de gesprekken staan in `~/.gemini/antigravity-cli/conversations` (d).
+  - Gemeten op 2026-12-25: `~/.gemini/antigravity-cli/conversation_summaries.db`, tabel `conversation_summaries` ✓: `conversation_id`, `title`, `workspace_uris` (JSON met `file://`-links), `last_modified_time`, `parent_conversation_id`. Van mijn 347 gesprekken hebben er 20 een titel; de andere lijken van `agy -p` te zijn.
+  - De database staat in de stand WAL. Na netjes afsluiten is er geen `-wal`, en dan opent `sqlite3 -readonly` hem niet (fout 14); met `file:…?immutable=1` wel ✓.
 - **Poorten:** `ANTIGRAVITY_CONVERSATION_ID` in de omgeving van een commando, gemeten op 2026-12-24 met 1.6.1 (`poorten.md`).
 - **Artifacts:** bestanden in de map van het gesprek, gemeten op 2026-12-24 (`poorten.md`).
 
@@ -112,7 +114,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 | OSC 7501 | vanaf 2.1.295 (`sessies.md`) | vanaf een versie tussen 0.154.0 en 0.172.0 ✓ | vanaf 1.4.0 (d) |
 | Naam | terminaltitel | terminaltitel ✓, `threads.name` ✓ | `agy conversations list` (d) |
 | Model | het gesprek (`message.model`) ✓ | `threads.model` ✓ | `statusLine` (d) |
-| Oude sessies | `projects/…/<id>.jsonl` | `threads` ✓ | `agy conversations list` (d) |
+| Oude sessies | `projects/…/<id>.jsonl` | `threads` ✓ | `conversation_summaries.db` ✓ |
 | Voortzetten | `claude --resume <id>` | `codex resume <id>` | `agy --resume <id>` (d) |
 | Poorten | `CLAUDE_CODE_SESSION_ID` | `CODEX_SESSION_ID` ✓ | `ANTIGRAVITY_CONVERSATION_ID` (`poorten.md`) |
 | Subagents | `subagents/` | `thread_spawn_edges` (g) | `statusLine` (d) |

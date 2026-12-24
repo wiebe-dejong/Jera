@@ -81,6 +81,18 @@ pub fn lees(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
     uit
 }
 
+/// De rijen van een vraag aan een database van een ander programma. Leeg als dat niet lukt.
+pub fn rijen(db: &Path, vraag: &str) -> Vec<Value> {
+    // Sloot het programma zijn database netjes af, dan is er geen `-wal`, en dan opent `-readonly`
+    // een database in de stand WAL niet. Met `immutable` wel; dat slaat een `-wal` juist over.
+    let wal = PathBuf::from(format!("{}-wal", db.display()));
+    let db = if wal.exists() { db.display().to_string() } else { format!("file:{}?immutable=1", db.display()) };
+    let Ok(antwoord) = Command::new("/usr/bin/sqlite3").args(["-readonly", "-json"]).arg(db).arg(vraag).output() else {
+        return Vec::new();
+    };
+    serde_json::from_slice(&antwoord.stdout).unwrap_or_default()
+}
+
 /// Wat een sessie van Gebo publiceerde. De eigen server van Gebo toont een artifact alleen met een
 /// wachtwoord, onder een link zonder adres; die telt niet mee.
 fn gebo(db: &Path, sessie: &str) -> Vec<Artifact> {
@@ -90,10 +102,7 @@ fn gebo(db: &Path, sessie: &str) -> Vec<Artifact> {
     let vraag = format!(
         "select id, url, title from artifact where session_id = '{sessie}' and url like 'http%' order by time_created"
     );
-    let Ok(antwoord) = Command::new("/usr/bin/sqlite3").args(["-readonly", "-json"]).arg(db).arg(vraag).output() else {
-        return Vec::new();
-    };
-    let rijen: Vec<Value> = serde_json::from_slice(&antwoord.stdout).unwrap_or_default();
+    let rijen = rijen(db, &vraag);
     let tekst = |rij: &Value, veld: &str| rij[veld].as_str().unwrap_or_default().to_string();
     rijen.iter().map(|rij| Artifact { url: tekst(rij, "url"), titel: tekst(rij, "title"), id: tekst(rij, "id") }).collect()
 }

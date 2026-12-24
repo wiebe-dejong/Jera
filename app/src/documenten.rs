@@ -8,6 +8,8 @@ mod markdown;
 mod pdf;
 mod tabel;
 
+pub use markdown::ontcijfer;
+
 use std::{
     path::{Path, PathBuf},
     sync::Arc,

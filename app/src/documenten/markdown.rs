@@ -93,7 +93,7 @@ fn pad(tekst: &str, map: &Path) -> PathBuf {
 }
 
 /// `%20` en dergelijke terug naar hun teken.
-fn ontcijfer(tekst: &str) -> String {
+pub fn ontcijfer(tekst: &str) -> String {
     let bytes = tekst.as_bytes();
     let mut uit = Vec::with_capacity(bytes.len());
     let mut i = 0;
