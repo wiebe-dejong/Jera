@@ -102,7 +102,7 @@ impl Jera {
         let Some(shell) = sessie.terminal.read(cx).pid else { return };
         let (map, root, titel) = (sessie.map.clone(), repo_root(&sessie.map), sessielijst::titel(sessie, cx));
         self.sessie_mut(id).into_iter().for_each(|s| s.klaarzetten = true);
-        let mislukt = t("Niet naar de laptop", "Not moved to the laptop");
+        let mislukt = t("Niet naar remote", "Not moved to remote");
         cx.spawn_in(window, async move |this, cx| {
             let klaar = {
                 let pc = pc.clone();
@@ -188,10 +188,10 @@ impl Jera {
     pub(super) fn wereldbol(&self, sessie: &Sessie, th: &Thema) -> Option<impl IntoElement> {
         let (kleur, woord) = match (&sessie.laptop, sessie.onderweg || sessie.klaarzetten) {
             (None, false) => return None,
-            (None, true) => (th.mute, t("naar de laptop", "moving to the laptop")),
+            (None, true) => (th.mute, t("naar remote", "moving to remote")),
             (Some(_), true) => (th.mute, t("komt terug", "coming back")),
-            (Some(_), false) if self.laptop_standen.is_some() => (th.ok, t("op de laptop", "on the laptop")),
-            (Some(_), false) => (th.bad, t("geen verbinding met de laptop", "no connection to the laptop")),
+            (Some(_), false) if self.laptop_standen.is_some() => (th.ok, t("op remote", "on remote")),
+            (Some(_), false) => (th.bad, t("geen verbinding met remote", "no connection to remote")),
         };
         Some(
             div()

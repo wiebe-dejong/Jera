@@ -527,7 +527,7 @@ impl Jera {
         // Een sessie op de laptop stopt niet hier: eerst terughalen, anders blijft haar werk daar.
         let (hier, onderweg) = (sessie.laptop.is_none(), sessie.onderweg);
         let laptop = match hier {
-            true => self.kan_naar_laptop(sessie).then_some((WERELDBOL, t("naar laptop", "move to laptop"))),
+            true => self.kan_naar_laptop(sessie).then_some((WERELDBOL, t("naar remote", "move to remote"))),
             false => Some((LAPTOP, t("haal terug", "bring back"))),
         };
         let vervang = match sessie.terminal.read(cx).getypt || !hier || onderweg {
