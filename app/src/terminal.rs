@@ -146,6 +146,9 @@ pub struct TerminalView {
     /// De linkerknop is ingedrukt na een klik in de terminal: de selectie volgt de muis,
     /// ook buiten het raster en buiten het venster.
     slepen: bool,
+    /// Het programma selecteert zelf (Codex, Gebo): het slepen gaat naar hem. De cel (kolom en
+    /// regel in beeld, vanaf 0) die hij het laatst kreeg.
+    doorgegeven: Option<(usize, usize)>,
     /// Waar de muis het laatst stond tijdens slepen.
     muis: Point<Pixels>,
     /// De terminal scrolt vanzelf, omdat de muis tijdens slepen boven of onder het raster staat.
@@ -214,6 +217,7 @@ impl TerminalView {
             cursor_aan: true,
             _knipper: Task::ready(()),
             slepen: false,
+            doorgegeven: None,
             muis: Point::default(),
             rolt: false,
             _rol: Task::ready(()),
@@ -369,6 +373,13 @@ impl TerminalView {
         cel_onder(&self.term.lock(), &metrics, position)
     }
 
+    /// De kolom en regel in beeld onder de muis, vanaf 0.
+    fn plek(&self, position: Point<Pixels>) -> Option<(usize, usize)> {
+        let (point, _) = self.cell_at(position)?;
+        let offset = self.term.lock().grid().display_offset() as i32;
+        Some((point.column.0, (point.line.0 + offset).max(0) as usize))
+    }
+
     /// De link onder de muis, als de muis boven het raster staat.
     fn link_onder(&self, position: Point<Pixels>) -> Option<Link> {
         let (point, _) = self.cell_at(position)?;
@@ -402,6 +413,19 @@ impl TerminalView {
             return;
         };
         self.alles = false;
+        self.slepen = true;
+        self.muis = event.position;
+        // Met ⇧ selecteert Jera zelf, zoals in andere terminals.
+        let mode = *self.term.lock().mode();
+        if vraagt_slepen(mode) && !event.modifiers.shift {
+            if let Some(cel) = self.plek(event.position) {
+                self.term.lock().selection = None;
+                self.doorgegeven = Some(cel);
+                self.write(muis_bytes(mode, 0, cel, false));
+            }
+            cx.notify();
+            return;
+        }
         // Eén klik: per teken. Twee: per woord. Drie: per regel.
         let kind = match event.click_count {
             2 => SelectionType::Semantic,
@@ -409,8 +433,6 @@ impl TerminalView {
             _ => SelectionType::Simple,
         };
         self.term.lock().selection = Some(Selection::new(kind, point, side));
-        self.slepen = true;
-        self.muis = event.position;
         cx.notify();
     }
 
@@ -433,6 +455,15 @@ impl TerminalView {
             return;
         }
         self.muis = event.position;
+        if let Some(van) = self.doorgegeven {
+            // Het programma scrolt zelf mee zolang de muis bij de rand staat.
+            let mode = *self.term.lock().mode();
+            if let Some(naar) = self.plek(event.position).filter(|naar| *naar != van && vraagt_slepen(mode)) {
+                self.doorgegeven = Some(naar);
+                self.write(sleep_bytes(mode, van, naar));
+            }
+            return;
+        }
         if let Some((point, side)) = self.cell_at(event.position) {
             if let Some(selection) = self.term.lock().selection.as_mut() {
                 selection.update(point, side);
@@ -460,6 +491,12 @@ impl TerminalView {
     }
 
     fn stop_slepen(&mut self) {
+        if let Some(cel) = self.doorgegeven.take() {
+            let mode = *self.term.lock().mode();
+            if vraagt_slepen(mode) {
+                self.write(muis_bytes(mode, 0, cel, true));
+            }
+        }
         self.slepen = false;
         self.rolt = false;
         self._rol = Task::ready(());
@@ -473,14 +510,8 @@ impl TerminalView {
         if lines == 0.0 {
             return;
         }
-        let (mode, offset) = {
-            let term = self.term.lock();
-            (*term.mode(), term.grid().display_offset() as i32)
-        };
-        let cel = self
-            .cell_at(event.position)
-            .map(|(p, _)| (p.column.0, (p.line.0 + offset).max(0) as usize))
-            .unwrap_or((0, 0));
+        let mode = *self.term.lock().mode();
+        let cel = self.plek(event.position).unwrap_or((0, 0));
         match wiel_bytes(mode, lines > 0.0, lines.abs() as usize, cel) {
             Some(bytes) => self.write(bytes),
             None => {
@@ -603,22 +634,44 @@ fn rol_tik<T: EventListener>(term: &mut Term<T>, metrics: &Metrics, muis: Point<
     true
 }
 
+/// Of het programma het slepen met de muis wil volgen: dan selecteert het zelf.
+fn vraagt_slepen(mode: TermMode) -> bool {
+    mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
+}
+
+/// Eén muisbericht: `knop` ingedrukt of losgelaten op `cel` (vanaf 0, het bericht telt vanaf 1).
+fn muis_bytes(mode: TermMode, knop: u8, cel: (usize, usize), los: bool) -> Vec<u8> {
+    let (col, row) = (cel.0 + 1, cel.1 + 1);
+    if mode.contains(TermMode::SGR_MOUSE) {
+        return format!("\x1b[<{knop};{col};{row}{}", if los { 'm' } else { 'M' }).into_bytes();
+    }
+    // De oude vorm: elk getal plus 32 in één byte, een plek dus hoogstens 223. Loslaten is knop 3.
+    let knop = if los { 3 } else { knop };
+    vec![0x1b, b'[', b'M', 32 + knop, 32 + col.min(223) as u8, 32 + row.min(223) as u8]
+}
+
+/// Het slepen van `van` naar `naar`, met elke regel ertussen: Gebo en OpenCode scrollen pas mee
+/// als de muis over de regels bij de rand kwam, en een snelle muis slaat die over.
+fn sleep_bytes(mode: TermMode, van: (usize, usize), naar: (usize, usize)) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut row = van.1;
+    loop {
+        row = if row < naar.1 { row + 1 } else { row.saturating_sub(1).max(naar.1) };
+        // Knop 32 is een beweging met de linkerknop ingedrukt.
+        bytes.extend(muis_bytes(mode, 32, (naar.0, row), false));
+        if row == naar.1 {
+            return bytes;
+        }
+    }
+}
+
 /// Wat het wieltje stuurt, `aantal` regels omhoog of omlaag met de muis boven `cel` (kolom en
 /// regel in beeld, vanaf 0): de bytes voor het programma, of niets als de eigen geschiedenis
 /// moet scrollen. Volgens xterm (ctlseqs, "Mouse Tracking" en "Alternate Scroll Mode").
 fn wiel_bytes(mode: TermMode, omhoog: bool, aantal: usize, cel: (usize, usize)) -> Option<Vec<u8>> {
     if mode.intersects(TermMode::MOUSE_MODE) {
-        // Het programma vraagt zelf om de muis (Codex): het wieltje gaat als knop 64 of 65 naar hem,
-        // met de plek vanaf 1.
-        let (col, row) = (cel.0 + 1, cel.1 + 1);
-        let knop = if omhoog { 64 } else { 65 };
-        let bericht = if mode.contains(TermMode::SGR_MOUSE) {
-            format!("\x1b[<{knop};{col};{row}M").into_bytes()
-        } else {
-            // De oude vorm: elk getal plus 32 in één byte, een plek dus hoogstens 223.
-            vec![0x1b, b'[', b'M', 32 + knop, 32 + col.min(223) as u8, 32 + row.min(223) as u8]
-        };
-        return Some(bericht.repeat(aantal));
+        // Het programma vraagt zelf om de muis (Codex): het wieltje gaat als knop 64 of 65 naar hem.
+        return Some(muis_bytes(mode, if omhoog { 64 } else { 65 }, cel, false).repeat(aantal));
     }
     if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
         // Een volledig scherm zonder muis (less, Antigravity): het wieltje wordt pijltjes,
@@ -1155,6 +1208,21 @@ mod tests {
         assert_eq!(wiel_bytes(TermMode::ALT_SCREEN, true, 1, (0, 0)), None);
         assert_eq!(wiel_bytes(TermMode::default(), true, 1, (0, 0)), None);
         assert_eq!(wiel_bytes(*term("", 80).mode(), false, 1, (0, 0)), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn slepen_naar_het_programma() {
+        let sgr = TermMode::ALT_SCREEN | TermMode::MOUSE_DRAG | TermMode::SGR_MOUSE;
+        assert!(vraagt_slepen(sgr));
+        assert!(!vraagt_slepen(TermMode::ALT_SCREEN | TermMode::MOUSE_REPORT_CLICK));
+        assert!(!vraagt_slepen(TermMode::default()));
+        assert_eq!(muis_bytes(sgr, 0, (4, 9), false), b"\x1b[<0;5;10M");
+        assert_eq!(muis_bytes(sgr, 0, (4, 9), true), b"\x1b[<0;5;10m");
+        assert_eq!(muis_bytes(TermMode::MOUSE_DRAG, 0, (4, 9), true), vec![0x1b, b'[', b'M', 35, 37, 42]);
+        // Elke regel ertussen, omlaag en omhoog; op dezelfde regel één bericht.
+        assert_eq!(sleep_bytes(sgr, (0, 1), (4, 3)), b"\x1b[<32;5;3M\x1b[<32;5;4M");
+        assert_eq!(sleep_bytes(sgr, (0, 2), (4, 0)), b"\x1b[<32;5;2M\x1b[<32;5;1M");
+        assert_eq!(sleep_bytes(sgr, (0, 2), (4, 2)), b"\x1b[<32;5;3M");
     }
 
     /// Een raster van 5 regels op y 12, regels van 20 px: van 12 tot 112.
