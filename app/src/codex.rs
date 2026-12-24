@@ -40,15 +40,19 @@ pub fn gesprek(begin: &str) -> Option<String> {
     gesprek_in(&crate::thuis().join(".codex/sessions"), begin)
 }
 
-fn gesprek_in(map: &Path, begin: &str) -> Option<String> {
+/// Het bestand van het gesprek waarvan het id zo begint.
+pub fn pad_in(map: &Path, begin: &str) -> Option<PathBuf> {
     let mappen = |map: PathBuf| std::fs::read_dir(map).into_iter().flatten().flatten().map(|deel| deel.path());
     // Jaar, maand, dag, en daarin `rollout-2026-12-24T17-08-28-<id>.jsonl`.
-    let pad = mappen(map.to_path_buf()).flat_map(mappen).flat_map(mappen).flat_map(mappen).find(|pad| {
+    mappen(map.to_path_buf()).flat_map(mappen).flat_map(mappen).flat_map(mappen).find(|pad| {
         let naam = pad.file_name().unwrap_or_default().to_string_lossy();
         naam.strip_prefix("rollout-").and_then(|rest| rest.get(20..)).is_some_and(|id| id.starts_with(begin))
-    })?;
+    })
+}
+
+fn gesprek_in(map: &Path, begin: &str) -> Option<String> {
     let mut kop = String::new();
-    BufReader::new(File::open(pad).ok()?).read_line(&mut kop).ok()?;
+    BufReader::new(File::open(pad_in(map, begin)?).ok()?).read_line(&mut kop).ok()?;
     let kop: serde_json::Value = serde_json::from_str(&kop).ok()?;
     let kop = &kop["payload"];
     let id = if kop["source"]["subagent"].is_null() { &kop["id"] } else { &kop["session_id"] };

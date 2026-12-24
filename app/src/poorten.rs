@@ -5,10 +5,14 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command,
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
 use crate::claude;
+use crate::venster::Soort;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Poort {
@@ -18,8 +22,8 @@ pub struct Poort {
     pub commando: String,
     /// De map waaruit het proces is gestart.
     pub map: PathBuf,
-    /// Het id van de Claude-sessie die het startte. Dat blijft hetzelfde als het gesprek
-    /// wordt voortgezet, ook na een herstart van Jera.
+    /// De sessie die het startte: het kenmerk van een terminal in Jera, of het id van het gesprek.
+    /// Dat laatste blijft hetzelfde als het gesprek wordt voortgezet, ook na een herstart van Jera.
     pub sessie: Option<String>,
 }
 
@@ -30,12 +34,23 @@ pub struct Browser {
     pub sessie: Option<String>,
 }
 
+/// Een terminal van Jera die nu draait.
+pub struct Terminal {
+    /// Zie `kenmerk`.
+    pub kenmerk: String,
+    pub soort: Soort,
+    pub shell: u32,
+    pub map: PathBuf,
+    /// Het id van het gesprek van Codex, Antigravity of Gebo erin. Dat van Claude Code staat in zijn sessiebestand.
+    pub gesprek: Option<String>,
+}
+
 /// Wat er nu draait.
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Stand {
     pub poorten: Vec<Poort>,
     pub browsers: Vec<Browser>,
-    /// De Claude-sessies die draaien: sessie-id naar het pid van de ouder van Claude en de naam uit het sessiebestand.
+    /// De sessies die draaien: kenmerk of gesprek-id naar het pid van de shell en, bij Claude, de naam uit het sessiebestand.
     pub sessies: HashMap<String, (u32, String)>,
     /// De map waarin elke sessie hierboven liep, ook die niet meer draaien.
     pub mappen: HashMap<String, PathBuf>,
@@ -45,6 +60,17 @@ impl Stand {
     /// Hoort `sessie` bij een sessie die niet meer draait.
     pub fn wees(&self, sessie: &Option<String>) -> bool {
         sessie.as_ref().is_some_and(|id| !self.sessies.contains_key(id))
+    }
+
+    /// De pids met een poort en de namen van de agent-browsers van de sessie in de terminal met deze shell.
+    pub fn van_shell(&self, shell: u32) -> (HashSet<u32>, HashSet<String>) {
+        let hoort = |sessie: &Option<String>| {
+            sessie.as_ref().and_then(|id| self.sessies.get(id)).is_some_and(|(s, _)| *s == shell)
+        };
+        (
+            self.poorten.iter().filter(|p| hoort(&p.sessie)).map(|p| p.pid).collect(),
+            self.browsers.iter().filter(|b| hoort(&b.sessie)).map(|b| b.naam.clone()).collect(),
+        )
     }
 
     /// Liep `sessie` in het project in `root`.
@@ -71,23 +97,134 @@ fn browsermap() -> PathBuf {
     crate::thuis().join(".agent-browser")
 }
 
-pub fn lees() -> Stand {
+/// De variabele met het kenmerk in de omgeving van elke terminal van Jera. Alles wat daarin start
+/// erft hem, ook als het loskomt van zijn ouder.
+pub const VARIABELE: &str = "JERA_SESSIE";
+
+/// Een nieuw kenmerk voor een terminal in `map`: het pid van Jera, een volgnummer en de map, zoals
+/// `812-3:/Users/x/webshop`. Zonder spaties, want `ps` zet er een tussen twee variabelen.
+pub fn kenmerk(map: &Path) -> String {
+    static VOLGENDE: AtomicU32 = AtomicU32::new(0);
+    let map = map.to_string_lossy().replace('%', "%25").replace(' ', "%20");
+    format!("{}-{}:{map}", std::process::id(), VOLGENDE.fetch_add(1, Ordering::Relaxed))
+}
+
+/// De map in een kenmerk. Een gesprek-id is geen kenmerk.
+fn map_in(kenmerk: &str) -> Option<PathBuf> {
+    let (_, map) = kenmerk.split_once(':')?;
+    Some(PathBuf::from(map.replace("%20", " ").replace("%25", "%")))
+}
+
+/// Het gesprek-id dat elk programma meegeeft aan de commando's die het draait.
+const GESPREKKEN: [&str; 4] =
+    ["CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "OPENCODE_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
+
+/// Wat er van de sessie in de omgeving van een proces staat.
+#[derive(Clone, PartialEq, Default, Debug)]
+struct Omgeving {
+    kenmerk: Option<String>,
+    /// In de volgorde van `GESPREKKEN`.
+    gesprekken: [Option<String>; 4],
+}
+
+impl Omgeving {
+    /// Uit een regel van `ps -E`: het commando met daarachter de variabelen. Leeg als er niets van een sessie in staat.
+    fn uit(regel: &str) -> Option<Self> {
+        let waarde = |naam: &str| {
+            let na = regel.split(&format!(" {naam}=")).nth(1)?;
+            na.split(char::is_whitespace).next().filter(|w| !w.is_empty()).map(str::to_string)
+        };
+        let uit = Self { kenmerk: waarde(VARIABELE), gesprekken: GESPREKKEN.map(waarde) };
+        (uit != Self::default()).then_some(uit)
+    }
+
+    /// De sessie die hierbij hoort. Eerst de terminal, want een gesprek-id kan van een programma
+    /// eromheen komen; daarna een gesprek dat ik na een herstart voortzette.
+    fn sessie(&self, sessies: &HashMap<String, (u32, String)>, ouders: &HashMap<u32, u32>) -> Option<String> {
+        let ids = self.kenmerk.iter().chain(self.gesprekken.iter().flatten());
+        if let Some(id) = ids.into_iter().find(|id| sessies.contains_key(*id)) {
+            return Some(id.clone());
+        }
+        // Een terminal van een andere Jera die nog draait, zoals de test-Jera: die is niet gestopt.
+        let jera = self.kenmerk.as_ref().and_then(|k| k.split_once('-')?.0.parse::<u32>().ok());
+        if jera.is_some_and(|pid| pid != std::process::id() && ouders.contains_key(&pid)) {
+            return None;
+        }
+        // De sessie is gestopt. Van Codex, Gebo en Antigravity buiten Jera is dat niet te weten.
+        self.gesprekken[0].clone().or_else(|| self.kenmerk.clone())
+    }
+}
+
+/// De sessie die `pid` startte. Een proces dat zijn naam overschrijft (zoals next-server) wist zijn
+/// omgeving, en die van een programma van macOS (zoals zsh) toont `ps` niet; dan telt een ouder,
+/// tot en met de shell van de terminal of Claude Code zelf (`stam`).
+fn herkomst(
+    pid: u32,
+    ouders: &HashMap<u32, u32>,
+    stam: &HashMap<u32, String>,
+    omgeving: &HashMap<u32, Omgeving>,
+    commandos: &HashMap<u32, String>,
+    sessies: &HashMap<String, (u32, String)>,
+) -> Option<String> {
+    for p in boven(pid, ouders) {
+        if commandos.get(&p).is_some_and(|c| is_app(c)) {
+            return None;
+        }
+        if let Some(id) = stam.get(&p) {
+            return Some(id.clone());
+        }
+        if let Some(omgeving) = omgeving.get(&p) {
+            return omgeving.sessie(sessies, ouders);
+        }
+    }
+    None
+}
+
+/// Een app die vanuit een sessie is geopend (zoals Raycast) erft de omgeving ook, maar is geen server
+/// van die sessie. Python draait zelf vanuit `Python.framework/…/Python.app`, en is geen app.
+fn is_app(commando: &str) -> bool {
+    commando.contains(".app/Contents/") && !commando.contains("/Python.app/Contents/")
+}
+
+/// Een programma dat in een sessie draait, luistert zelf ook: Codex, `gebo serve`, Antigravity.
+fn is_programma(commando: &str) -> bool {
+    const PROGRAMMAS: [&str; 7] = ["claude", "codex", "gebo", "opencode", "opencode.exe", "opencode-pty", "antigravity"];
+    let naam = commando.split_whitespace().next().and_then(|c| c.rsplit('/').next());
+    naam.is_some_and(|naam| PROGRAMMAS.contains(&naam))
+}
+
+/// Luisteren een proces en zijn ouder op dezelfde poort (zoals een server met werkers), dan telt de ouder.
+fn zonder_werkers(luistert: Vec<(u32, u16)>, ouders: &HashMap<u32, u32>) -> Vec<(u32, u16)> {
+    let alle: HashSet<(u32, u16)> = luistert.iter().copied().collect();
+    luistert.into_iter().filter(|(pid, nummer)| !boven(*pid, ouders).skip(1).any(|p| alle.contains(&(p, *nummer)))).collect()
+}
+
+/// Leest wat er draait, met de `terminals` van Jera.
+pub fn lees(terminals: &[Terminal]) -> Stand {
     let ouders = ouders();
-    let mut claude_pids = HashSet::new();
+    let mut stam = HashMap::new();
     let mut sessiemappen = HashMap::new();
-    let sessies: HashMap<String, (u32, String)> = claude::sessies()
+    let mut sessies: HashMap<String, (u32, String)> = claude::sessies()
         .into_iter()
         .filter_map(|json| {
             let pid = json["pid"].as_u64()? as u32;
             let ouder = *ouders.get(&pid)?;
-            claude_pids.insert(pid);
             let id = json["sessionId"].as_str()?.to_string();
+            stam.insert(pid, id.clone());
             if let Some(cwd) = json["cwd"].as_str() {
                 sessiemappen.insert(id.clone(), PathBuf::from(cwd));
             }
             Some((id, (ouder, json["name"].as_str().unwrap_or_default().to_string())))
         })
         .collect();
+    let claude_pids: HashSet<u32> = stam.keys().copied().collect();
+    for terminal in terminals {
+        stam.insert(terminal.shell, terminal.kenmerk.clone());
+        for id in std::iter::once(&terminal.kenmerk).chain(&terminal.gesprek) {
+            sessies.insert(id.clone(), (terminal.shell, String::new()));
+            sessiemappen.insert(id.clone(), terminal.map.clone());
+        }
+    }
 
     let browsers: Vec<(String, u32)> = std::fs::read_dir(browsermap())
         .into_iter()
@@ -112,30 +249,20 @@ pub fn lees() -> Stand {
         .filter(|(pid, _)| !boven(*pid, &ouders).any(|p| browser_pids.contains(&p)))
         .collect();
 
-    // Het sessie-id staat in de omgeving van het proces. Een proces dat zijn naam overschrijft
-    // (zoals next-server) wist die; dan staat hij bij een ouder.
     let mut rij: Vec<u32> = luistert.iter().map(|(pid, _)| *pid).chain(browser_pids.iter().copied()).collect();
     rij.extend(rij.clone().iter().flat_map(|pid| boven(*pid, &ouders).skip(1)));
     rij.sort();
     rij.dedup();
-    let omgeving = sessie_ids(&rij);
+    let omgeving = omgevingen(&rij);
     let commandos = commandos(&rij);
-    // Een app die vanuit een sessie is geopend (zoals Raycast) erft het sessienummer ook,
-    // maar is geen server van die sessie.
-    let van = |pid: u32| {
-        for p in boven(pid, &ouders) {
-            if commandos.get(&p).is_some_and(|c| c.contains(".app/Contents/")) {
-                return None;
-            }
-            if let Some(id) = omgeving.get(&p) {
-                return Some(id.clone());
-            }
-        }
-        None
-    };
+    let van = |pid: u32| herkomst(pid, &ouders, &stam, &omgeving, &commandos, &sessies);
+
+    let luistert: Vec<(u32, u16)> =
+        luistert.into_iter().filter(|(pid, _)| !commandos.get(pid).is_some_and(|c| is_programma(c))).collect();
+    let luistert = zonder_werkers(luistert, &ouders);
 
     // De poorten van macOS zelf (AirPlay in ControlCenter, rapportd) en van een app (Raycast
-    // Backend, met Raycast als ouder) horen er ook niet bij, ook niet onder Alles. Niet op
+    // Backend, met Raycast als ouder) horen er ook niet bij, tenzij een sessie ze startte. Niet op
     // `.app/` zoeken: Python draait zelf vanuit `Python.framework/…/Python.app`.
     let apps = crate::thuis().join("Applications/");
     let mac = ["/Applications/", "/System/", "/usr/libexec/", "/usr/sbin/", &apps.to_string_lossy()].map(String::from);
@@ -148,7 +275,7 @@ pub fn lees() -> Stand {
         false => HashMap::new(),
     };
     let luistert: Vec<(u32, u16)> =
-        luistert.into_iter().filter(|(pid, nummer)| docker.contains_key(nummer) || !draait_uit(*pid, &mac)).collect();
+        luistert.into_iter().filter(|(pid, nummer)| docker.contains_key(nummer) || van(*pid).is_some() || !draait_uit(*pid, &mac)).collect();
 
     let pids: Vec<u32> = luistert.iter().map(|(pid, _)| *pid).collect();
     let mappen = mappen(&pids);
@@ -171,14 +298,14 @@ pub fn lees() -> Stand {
         browsers.into_iter().map(|(naam, pid)| Browser { naam, pid, sessie: van(pid) }).collect();
     browsers.sort_by(|a, b| a.naam.cmp(&b.naam));
 
-    // De map van een sessie die niet meer draait, staat in haar gesprek.
+    // De map van een sessie die niet meer draait, staat in haar kenmerk of haar gesprek.
     let mut gelezen = MAPPEN.lock().unwrap();
     let wezen = poorten.iter().map(|p| &p.sessie).chain(browsers.iter().map(|b| &b.sessie)).flatten();
     for id in wezen.filter(|id| !sessiemappen.contains_key(*id)).cloned().collect::<Vec<_>>() {
         let map = match gelezen.iter().find(|(i, _)| *i == id) {
             Some((_, map)) => map.clone(),
             None => {
-                let map = claude::map_van(&id);
+                let map = map_in(&id).or_else(|| claude::map_van(&id));
                 gelezen.push((id.clone(), map.clone()));
                 map
             }
@@ -247,19 +374,16 @@ fn luisteraars() -> Vec<(u32, u16)> {
     uit
 }
 
-/// `CLAUDE_CODE_SESSION_ID` uit de omgeving van deze processen.
-fn sessie_ids(pids: &[u32]) -> HashMap<u32, String> {
+/// Wat er van een sessie in de omgeving van deze processen staat.
+fn omgevingen(pids: &[u32]) -> HashMap<u32, Omgeving> {
     if pids.is_empty() {
         return HashMap::new();
     }
-    let lijst = lijst(pids);
-    uitvoer("ps", &["-E", "-ww", "-o", "pid=,command=", "-p", &lijst])
+    uitvoer("ps", &["-E", "-ww", "-o", "pid=,command=", "-p", &lijst(pids)])
         .lines()
         .filter_map(|regel| {
-            let regel = regel.trim_start();
             let pid = regel.split_whitespace().next()?.parse().ok()?;
-            let na = regel.split(" CLAUDE_CODE_SESSION_ID=").nth(1)?;
-            Some((pid, na.split_whitespace().next()?.to_string()))
+            Some((pid, Omgeving::uit(regel)?))
         })
         .collect()
 }
@@ -377,7 +501,7 @@ pub fn plaatje(naam: &str) -> Option<image::RgbaImage> {
 
 #[cfg(test)]
 mod tests {
-    use super::kort;
+    use super::*;
 
     #[test]
     fn commando_kort() {
@@ -386,5 +510,157 @@ mod tests {
         assert_eq!(kort("python3.13 -m http.server 8798"), "http.server 8798");
         assert_eq!(kort("/opt/homebrew/opt/postgresql@16/bin/postgres -D /var"), "postgres -D /var");
         assert_eq!(kort("next-server (v15)"), "next-server (v15)");
+    }
+
+    /// Een andere Jera die draait, en een die gestopt is.
+    const ANDERE: u32 = 70;
+    const WEG: u32 = 71;
+
+    /// Twee terminals in dezelfde map: 100 met Codex (101), 200 met Claude Code (201). Jera is 50.
+    struct Proef {
+        ouders: HashMap<u32, u32>,
+        stam: HashMap<u32, String>,
+        sessies: HashMap<String, (u32, String)>,
+        omgeving: HashMap<u32, Omgeving>,
+        commandos: HashMap<u32, String>,
+    }
+
+    fn proef() -> Proef {
+        let sessie = |id: &str, shell| (id.to_string(), (shell, String::new()));
+        Proef {
+            ouders: HashMap::from([(50, 1), (ANDERE, 1), (100, 50), (101, 100), (200, 50), (201, 200)]),
+            stam: HashMap::from([(100, "k1".into()), (200, "k2".into()), (201, "claude-2".into())]),
+            sessies: HashMap::from([sessie("k1", 100), sessie("codex-1", 100), sessie("k2", 200), sessie("claude-2", 200)]),
+            omgeving: HashMap::new(),
+            commandos: HashMap::from([(50, "/Applications/Jera.app/Contents/MacOS/Jera".into())]),
+        }
+    }
+
+    impl Proef {
+        /// Een proces met deze ouder en deze variabelen.
+        fn met(mut self, pid: u32, ouder: u32, variabelen: &str) -> Self {
+            self.ouders.insert(pid, ouder);
+            if let Some(omgeving) = Omgeving::uit(&format!("{pid} node server.js PATH=/bin {variabelen} HOME=/x")) {
+                self.omgeving.insert(pid, omgeving);
+            }
+            self
+        }
+
+        fn van(&self, pid: u32) -> Option<String> {
+            herkomst(pid, &self.ouders, &self.stam, &self.omgeving, &self.commandos, &self.sessies)
+        }
+    }
+
+    #[test]
+    fn losgekomen_proces_houdt_zijn_sessie() {
+        for gesprek in ["CODEX_SESSION_ID=x", "OPENCODE_SESSION_ID=x", "ANTIGRAVITY_CONVERSATION_ID=x", "CLAUDE_CODE_SESSION_ID=x", ""] {
+            assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE=k1 {gesprek}")).van(300).as_deref(), Some("k1"), "{gesprek}");
+        }
+    }
+
+    #[test]
+    fn twee_sessies_in_dezelfde_map() {
+        let p = proef().met(300, 1, "JERA_SESSIE=k1").met(301, 1, "JERA_SESSIE=k2 CLAUDE_CODE_SESSION_ID=claude-2");
+        assert_eq!((p.van(300).as_deref(), p.van(301).as_deref()), (Some("k1"), Some("k2")));
+    }
+
+    #[test]
+    fn gewiste_omgeving_telt_de_ouder() {
+        // next-server onder next dev, dat losgekomen is.
+        let p = proef().met(300, 1, "JERA_SESSIE=k1").met(301, 300, "");
+        assert_eq!(p.van(301).as_deref(), Some("k1"));
+        // Niets in de keten heeft een omgeving, tot de shell of Claude Code.
+        assert_eq!(proef().met(300, 101, "").van(300).as_deref(), Some("k1"));
+        assert_eq!(proef().met(300, 201, "").van(300).as_deref(), Some("claude-2"));
+        // Losgekomen en gewist: niet te weten.
+        assert_eq!(proef().met(300, 1, "").van(300), None);
+    }
+
+    #[test]
+    fn na_een_herstart_van_jera() {
+        // Het gesprek gaat verder in een nieuwe terminal.
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x CLAUDE_CODE_SESSION_ID=claude-2")).van(300).as_deref(), Some("claude-2"));
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x CODEX_SESSION_ID=codex-1")).van(300).as_deref(), Some("codex-1"));
+        // Niet verder: een gestopte sessie.
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x")).van(300), Some(format!("{WEG}-0:/x")));
+        assert_eq!(proef().met(300, 1, "CLAUDE_CODE_SESSION_ID=oud").van(300).as_deref(), Some("oud"));
+    }
+
+    #[test]
+    fn van_buiten_deze_jera_is_niet_gestopt() {
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={ANDERE}-0:/x CLAUDE_CODE_SESSION_ID=oud")).van(300), None);
+        assert_eq!(proef().met(300, 1, "CODEX_SESSION_ID=elders").van(300), None);
+    }
+
+    #[test]
+    fn app_is_geen_server_van_een_sessie_python_wel() {
+        let mut p = proef().met(300, 1, "JERA_SESSIE=k1");
+        p.commandos.insert(300, "/Applications/Raycast.app/Contents/MacOS/Raycast".into());
+        assert_eq!(p.van(300), None);
+        p.commandos.insert(300, "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python -m http.server".into());
+        assert_eq!(p.van(300).as_deref(), Some("k1"));
+    }
+
+    #[test]
+    fn server_van_het_programma_zelf() {
+        for eigen in [
+            "/Users/x/.local/bin/gebo serve --stdio --port 0",
+            "/opt/homebrew/lib/node_modules/@openai/codex/vendor/aarch64-apple-darwin/bin/codex --no-daemon",
+            "/opt/homebrew/Caskroom/antigravity-cli/1.6.1,58/antigravity --settings {}",
+            "/Users/x/.cache/opencode/bin/opencode-pty/0.6.1/opencode-pty daemon",
+        ] {
+            assert!(is_programma(eigen), "{eigen}");
+        }
+        assert!(!is_programma("node /x/gebo/node_modules/.bin/vite"));
+    }
+
+    #[test]
+    fn werkers_op_dezelfde_poort_tellen_een_keer() {
+        let ouders = HashMap::from([(10, 1), (11, 10), (12, 11), (20, 1)]);
+        let luistert = vec![(10, 8000), (11, 8000), (12, 8000), (12, 9000), (20, 8000)];
+        assert_eq!(zonder_werkers(luistert, &ouders), [(10, 8000), (12, 9000), (20, 8000)]);
+    }
+
+    #[test]
+    fn kenmerk_met_de_map() {
+        let map = Path::new("/Users/x/100% mijn%20map");
+        let (een, twee) = (kenmerk(map), kenmerk(map));
+        assert_ne!(een, twee);
+        assert!(!een.contains(' '));
+        assert_eq!(map_in(&een).as_deref(), Some(map));
+        assert_eq!(map_in("ses_1"), None);
+    }
+
+    /// Echt: een server die loskomt van de shell die hem startte.
+    #[test]
+    fn losgekomen_server_echt() {
+        let map = std::env::temp_dir();
+        let terminal = |shell| Terminal { kenmerk: kenmerk(&map), soort: Soort::Codex, shell, map: map.clone(), gesprek: None };
+        // Geen echte shells: het kenmerk in de omgeving moet het doen.
+        let terminals = [terminal(u32::MAX - 1), terminal(u32::MAX)];
+        let server = "import socket,time\ns=socket.create_server(('127.0.0.1',0))\nprint(s.getsockname()[1],flush=True)\ntime.sleep(20)";
+        let mut shell = Command::new("/bin/zsh")
+            .args(["-fc", "/usr/bin/python3 -c \"$SERVER\" & echo $!"])
+            .env("SERVER", server)
+            .env(VARIABELE, &terminals[1].kenmerk)
+            .env_remove(GESPREKKEN[0])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut regels = std::io::BufRead::lines(std::io::BufReader::new(shell.stdout.take().unwrap()));
+        let mut getal = || regels.next().unwrap().unwrap().parse::<u32>().unwrap();
+        let (pid, nummer) = (getal(), getal() as u16);
+        shell.wait().unwrap();
+
+        let sessie = |stand: &Stand| stand.poorten.iter().find(|p| p.nummer == nummer).map(|p| p.sessie.clone());
+        let nu = lees(&terminals);
+        let daarna = lees(&terminals[..1]);
+        stop(pid);
+        assert_eq!(sessie(&nu), Some(Some(terminals[1].kenmerk.clone())));
+        assert_eq!(nu.van_shell(u32::MAX).0, HashSet::from([pid]));
+        assert!(nu.van_shell(u32::MAX - 1).0.is_empty());
+        // De terminal is dicht: de server hoort bij een gestopte sessie van dit project.
+        let id = sessie(&daarna).unwrap();
+        assert!(daarna.wees(&id) && daarna.van_project(id.as_deref(), &map));
     }
 }

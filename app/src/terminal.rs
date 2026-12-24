@@ -130,6 +130,8 @@ pub struct TerminalView {
     pub title: String,
     /// Het pid van de shell die het programma start. Leeg als de terminal niet is gestart.
     pub pid: Option<u32>,
+    /// Staat in de omgeving van alles wat in deze terminal start, zie `poorten::kenmerk`.
+    pub kenmerk: String,
     gemeld: Arc<Mutex<Gemeld>>,
     /// Ik heb in deze terminal getypt of geplakt.
     pub getypt: bool,
@@ -160,6 +162,7 @@ impl TerminalView {
         let grid = Grid { cols: 100, rows: 30 };
         let term = Arc::new(FairMutex::new(Term::new(Config::default(), &grid, proxy.clone())));
 
+        let kenmerk = crate::poorten::kenmerk(&dir);
         // Via de eigen shell, zodat `claude` hetzelfde doet als in de terminal.
         let options = tty::Options {
             shell: Some(tty::Shell::new("/bin/zsh".into(), shell_args(command))),
@@ -168,6 +171,7 @@ impl TerminalView {
             env: HashMap::from([
                 ("TERM".into(), "xterm-256color".into()),
                 ("COLORTERM".into(), "truecolor".into()),
+                (crate::poorten::VARIABELE.into(), kenmerk.clone()),
             ]),
         };
         let size = WindowSize { num_lines: 30, num_cols: 100, cell_width: 8, cell_height: 16 };
@@ -201,6 +205,7 @@ impl TerminalView {
             focus: cx.focus_handle(),
             title: String::new(),
             pid,
+            kenmerk,
             gemeld,
             getypt: false,
             scroll_rest: 0.0,

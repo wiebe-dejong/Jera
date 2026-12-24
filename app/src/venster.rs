@@ -153,8 +153,8 @@ const START_DUUR: Duration = Duration::from_secs(3);
 const POORTEN_ELKE: Duration = Duration::from_secs(2);
 /// Zo lang staat het kaartje met het gekopieerde pad in de kolom.
 const KAARTJE_DUUR: Duration = Duration::from_secs(5);
-/// Zolang het paneel open is, een nieuw plaatje van elke agent-browser na zoveel keer lezen.
-const PLAATJE_RONDES: u64 = 2;
+/// Zolang het paneel open is, komt er zo vaak een nieuw plaatje van elke agent-browser.
+const PLAATJE_ELKE: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stand {
@@ -480,17 +480,20 @@ impl Jera {
         })
         .detach();
         Self::volg_poorten(window, cx);
+        Self::volg_plaatjes(window, cx);
         Self::volg_laptop(cx);
     }
 
-    /// Leest de poorten en agent-browsers, steeds opnieuw. Zolang het paneel open is, ook
-    /// een plaatje van elke agent-browser.
+    /// Leest de poorten en agent-browsers, steeds opnieuw.
     fn volg_poorten(window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
-            for ronde in 0u64.. {
-                let (stand, gepubliceerd) =
-                    cx.background_executor().spawn(async { (poorten::lees(), artifacts::lees()) }).await;
-                let Ok(namen) = this.update_in(cx, |this, window, cx| {
+            loop {
+                let Ok(terminals) = this.update(cx, |this, cx| this.terminals(cx)) else { break };
+                let (stand, gepubliceerd) = cx
+                    .background_executor()
+                    .spawn(async move { (poorten::lees(&terminals), artifacts::lees(&terminals)) })
+                    .await;
+                let klaar = this.update_in(cx, |this, window, cx| {
                     if this.poorten != stand {
                         this.poorten = stand;
                         cx.notify();
@@ -508,42 +511,56 @@ impl Jera {
                             cx.drop_image(beeld, Some(window));
                         }
                     }
-                    match this.poorten_open && ronde % PLAATJE_RONDES == 0 {
-                        true => this.poorten.browsers.iter().map(|b| b.naam.clone()).collect(),
-                        false => Vec::new(),
-                    }
-                }) else {
+                });
+                if klaar.is_err() {
                     break;
-                };
-                if !namen.is_empty() {
-                    let beelden: Vec<(String, Arc<RenderImage>)> = cx
-                        .background_executor()
-                        .spawn(async move {
-                            namen
-                                .into_iter()
-                                .filter_map(|naam| {
-                                    let beeld = poorten::plaatje(&naam)?;
-                                    Some((naam, Arc::new(RenderImage::new(vec![image::Frame::new(beeld)]))))
-                                })
-                                .collect()
-                        })
-                        .await;
-                    let klaar = this.update_in(cx, |this, window, cx| {
-                        for (naam, beeld) in beelden {
-                            if let Some(oud) = this.plaatjes.insert(naam, beeld) {
-                                cx.drop_image(oud, Some(window));
-                            }
-                        }
-                        cx.notify();
-                    });
-                    if klaar.is_err() {
-                        break;
-                    }
                 }
                 cx.background_executor().timer(POORTEN_ELKE).await;
             }
         })
         .detach();
+    }
+
+    /// Zolang het paneel open is, steeds een nieuw plaatje van elke agent-browser. Los van
+    /// `volg_poorten`: een browser die niet antwoordt houdt de lijst anders op.
+    fn volg_plaatjes(window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let namen = this.update(cx, |this, _| match this.poorten_open {
+                    true => this.poorten.browsers.iter().map(|b| b.naam.clone()).collect(),
+                    false => Vec::new(),
+                });
+                let Ok(namen) = namen else { break };
+                for naam in namen {
+                    let beeld = {
+                        let naam = naam.clone();
+                        cx.background_executor().spawn(async move { poorten::plaatje(&naam) }).await
+                    };
+                    let Some(beeld) = beeld else { continue };
+                    let beeld = Arc::new(RenderImage::new(vec![image::Frame::new(beeld)]));
+                    let klaar = this.update_in(cx, |this, window, cx| {
+                        // Intussen gesloten.
+                        if !this.poorten.browsers.iter().any(|b| b.naam == naam) {
+                            return;
+                        }
+                        if let Some(oud) = this.plaatjes.insert(naam, beeld) {
+                            cx.drop_image(oud, Some(window));
+                        }
+                        cx.notify();
+                    });
+                    if klaar.is_err() {
+                        return;
+                    }
+                }
+                cx.background_executor().timer(PLAATJE_ELKE).await;
+            }
+        })
+        .detach();
+    }
+
+    /// De terminals van alle sessies.
+    fn terminals(&self, cx: &App) -> Vec<poorten::Terminal> {
+        self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|sessie| sessie.als_terminal(cx)).collect()
     }
 
     /// De pids van de shells van alle sessies.

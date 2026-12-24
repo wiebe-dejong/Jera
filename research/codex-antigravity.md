@@ -99,8 +99,8 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - **`statusLine`-commando:** krijgt bij elke wijziging JSON met `conversation_id`, `conversation_title`, `cwd`, `model`, `agent_state`, `tool_confirmation_pending` en `subagents` (d). Het staat alleen in `~/.gemini/antigravity-cli/settings.json`: Jera zou dan mijn instellingen moeten wijzigen.
 - **Hooks:** SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation, Stop. Geen hook voor toestemming (d).
 - **Oude sessies:** `agy conversations list` (tekst, geen JSON); de gesprekken staan in `~/.gemini/antigravity-cli/conversations` (d).
-- **Poorten:** `ANTIGRAVITY_CONVERSATION_ID` in de omgeving van een commando, volgens meldingen van gebruikers (issues 1881, 1927, 2025). Niet gedocumenteerd.
-- **Artifacts:** niets gevonden.
+- **Poorten:** `ANTIGRAVITY_CONVERSATION_ID` in de omgeving van een commando, gemeten op 2026-12-24 met 1.6.1 (`poorten.md`).
+- **Artifacts:** bestanden in de map van het gesprek, gemeten op 2026-12-24 (`poorten.md`).
 
 ## Naast elkaar
 
@@ -114,9 +114,9 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 | Model | het gesprek (`message.model`) ✓ | `threads.model` ✓ | `statusLine` (d) |
 | Oude sessies | `projects/…/<id>.jsonl` | `threads` ✓ | `agy conversations list` (d) |
 | Voortzetten | `claude --resume <id>` | `codex resume <id>` | `agy --resume <id>` (d) |
-| Poorten | `CLAUDE_CODE_SESSION_ID` | `CODEX_SESSION_ID` ✓ | `ANTIGRAVITY_CONVERSATION_ID` (issues) |
+| Poorten | `CLAUDE_CODE_SESSION_ID` | `CODEX_SESSION_ID` ✓ | `ANTIGRAVITY_CONVERSATION_ID` (`poorten.md`) |
 | Subagents | `subagents/` | `thread_spawn_edges` (g) | `statusLine` (d) |
-| Artifacts | het gesprek | bestaan niet | bestaan niet |
+| Artifacts | het gesprek | alleen via een MCP-server | bestanden (`poorten.md`) |
 
 ## Bronnen
 

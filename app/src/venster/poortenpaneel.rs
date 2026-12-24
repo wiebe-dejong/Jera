@@ -11,27 +11,41 @@ use crate::poorten::{self, Browser, Poort};
 const B_PANEEL: f32 = 360.0;
 const H_PLAATJE: f32 = 180.0;
 
+impl Sessie {
+    /// Hoe `poorten` en `artifacts` de sessie kennen. Leeg als haar terminal niet is gestart.
+    pub(super) fn als_terminal(&self, cx: &App) -> Option<poorten::Terminal> {
+        let terminal = self.terminal.read(cx);
+        Some(poorten::Terminal {
+            kenmerk: terminal.kenmerk.clone(),
+            soort: self.soort,
+            shell: terminal.pid?,
+            map: self.map.clone(),
+            gesprek: self.gesprek.clone(),
+        })
+    }
+}
+
 impl Jera {
-    /// De sessie in Jera met dit sessie-id.
+    /// De sessie in Jera met dit kenmerk of gesprek-id.
     fn sessie_van(&self, id: &str, cx: &App) -> Option<&Sessie> {
         let (ouder, _) = self.poorten.sessies.get(id)?;
         self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.terminal.read(cx).pid == Some(*ouder))
     }
 
-    /// Hoort `sessie` bij de Claude-sessie in de terminal met deze shell.
-    fn van_shell(&self, sessie: &Option<String>, shell: u32) -> bool {
-        sessie.as_ref().and_then(|id| self.poorten.sessies.get(id)).is_some_and(|(ouder, _)| *ouder == shell)
-    }
-
     /// Stopt de poorten en sluit de browsers die de sessie startte. Voor als ik een sessie in Jera sluit.
     pub(super) fn ruim_op(&self, sessie: &Sessie, cx: &App) {
-        let Some(shell) = sessie.terminal.read(cx).pid else { return };
-        let pids: Vec<u32> =
-            self.poorten.poorten.iter().filter(|p| self.van_shell(&p.sessie, shell)).map(|p| p.pid).collect();
-        let namen: Vec<String> =
-            self.poorten.browsers.iter().filter(|b| self.van_shell(&b.sessie, shell)).map(|b| b.naam.clone()).collect();
+        let Some(terminal) = sessie.als_terminal(cx) else { return };
+        let shell = terminal.shell;
+        let bekend = self.poorten.van_shell(shell);
+        // De andere sessies erbij, anders lijkt wat daarvan is soms van deze. Haar tab kan al weg zijn.
+        let mut terminals = self.terminals(cx);
+        terminals.push(terminal);
         cx.background_executor()
             .spawn(async move {
+                // Ook wat er sinds de laatste ronde bij kwam.
+                let (mut pids, mut namen) = poorten::lees(&terminals).van_shell(shell);
+                pids.extend(bekend.0);
+                namen.extend(bekend.1);
                 pids.into_iter().for_each(poorten::stop);
                 namen.iter().for_each(|naam| poorten::sluit(naam));
             })
@@ -192,7 +206,7 @@ impl Jera {
         if !artifacts.is_empty() {
             rijen.push(groepkop(t("Artifacts", "Artifacts").into(), th).into_any_element());
             for (id, artifact) in artifacts {
-                rijen.push(artifact_rij(artifact, self.van_wie(&Some(id.clone()), cx), th, cx));
+                rijen.push(artifact_rij(id, artifact, self.van_wie(&Some(id.clone()), cx), th, cx));
             }
         }
 
@@ -208,7 +222,7 @@ impl Jera {
         let map = self.van_wie(&poort.sessie, cx).unwrap_or_else(|| naam(&poort.map));
         let tip: Vec<SharedString> = vec![poort.commando.clone().into(), poort.map.display().to_string().into()];
         div()
-            .id(("poort", nummer as usize))
+            .id(SharedString::from(format!("poort-{nummer}-{pid}")))
             .flex()
             .items_center()
             .gap(px(t::GAP))
@@ -217,7 +231,7 @@ impl Jera {
             .child(div().flex_none().w(px(42.0)).font_weight(FontWeight::BOLD).child(nummer.to_string()))
             .child(
                 div()
-                    .id(("poorttekst", nummer as usize))
+                    .id(SharedString::from(format!("poorttekst-{nummer}-{pid}")))
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -228,12 +242,12 @@ impl Jera {
             )
             .child(
                 knop_vak(th)
-                    .id(("openen", nummer as usize))
+                    .id(SharedString::from(format!("openen-{nummer}-{pid}")))
                     .child(t("Openen", "Open"))
                     .on_click(cx.listener(move |_, _, _, _| poorten::open(nummer))),
             )
             .child(
-                gevaar_knop(("stoppen", nummer as usize), t("Stoppen", "Stop"), th)
+                gevaar_knop(SharedString::from(format!("stoppen-{nummer}-{pid}")), t("Stoppen", "Stop"), th)
                     .on_click(cx.listener(move |_, _, _, _| poorten::stop(pid))),
             )
             .into_any_element()
@@ -288,8 +302,8 @@ impl Jera {
     }
 }
 
-/// Een artifact: de titel, de sessie in `mute` en Openen. De link staat onder de muis.
-fn artifact_rij(artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut Context<Jera>) -> AnyElement {
+/// Een artifact van sessie `id`: de titel, de sessie in `mute` en Openen. De link staat onder de muis.
+fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut Context<Jera>) -> AnyElement {
     let url = artifact.url.clone();
     let tip: Vec<SharedString> = vec![url.clone().into()];
     div()
@@ -300,7 +314,7 @@ fn artifact_rij(artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut C
         .px(px(t::PAD))
         .child(
             div()
-                .id(SharedString::from(format!("artifact-{url}")))
+                .id(SharedString::from(format!("artifact-{id}-{url}")))
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -310,9 +324,9 @@ fn artifact_rij(artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut C
         .children(wie.map(|wie| div().flex_none().max_w(px(120.0)).truncate().text_color(rgb(th.mute)).child(wie)))
         .child(
             knop_vak(th)
-                .id(SharedString::from(format!("artifact-open-{url}")))
+                .id(SharedString::from(format!("artifact-open-{id}-{url}")))
                 .child(t("Openen", "Open"))
-                .on_click(cx.listener(move |_, _, _, _| artifacts::open(&url))),
+                .on_click(cx.listener(move |_, _, _, cx| artifacts::open(&url, cx))),
         )
         .into_any_element()
 }
