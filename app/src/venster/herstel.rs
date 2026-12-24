@@ -1,0 +1,126 @@
+//! De tabs en sessies terugzetten na een herstart, en ze bewaren zodra er iets verandert.
+//! Het bestand leest en schrijft `herstart.rs`. Ook het getal op het Dock-icoon volgt hier.
+
+use super::*;
+use crate::herstart::{self, Bewaard};
+use crate::instellingen;
+
+impl Jera {
+    /// Zet de tabs en sessies van de vorige keer terug, met die op de laptop. Geeft of er iets terugkwam.
+    pub fn herstel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let bewaard = herstart::lees(&herstart::bestand());
+        let (weg, pc) = (laptop::weg(), instellingen::laptop());
+        for tab in &bewaard.tabs {
+            self.tab_van(tab.root.clone(), cx);
+            for s in &tab.sessies {
+                let gesprek = s.gesprek.clone().filter(|id| s.soort.bestaat(id));
+                let (commando, laptop) = match weg.iter().find(|weg| Some(&weg.id) == s.gesprek.as_ref()) {
+                    Some(weg) => match &pc {
+                        Some(pc) => (weg.kijk_mee(pc), Some(weg.clone())),
+                        None => continue,
+                    },
+                    None => (s.soort.commando(gesprek.as_deref()), None),
+                };
+                let sessie = self.voeg_sessie_toe(s.map.clone(), s.soort, &commando, laptop, window, cx);
+                sessie.gesprek = gesprek;
+                sessie.naam = s.naam.clone();
+            }
+        }
+        self.koppel_laptop(None, window, cx);
+        for tab in &bewaard.tabs {
+            if let Some(hier) = self.tabs.iter_mut().find(|hier| hier.root == tab.root) {
+                hier.gekozen = tab.gekozen.min(hier.sessies.len().saturating_sub(1));
+            }
+        }
+        if let Some(tab) = bewaard.tabs.get(bewaard.actief) {
+            self.actief = self.tabs.iter().position(|hier| hier.root == tab.root).unwrap_or_default();
+        }
+        self.focus(window, cx);
+        !self.tabs.is_empty()
+    }
+
+    /// Opent de mappen die ik bij de start meegaf. Kwam er in een map al een Claude-sessie terug,
+    /// dan gaat Jera daarheen.
+    pub fn open_mappen(&mut self, mappen: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let nieuw = self.volgende_id;
+        for map in mappen {
+            let terug = self.tabs.iter().enumerate().find_map(|(index, tab)| {
+                let plek = tab.sessies.iter().position(|s| s.id < nieuw && s.soort == Soort::Claude && s.map == map)?;
+                Some((index, plek))
+            });
+            match terug {
+                Some((index, plek)) => {
+                    self.actief = index;
+                    self.tabs[index].gekozen = plek;
+                    self.focus(window, cx);
+                }
+                None => self.start(map, window, cx),
+            }
+        }
+    }
+
+    /// Bewaart de tabs en sessies bij elke wijziging, en houdt het Dock-icoon bij.
+    pub fn volg_wijzigingen(cx: &mut Context<Self>) {
+        cx.observe_self(|this, _| {
+            this.bewaar_sessies();
+            let wachten = this.tabs.iter().flat_map(|tab| &tab.sessies);
+            let wachten = wachten.filter(|s| matches!(s.status, Status::Antwoord | Status::Toestemming)).count();
+            if this.dock_getal.replace(wachten) != Some(wachten) {
+                crate::dock_getal(wachten);
+            }
+        })
+        .detach();
+        // Bij het afsluiten stoppen de sessies ook; die komen juist wel terug.
+        cx.on_app_quit(|this, _| {
+            this.bewaar_sessies();
+            this.afsluiten = true;
+            async {}
+        })
+        .detach();
+    }
+
+    fn bewaar_sessies(&mut self) {
+        let tabs = self.tabs.iter().map(|tab| herstart::Tab {
+            root: tab.root.clone(),
+            gekozen: tab.gekozen,
+            sessies: tab
+                .sessies
+                .iter()
+                .map(|s| herstart::Sessie {
+                    map: s.map.clone(),
+                    soort: s.soort,
+                    gesprek: s.laptop.as_ref().map(|weg| weg.id.clone()).or(s.gesprek.clone()),
+                    naam: s.naam.clone(),
+                })
+                .collect(),
+        });
+        let nu = Bewaard { actief: self.actief, tabs: tabs.collect() };
+        // Lukt het schrijven niet, dan probeert Jera het bij de volgende wijziging weer.
+        if !self.afsluiten && self.bewaard.as_ref() != Some(&nu) && herstart::bewaar(&herstart::bestand(), &nu).is_ok() {
+            self.bewaard = Some(nu);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verdergaan in een gesprek zet er alleen iets achter: ook dan stopt het werk als de sessie sluit.
+    #[::core::prelude::v1::test]
+    fn verder_in_een_gesprek() {
+        let verwacht = [
+            (Soort::Claude, "claude", " --resume id-1"),
+            (Soort::Terminal, "", ""),
+            (Soort::Codex, "codex --no-daemon", " resume id-1"),
+            (Soort::Antigravity, "agy --settings", " --resume id-1"),
+            (Soort::Gebo, "gebo --standalone", " --session id-1"),
+        ];
+        for (soort, begin, verder) in verwacht {
+            let (nieuw, hervat) = (soort.commando(None), soort.commando(Some("id-1")));
+            assert!(nieuw.contains(begin), "{nieuw}");
+            assert_eq!(hervat.replacen(verder, "", 1), nieuw);
+            assert!(hervat.contains(verder), "{hervat}");
+        }
+    }
+}

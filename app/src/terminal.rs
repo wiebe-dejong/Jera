@@ -106,6 +106,13 @@ struct Link {
     doel: Doel,
 }
 
+/// Wat het programma zelf meldt met OSC 7501. Leeg zolang het niets meldde.
+#[derive(Default)]
+struct Gemeld {
+    stand: Option<Gelezen>,
+    gesprek: Option<String>,
+}
+
 pub struct TerminalView {
     /// De map van de sessie: daar horen relatieve paden bij.
     dir: PathBuf,
@@ -123,8 +130,7 @@ pub struct TerminalView {
     pub title: String,
     /// Het pid van de shell die het programma start. Leeg als de terminal niet is gestart.
     pub pid: Option<u32>,
-    /// De stand die het programma zelf meldt met OSC 7501. Leeg zolang het niets meldde.
-    gemeld: Arc<Mutex<Option<Gelezen>>>,
+    gemeld: Arc<Mutex<Gemeld>>,
     /// Ik heb in deze terminal getypt of geplakt.
     pub getypt: bool,
     scroll_rest: f32,
@@ -165,7 +171,7 @@ impl TerminalView {
             ]),
         };
         let size = WindowSize { num_lines: 30, num_cols: 100, cell_width: 8, cell_height: 16 };
-        let gemeld = Arc::new(Mutex::new(None));
+        let gemeld: Arc<Mutex<Gemeld>> = Arc::default();
         // Start de terminal niet, dan staat de fout in deze terminal; de andere sessies draaien door.
         let (pty, pid) = match start(&options, size, term.clone(), proxy, gemeld.clone()) {
             Ok((pty, pid)) => (Some(pty), Some(pid)),
@@ -232,7 +238,12 @@ impl TerminalView {
 
     /// De stand die het programma zelf meldt met OSC 7501. Leeg zolang het niets meldde.
     pub fn gemeld(&self) -> Option<Gelezen> {
-        *self.gemeld.lock().unwrap()
+        self.gemeld.lock().unwrap().stand
+    }
+
+    /// Het id van het gesprek waarin Gebo het laatst werkte.
+    pub fn gesprek(&self) -> Option<String> {
+        self.gemeld.lock().unwrap().gesprek.clone()
     }
 
     /// Stopt het programma, zie `Drop` van `Pty`.
@@ -687,7 +698,7 @@ struct Lezer {
     /// Dezelfde pty, een tweede keer geopend.
     bestand: File,
     zoeker: Zoeker,
-    gemeld: Arc<Mutex<Option<Gelezen>>>,
+    gemeld: Arc<Mutex<Gemeld>>,
     proxy: Proxy,
 }
 
@@ -697,7 +708,8 @@ impl Read for Lezer {
         let (gemeld, proxy) = (&self.gemeld, &self.proxy);
         self.zoeker.voer(&buf[..n], |bericht| match bericht {
             Bericht::Vraag => proxy.send_event(TermEvent::PtyWrite(osc7501::ANTWOORD.into())),
-            Bericht::Stand(stand) => *gemeld.lock().unwrap() = stand,
+            Bericht::Stand(stand) => gemeld.lock().unwrap().stand = stand,
+            Bericht::Gesprek(id) => gemeld.lock().unwrap().gesprek = Some(id),
         });
         Ok(n)
     }
@@ -748,7 +760,7 @@ fn start(
     size: WindowSize,
     term: Arc<FairMutex<Term<Proxy>>>,
     proxy: Proxy,
-    gemeld: Arc<Mutex<Option<Gelezen>>>,
+    gemeld: Arc<Mutex<Gemeld>>,
 ) -> std::io::Result<(EventLoopSender, u32)> {
     let pty = tty::new(options, size, 0)?;
     let pid = pty.child().id();

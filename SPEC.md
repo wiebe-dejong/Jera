@@ -47,7 +47,8 @@ Gemeten op 2026-11-04:
 | Schermen bij de start | Vraagt Claude Code bij de start of ik de map vertrouw of een MCP-server wil gebruiken, dan toont de sessie "wacht op toestemming" | 2026-11-14 |
 | Net klaar en idle | "Net klaar" wordt "idle" zodra ik de sessie open. Met `ongelezen` in het menu van een idle sessie zet ik haar terug op "net klaar", tot ik haar weer open. Een Claude-sessie is ook klaar als er nog een shell op de achtergrond draait | 2026-12-08 |
 | Status tijdens Bestanden | De knop Sessies krijgt een stip als een sessie op mij wacht | 2026-11-14 |
-| Herstart | Na een herstart van Jera komen mijn tabs en sessies terug | 2026-11-14 |
+| Herstart | Na een herstart van Jera komen mijn tabs en sessies terug, in dezelfde volgorde, met dezelfde tab en sessie gekozen. Claude, Codex, Antigravity en Gebo gaan verder in hun eigen gesprek, een terminal is een nieuwe shell in dezelfde map. Een sessie zonder gesprek start opnieuw. Wat bezig was, gaat niet vanzelf verder. Een sessie die ik zelf sloot komt niet terug, een map die er niet meer is ook niet | 2026-12-24 |
+| Dock-icoon | Het getal is het aantal sessies, in alle tabs, dat wacht op antwoord of op toestemming. Bij nul staat er niets | 2026-12-24 |
 | Sessies van buiten Jera | Een sessie die buiten Jera draait, bijvoorbeeld in PyCharm, staat in de lijst met haar status en een knop Overnemen. Haar terminal is niet te zien | 2026-11-14 |
 | Overnemen | Jera stopt de sessie op de oude plek en zet hetzelfde gesprek voort in een eigen terminal. Is de sessie bezig, dan vraagt Jera eerst om bevestiging | 2026-11-14 |
 | Afsluiten | Sluit ik Jera terwijl een sessie bezig is, dan waarschuwt Jera eerst | 2026-11-14 |

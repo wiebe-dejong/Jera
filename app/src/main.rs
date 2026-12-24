@@ -1,10 +1,12 @@
 //! Jera: Claude Code-sessies draaien en overzien.
 //!
-//! Gebruik: cargo run -- [map ...]. Elke map krijgt een sessie; zonder map staat Openen open.
+//! Gebruik: cargo run -- [map ...]. De tabs en sessies van de vorige keer komen terug.
+//! Elke map krijgt een Claude-sessie als er nog geen terugkwam; is er niets, dan staat Openen open.
 
 extern crate gpui_kit as gpui;
 
 mod agents;
+mod antigravity;
 mod artifacts;
 mod bestandsicoon;
 mod claude;
@@ -14,6 +16,7 @@ mod documenten;
 mod gebo;
 mod git;
 mod gitpaneel;
+mod herstart;
 mod instellingen;
 mod laptop;
 mod openen;
@@ -70,7 +73,10 @@ fn main() {
 
     update::bij_start();
 
-    let mappen: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
+    let mappen: Vec<PathBuf> = std::env::args()
+        .skip(1)
+        .map(|map| std::path::absolute(&map).unwrap_or(map.into()))
+        .collect();
 
     // JERA_SVG=pad: schrijf het git-paneel van de eerste map als SVG, zonder venster
     #[cfg(feature = "schermafdruk")]
@@ -120,14 +126,12 @@ fn main() {
                 })
                 .detach();
                 let mut jera = Jera::new(window, cx);
-                // De sessies op de laptop staan er weer.
-                jera.koppel_laptop(None, window, cx);
-                if mappen.is_empty() && jera.gekozen_terminal().is_none() {
+                let terug = jera.herstel(window, cx);
+                if mappen.is_empty() && !terug {
                     jera.toon_openen(false, window, cx);
                 }
-                for map in mappen {
-                    jera.start(map, window, cx);
-                }
+                jera.open_mappen(mappen, window, cx);
+                Jera::volg_wijzigingen(cx);
                 Jera::volg(window, cx);
                 #[cfg(feature = "schermafdruk")]
                 testhulp(window, cx);
@@ -155,11 +159,11 @@ fn main() {
     });
 }
 
-/// Het icoon in het Dock, donker of licht zoals macOS. De test-Jera heeft er `test` op.
+/// Het icoon in het Dock, donker of licht zoals macOS.
 fn dock_icoon(window: &Window) {
     use objc2::{AllocAnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSImage};
-    use objc2_foundation::{NSData, NSString};
+    use objc2_foundation::NSData;
     let png: &[u8] = match window.appearance() {
         WindowAppearance::Light | WindowAppearance::VibrantLight => include_bytes!("../iconen/dock-licht.png"),
         WindowAppearance::Dark | WindowAppearance::VibrantDark => include_bytes!("../iconen/dock.png"),
@@ -168,9 +172,31 @@ fn dock_icoon(window: &Window) {
     let Some(beeld) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png)) else { return };
     // Veilig: een geldig NSImage, op de main thread.
     unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&beeld)) };
-    if cfg!(debug_assertions) {
-        NSApplication::sharedApplication(mtm).dockTile().setBadgeLabel(Some(&NSString::from_str("test")));
+}
+
+/// Zet op het Dock-icoon hoeveel sessies op mij wachten.
+pub fn dock_getal(wachten: usize) {
+    use objc2_foundation::NSString;
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    let tekst = dock_tekst(wachten, cfg!(debug_assertions)).map(|tekst| NSString::from_str(&tekst));
+    objc2_app_kit::NSApplication::sharedApplication(mtm).dockTile().setBadgeLabel(tekst.as_deref());
+}
+
+/// Bij nul staat er niets. Op de test-Jera staat altijd `test`.
+fn dock_tekst(wachten: usize, test: bool) -> Option<String> {
+    match (wachten, test) {
+        (0, false) => None,
+        (n, false) => Some(n.to_string()),
+        (0, true) => Some("test".into()),
+        (n, true) => Some(format!("test {n}")),
     }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn getal_op_het_dock_icoon() {
+    let teksten = [(0, false), (3, false), (0, true), (2, true)].map(|(n, test)| dock_tekst(n, test));
+    assert_eq!(teksten, [None, Some("3".into()), Some("test".into()), Some("test 2".into())]);
 }
 
 /// JERA_SHOT=pad bewaart elke seconde het venster als afbeelding.

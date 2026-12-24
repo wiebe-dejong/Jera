@@ -15,24 +15,31 @@ pub enum Bericht {
     Vraag,
     /// De stand van de sessie. Leeg: het programma trekt zijn melding in.
     Stand(Option<Gelezen>),
+    /// Gebo werkt in dit gesprek, of wacht daarin op mij.
+    Gesprek(String),
 }
 
 /// Leest wat tussen `OSC 7501 ;` en het einde staat: paren `sleutel=waarde` met een dubbele
 /// punt ertussen. Een melding met een `id` gaat over een onderdeel van de sessie, zoals een
-/// subagent, en telt niet mee. Een onbekende stand ook niet.
+/// subagent, en telt niet mee voor de stand; bij Gebo is het id dat van het gesprek. Een onbekende
+/// stand telt ook niet.
 pub fn lees(tekst: &str) -> Option<Bericht> {
     if tekst.trim_start().starts_with('?') {
         return Some(Bericht::Vraag);
     }
-    let (mut state, mut kind) = (None, None);
+    let (mut state, mut kind, mut id) = (None, None, None);
     for paar in tekst.split(':') {
         let Some((sleutel, waarde)) = paar.split_once('=') else { continue };
         match sleutel.trim() {
             "state" => state = Some(waarde.trim()),
             "kind" => kind = Some(waarde.trim()),
-            "id" => return None,
+            "id" => id = Some(waarde.trim()),
             _ => {}
         }
+    }
+    if let Some(id) = id {
+        let gesprek = id.starts_with("ses_") && matches!(state?, "working" | "blocked");
+        return gesprek.then(|| Bericht::Gesprek(id.to_string()));
     }
     let stand = match state? {
         "working" => Some(Gelezen::Bezig),
@@ -162,7 +169,7 @@ mod tests {
             (b"\x1b]7501;?\x1b\\", Some(Bericht::Vraag)),
             (b"\x1b]7501;state=idle:app=opencode\x1b\\", Some(stand(Gelezen::Klaar))),
             (b"\x1b]7501;state=working:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl\x1b\\", Some(stand(Gelezen::Bezig))),
-            (b"\x1b]7501;state=working:id=ses_d67e3cd80ffeMdD8Wm71bQIDYw:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl\x1b\\", None),
+            (b"\x1b]7501;state=working:id=ses_d67e3cd80ffeMdD8Wm71bQIDYw:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl\x1b\\", Some(Bericht::Gesprek("ses_d67e3cd80ffeMdD8Wm71bQIDYw".into()))),
             (
                 b"\x1b]7501;state=blocked:kind=permission:app=opencode:title=Q3JlYXRlIHByb2VmLnR4dCBmaWxl:msg=UGVybWlzc2lvbiBuZWVkcyBpbnB1dA==\x1b\\",
                 Some(stand(Gelezen::Toestemming)),

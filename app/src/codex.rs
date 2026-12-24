@@ -1,6 +1,12 @@
 //! Wat Jera van een Codex-sessie ziet: de titel die Codex op zijn terminal zet.
 //! De meting staat in `research/codex-antigravity.md`.
 
+use std::{
+    fs::File,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+};
+
 use crate::status::Gelezen;
 
 /// Staat vooraan in de titel zolang Codex op mij wacht. Het uitroepteken wisselt met een punt.
@@ -21,8 +27,40 @@ pub fn stand(titel: &str) -> Option<Gelezen> {
     }
 }
 
+/// Het begin van het id van het gesprek, achteraan in de titel. Codex kapt het af: `… | 01a2a8cf-…...`.
+/// Een id is een UUID met een tijd voorop, dus dit begin heeft er maar één.
+pub fn draad(titel: &str) -> Option<&str> {
+    let id = titel.rsplit(" | ").next()?.strip_suffix("...")?;
+    (id.len() > 20 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')).then_some(id)
+}
+
+/// Het hele id van het gesprek dat met `begin` begint. Leeg zolang er niets in getypt is: dan heeft het
+/// nog geen bestand. Van een subagent is het dat van de sessie waar hij bij hoort.
+pub fn gesprek(begin: &str) -> Option<String> {
+    gesprek_in(&crate::thuis().join(".codex/sessions"), begin)
+}
+
+fn gesprek_in(map: &Path, begin: &str) -> Option<String> {
+    let mappen = |map: PathBuf| std::fs::read_dir(map).into_iter().flatten().flatten().map(|deel| deel.path());
+    // Jaar, maand, dag, en daarin `rollout-2026-12-24T17-08-28-<id>.jsonl`.
+    let pad = mappen(map.to_path_buf()).flat_map(mappen).flat_map(mappen).flat_map(mappen).find(|pad| {
+        let naam = pad.file_name().unwrap_or_default().to_string_lossy();
+        naam.strip_prefix("rollout-").and_then(|rest| rest.get(20..)).is_some_and(|id| id.starts_with(begin))
+    })?;
+    let mut kop = String::new();
+    BufReader::new(File::open(pad).ok()?).read_line(&mut kop).ok()?;
+    let kop: serde_json::Value = serde_json::from_str(&kop).ok()?;
+    let kop = &kop["payload"];
+    let id = if kop["source"]["subagent"].is_null() { &kop["id"] } else { &kop["session_id"] };
+    id.as_str().map(String::from)
+}
+
 /// De naam die Codex de sessie gaf: wat in de titel tussen de stand en de map staat.
 pub fn naam(titel: &str) -> Option<&str> {
+    let titel = match draad(titel) {
+        Some(_) => titel.rsplit_once(" | ")?.0,
+        None => titel,
+    };
     let mut rest = titel.trim_start_matches(|c| draait(c) || c == ' ');
     if let Some(na) = WACHT.iter().find_map(|wacht| rest.strip_prefix(wacht)) {
         rest = na.trim_start_matches(" | ");
@@ -55,6 +93,27 @@ mod tests {
         for (titel, stand, naam) in proef {
             assert_eq!(super::stand(titel), stand, "{titel}");
             assert_eq!(super::naam(titel), naam, "{titel}");
+            assert_eq!(draad(titel), None, "{titel}");
+            // Met het id erachter, zoals Jera Codex start.
+            let met_id = format!("{titel} | 01a2a8cf-9da8-78d3-ba9e-10ca8...");
+            assert_eq!(super::naam(&met_id), naam, "{met_id}");
+            assert_eq!(draad(&met_id), Some("01a2a8cf-9da8-78d3-ba9e-10ca8"), "{met_id}");
         }
+    }
+
+    #[test]
+    fn gesprek_bij_het_begin() {
+        let map = std::env::temp_dir().join(format!("jera-codex-{}", std::process::id()));
+        let dag = map.join("2026/12/24");
+        std::fs::create_dir_all(&dag).unwrap();
+        let (hoofd, sub) = ("01a2a8cc-3238-7301-af39-d4729fd47e44", "01a2a8cc-7d38-7102-97b4-5eee28bc7df9");
+        for (id, source) in [(hoofd, serde_json::json!("cli")), (sub, serde_json::json!({ "subagent": { "thread_spawn": {} } }))] {
+            let kop = serde_json::json!({ "type": "session_meta", "payload": { "id": id, "session_id": hoofd, "source": source } });
+            std::fs::write(dag.join(format!("rollout-2026-12-24T17-04-44-{id}.jsonl")), format!("{kop}\n{{}}\n")).unwrap();
+        }
+        for (begin, verwacht) in [(&hoofd[..29], Some(hoofd)), (hoofd, Some(hoofd)), (&sub[..29], Some(hoofd)), ("01a2a8d0-539a-78e0-a024-fb925", None)] {
+            assert_eq!(gesprek_in(&map, begin).as_deref(), verwacht, "{begin}");
+        }
+        std::fs::remove_dir_all(map).unwrap();
     }
 }

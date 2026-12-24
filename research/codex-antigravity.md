@@ -52,7 +52,8 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - Het proces houdt zijn sessiebestand open: `lsof -p <pid>` toont het pad, met het sessie-id in de naam ✓.
 - `~/.codex/logs_2.sqlite`, tabel `logs`: `process_uuid` is `pid:<pid>:<uuid>`, met `thread_id` erbij ✓.
 - De keten is shell → `node …/bin/codex` → `codex` ✓: met de installatie via npm zit er een proces tussen de shell en Codex.
-- Het titel-onderdeel `thread-id` zet het id in de titel (b). Niet gemeten.
+- **Het id in de titel** ✓ 0.179.0 (2026-12-24): met `-c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'` staat het achteraan, afgekapt na 29 tekens: `Antwoord alleen met ja | hidde-harness | 01a2a8cf-9da8-78d3-ba9e-10ca8...`. Het staat er al voor de eerste opdracht, en wisselt meteen bij `/new`. Zo weet Jera welk gesprek in welke sessie loopt; het hele id staat in de naam van het sessiebestand, dat pas bij de eerste opdracht komt.
+- **Open bestanden zijn niet genoeg** ✓ 0.179.0: na `/new` houdt het proces ook het vorige sessiebestand open, en dat van een subagent staat ernaast. De eerste regel van dat van een subagent heeft `source.subagent`, en in `session_id` het id van de hoofdsessie.
 
 ### Naam, model, oude sessies
 
@@ -62,7 +63,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
   - `source` is `cli` voor een interactieve sessie ✓ en `exec` voor `codex exec` (g). Mijn 164 eerdere sessies zijn bijna allemaal `exec`, zonder naam (g).
   - `model` en `reasoning_effort`: `gpt-6-astra`, `low` ✓. Het model staat ook per beurt in `turn_context` in het sessiebestand ✓.
 - `~/.codex/session_index.jsonl`: per naam een regel `{id, thread_name, updated_at}` ✓.
-- `codex resume <id of naam>` zet een sessie voort (`codex resume --help`). Niet uitgevoerd.
+- `codex resume <id of naam>` zet een sessie voort. ✓ 0.179.0: `codex --no-daemon -c … resume <id>` opent het hele gesprek en wacht; twee tegelijk in dezelfde map houden elk hun eigen gesprek.
 
 ### Poorten
 
@@ -94,6 +95,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
   - Een hervat gesprek: `conversation_title` staat in de JSON en de titel komt binnen 0,4 s.
   - Een nieuw gesprek: `conversation_title` ontbreekt, ook na een tweede opdracht, terwijl de naam wel in `annotations/<id>.pbtxt` en `conversation_summaries.db` staat. Het changelog noemt dit als fout, opgelost in 1.5.28.
   - Een nieuw gesprek met 1.6.1, gemeten op 2026-12-21: de titel komt 1,4 s na het begin van de eerste opdracht, nog voor het antwoord klaar is. OSC 7501 stuurt de naam dan ook, in `title` (base64); Jera gebruikt die niet.
+  - Het id, gemeten op 2026-12-24 met 1.6.1: `conversation_id` staat in dezelfde JSON. Leeg in de eerste 0,3 s, ook bij een hervat gesprek, en zonder gesprek tot de eerste opdracht; na `/clear` meteen het nieuwe. Jera zet het voor de naam in de titel. `agy --settings … --resume <id>` opent het gesprek en wacht, ook een leeg gesprek na `/clear` ✓. Het bestand is `~/.gemini/antigravity-cli/conversations/<id>.db` ✓.
 - **`statusLine`-commando:** krijgt bij elke wijziging JSON met `conversation_id`, `conversation_title`, `cwd`, `model`, `agent_state`, `tool_confirmation_pending` en `subagents` (d). Het staat alleen in `~/.gemini/antigravity-cli/settings.json`: Jera zou dan mijn instellingen moeten wijzigen.
 - **Hooks:** SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation, Stop. Geen hook voor toestemming (d).
 - **Oude sessies:** `agy conversations list` (tekst, geen JSON); de gesprekken staan in `~/.gemini/antigravity-cli/conversations` (d).

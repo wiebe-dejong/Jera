@@ -116,7 +116,7 @@ pub(super) fn titel(sessie: &Sessie, cx: &App) -> String {
         // De titel van een shell is zijn map; die staat al boven de sessies.
         Soort::Terminal => soort.to_string(),
         Soort::Gebo => gebo::naam(titel).unwrap_or(soort).to_string(),
-        Soort::Antigravity => if titel.is_empty() { soort.to_string() } else { titel.clone() },
+        Soort::Antigravity => antigravity::naam(titel).unwrap_or(soort).to_string(),
     }
 }
 

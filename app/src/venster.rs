@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 mod bestandsboom;
+mod herstel;
 mod naar_laptop;
 mod naamveld;
 mod onderdelen;
@@ -29,12 +30,15 @@ use onderdelen::*;
 use sessielijst::titel;
 
 use crate::agents::{self, Agent};
+use crate::antigravity;
 use crate::artifacts::{self, Artifact};
 use crate::bestandsicoon;
 use crate::bewerk;
+use crate::claude;
 use crate::codex;
 use crate::gebo;
 use crate::gitpaneel::{self, GitPaneel};
+use crate::herstart::Bewaard;
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
@@ -48,8 +52,8 @@ use crate::thema::{self as t, Thema};
 pub const STARTCOMMANDO: &str = "claude";
 
 /// Wat er in een sessie draait. Claude Code is de standaard.
-#[derive(Clone, Copy, PartialEq)]
-enum Soort {
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Soort {
     Claude,
     Terminal,
     Codex,
@@ -59,26 +63,49 @@ enum Soort {
 
 impl Soort {
     /// Wat ik kan starten, in de volgorde van het menu.
-    const ALLE: [Soort; 5] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity, Soort::Gebo];
+    pub(crate) const ALLE: [Soort; 5] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity, Soort::Gebo];
 
-    /// Het commando waarmee de sessie start, via de eigen shell. Een terminal is de shell zelf.
-    fn commando(self) -> &'static str {
+    /// Het commando waarmee de sessie start, via de eigen shell, of verdergaat in `gesprek`.
+    /// Een terminal is de shell zelf.
+    fn commando(self, gesprek: Option<&str>) -> String {
+        let verder = |vlag: &str| gesprek.map(|id| format!(" {vlag} {id}")).unwrap_or_default();
         match self {
-            Soort::Claude => STARTCOMMANDO,
-            Soort::Terminal => "",
+            Soort::Claude => format!("{STARTCOMMANDO}{}", verder("--resume")),
+            Soort::Terminal => String::new(),
             // Zonder `--no-daemon` werkt de gedeelde server na het sluiten door aan de beurt.
-            Soort::Codex => "codex --no-daemon",
+            // De titel is de standaard van Codex met het id van het gesprek erachter, zie `codex.rs`.
+            Soort::Codex => format!(
+                r#"codex --no-daemon -c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'{}"#,
+                verder("resume")
+            ),
             // `agy` zet alleen een titel met een eigen `title`-commando. `--settings` geldt voor
-            // deze sessie en laat `settings.json` met rust. Zie `research/codex-antigravity.md`.
+            // deze sessie en laat `settings.json` met rust. Zie `antigravity.rs`.
             Soort::Antigravity => {
-                r#"agy --settings '{"title":{"type":"command","command":"/usr/bin/plutil -extract conversation_title raw -o - -- - 2>/dev/null || true"}}'"#
+                let titel = r#"j=$(cat); v() { printf %s \"$j\" | /usr/bin/plutil -extract $1 raw -o - -- - 2>/dev/null; }; echo \"$(v conversation_id) $(v conversation_title)\""#;
+                format!(r#"agy --settings '{{"title":{{"type":"command","command":"{titel}"}}}}'{}"#, verder("--resume"))
             }
             // Met `--standalone` stopt de server mee met de sessie; de gedeelde server werkt na het
             // sluiten door aan de beurt. Houd de melding zichtbaar tot de gebruiker de sessie sluit.
-            Soort::Gebo => t(
-                "if command -v gebo >/dev/null; then gebo --standalone; else print 'Gebo niet gevonden. Bouw het met gebo.sh in de map van Gebo en start een nieuwe sessie. Druk op Enter om te sluiten.'; read -r; fi",
-                "if command -v gebo >/dev/null; then gebo --standalone; else print 'Gebo not found. Build it with gebo.sh in the Gebo folder and start a new session. Press Enter to close.'; read -r; fi",
+            Soort::Gebo => format!(
+                "if command -v gebo >/dev/null; then gebo --standalone{}; else print '{}'; read -r; fi",
+                verder("--session"),
+                t(
+                    "Gebo niet gevonden. Bouw het met gebo.sh in de map van Gebo en start een nieuwe sessie. Druk op Enter om te sluiten.",
+                    "Gebo not found. Build it with gebo.sh in the Gebo folder and start a new session. Press Enter to close.",
+                ),
             ),
+        }
+    }
+
+    /// Of het gesprek met dit id verder kan. Een sessie waarin ik nog niets typte, heeft er geen.
+    fn bestaat(self, id: &str) -> bool {
+        match self {
+            Soort::Claude => claude::map_van(id).is_some(),
+            Soort::Terminal => false,
+            Soort::Codex => codex::gesprek(id).is_some(),
+            Soort::Antigravity => antigravity::bestaat(id),
+            // Gebo meldt alleen een gesprek waarin al gewerkt is.
+            Soort::Gebo => true,
         }
     }
 
@@ -158,6 +185,8 @@ struct Sessie {
     agents_open: Option<bool>,
     /// De naam die ik de sessie gaf, in plaats van de titel van Claude.
     naam: Option<String>,
+    /// Het id van het gesprek dat er nu in loopt, zie `zet_gesprekken`. Leeg zolang er geen is.
+    gesprek: Option<String>,
     /// De sessie draait op de laptop; de terminal kijkt mee.
     laptop: Option<Weg>,
     /// De code gaat alvast naar de laptop; de sessie werkt hier nog door.
@@ -235,6 +264,12 @@ pub struct Jera {
     gekopieerd: Vec<String>,
     /// Haalt het kaartje weg. Leeg zolang de muis erop staat.
     kaartje_weg: Option<Task<()>>,
+    /// De tabs en sessies zoals ze nu in het bestand staan.
+    bewaard: Option<Bewaard>,
+    /// Jera sluit af: wat er nu nog stopt, blijft in het bestand staan.
+    afsluiten: bool,
+    /// Het getal dat nu op het Dock-icoon staat.
+    dock_getal: Option<usize>,
 }
 
 impl Jera {
@@ -291,6 +326,9 @@ impl Jera {
             sleep_map: None,
             gekopieerd: Vec::new(),
             kaartje_weg: None,
+            bewaard: None,
+            afsluiten: false,
+            dock_getal: None,
         }
     }
 
@@ -308,11 +346,15 @@ impl Jera {
 
     /// Start in `map` een sessie van deze soort.
     fn start_soort(&mut self, map: PathBuf, soort: Soort, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_met(map, soort, soort.commando(), window, cx);
+        self.start_met(map, soort, &soort.commando(None), window, cx);
     }
 
     fn start_met(&mut self, map: PathBuf, soort: Soort, commando: &str, window: &mut Window, cx: &mut Context<Self>) {
         let root = repo_root(&map);
+        // De thuismap heeft haar eigen tab en staat niet bij de recente mappen.
+        if root != crate::thuis() {
+            crate::openen::onthoud(&root);
+        }
         let nieuwe_tab = !self.tabs.iter().any(|tab| tab.root == root);
         self.voeg_sessie_toe(map, soort, commando, None, window, cx);
         // Wat er van deze map nog op de laptop staat, komt erbij; de nieuwe sessie blijft gekozen.
@@ -323,30 +365,13 @@ impl Jera {
         }
     }
 
-    fn voeg_sessie_toe(&mut self, map: PathBuf, soort: Soort, commando: &str, laptop: Option<Weg>, window: &mut Window, cx: &mut Context<Self>) {
+    fn voeg_sessie_toe(&mut self, map: PathBuf, soort: Soort, commando: &str, laptop: Option<Weg>, window: &mut Window, cx: &mut Context<Self>) -> &mut Sessie {
         let root = repo_root(&map);
-        // De thuismap heeft haar eigen tab en staat niet bij de recente mappen.
-        if root != crate::thuis() {
-            crate::openen::onthoud(&root);
-        }
         let id = self.volgende_id;
         self.volgende_id += 1;
         let terminal = Self::maak_terminal(id, map.clone(), commando, cx);
 
-        let index = match self.tabs.iter().position(|tab| tab.root == root) {
-            Some(index) => index,
-            None => {
-                // De branches staan klaar voordat ik het git-paneel open.
-                let git = cx.new(|cx| {
-                    let mut git = GitPaneel::new(root.clone());
-                    git.ververs(cx);
-                    git
-                });
-                self.tabs.push(Tab::new(root.clone(), git));
-                self.laad_oud(root, cx);
-                self.tabs.len() - 1
-            }
-        };
+        let index = self.tab_van(root, cx);
         let tab = &mut self.tabs[index];
         tab.sessies.push(Sessie {
             id,
@@ -360,6 +385,7 @@ impl Jera {
             agents: Vec::new(),
             agents_open: None,
             naam: None,
+            gesprek: None,
             laptop,
             klaarzetten: false,
             onderweg: false,
@@ -369,6 +395,24 @@ impl Jera {
         self.stand = Stand::Sessies;
         self.focus(window, cx);
         cx.notify();
+        let tab = &mut self.tabs[index];
+        &mut tab.sessies[tab.gekozen]
+    }
+
+    /// De plek van de tab met deze hoofdmap. Is die er niet, dan komt hij erbij.
+    fn tab_van(&mut self, root: PathBuf, cx: &mut Context<Self>) -> usize {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.root == root) {
+            return index;
+        }
+        // De branches staan klaar voordat ik het git-paneel open.
+        let git = cx.new(|cx| {
+            let mut git = GitPaneel::new(root.clone());
+            git.ververs(cx);
+            git
+        });
+        self.tabs.push(Tab::new(root.clone(), git));
+        self.laad_oud(root, cx);
+        self.tabs.len() - 1
     }
 
     /// De terminal van sessie `id`. Stopt hij, dan gaat de sessie weg, tenzij ze intussen een andere
@@ -413,11 +457,22 @@ impl Jera {
         cx.spawn_in(window, async move |this, cx| {
             let mut lezer = Lezer::default();
             loop {
-                let Ok(pids) = this.update(cx, |this, cx| this.pids(cx)) else { break };
-                let (gelezen, terug) =
-                    cx.background_executor().spawn(async move { (lees_sessies(&mut lezer, pids), lezer) }).await;
+                let Ok((pids, draden)) = this.update(cx, |this, cx| (this.pids(cx), this.draden(cx))) else { break };
+                let (gelezen, codex, terug) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let codex = draden.into_iter().map(|(id, draad)| (id, codex::gesprek(&draad))).collect();
+                        (lees_sessies(&mut lezer, pids), codex, lezer)
+                    })
+                    .await;
                 lezer = terug;
-                if this.update(cx, |this, cx| this.zet_status(gelezen, cx)).is_err() {
+                if this
+                    .update(cx, |this, cx| {
+                        this.zet_gesprekken(&gelezen, codex, cx);
+                        this.zet_status(gelezen, cx)
+                    })
+                    .is_err()
+                {
                     break;
                 }
                 cx.background_executor().timer(STATUS_ELKE).await;
@@ -496,7 +551,37 @@ impl Jera {
         self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.terminal.read(cx).pid).collect()
     }
 
-    fn zet_status(&mut self, mut gelezen: HashMap<u32, (Gelezen, Vec<Agent>)>, cx: &mut Context<Self>) {
+    /// De Codex-sessies met een ander gesprek in hun titel dan Jera weet: het sessienummer en het
+    /// begin van het id.
+    fn draden(&self, cx: &App) -> Vec<(usize, String)> {
+        let codex = self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| s.soort == Soort::Codex);
+        codex
+            .filter_map(|s| Some((s.id, codex::draad(&s.terminal.read(cx).title)?.to_string(), &s.gesprek)))
+            .filter(|(_, draad, gesprek)| !gesprek.as_ref().is_some_and(|g| g.starts_with(draad.as_str())))
+            .map(|(id, draad, _)| (id, draad))
+            .collect()
+    }
+
+    /// Zet per sessie het id van het gesprek dat er nu in loopt. Dat kan veranderen, zoals na `/clear`.
+    /// Zegt een programma er niets over, dan blijft het laatste staan.
+    fn zet_gesprekken(&mut self, gelezen: &HashMap<u32, SessieGelezen>, mut codex: HashMap<usize, Option<String>>, cx: &mut Context<Self>) {
+        for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).filter(|s| s.laptop.is_none() && !s.onderweg) {
+            let terminal = sessie.terminal.read(cx);
+            let gesprek = match sessie.soort {
+                Soort::Claude => terminal.pid.and_then(|pid| gelezen.get(&pid)).map(|(_, _, id)| Some(id.clone())),
+                Soort::Codex => codex.remove(&sessie.id),
+                Soort::Antigravity => antigravity::gesprek(&terminal.title).map(|id| Some(id.to_string())),
+                Soort::Gebo => terminal.gesprek().map(Some),
+                Soort::Terminal => None,
+            };
+            if let Some(gesprek) = gesprek.filter(|gesprek| *gesprek != sessie.gesprek) {
+                sessie.gesprek = gesprek;
+                cx.notify();
+            }
+        }
+    }
+
+    fn zet_status(&mut self, mut gelezen: HashMap<u32, SessieGelezen>, cx: &mut Context<Self>) {
         let open = self.gekozen_id();
         let mut veranderd = false;
         let standen = &self.laptop_standen;
@@ -517,7 +602,7 @@ impl Jera {
                 },
                 // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
                 Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
-                    Some((stand, agents)) => (Some(stand), agents),
+                    Some((stand, agents, _)) => (Some(stand), agents),
                     None => (gemeld, Vec::new()),
                 },
                 // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
@@ -1401,13 +1486,16 @@ pub(crate) fn naam(map: &Path) -> String {
     map.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| map.display().to_string())
 }
 
-/// Wat de bestanden van Claude Code zeggen over de sessies met deze pids: de stand en de agents.
-fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, (Gelezen, Vec<Agent>)> {
+/// De stand, de agents en het id van het gesprek.
+type SessieGelezen = (Gelezen, Vec<Agent>, String);
+
+/// Wat de bestanden van Claude Code zeggen over de sessies met deze pids.
+fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, SessieGelezen> {
     let mut bestanden = lezer.lees();
     pids.into_iter()
         .filter_map(|pid| {
             let bestand = bestanden.remove(&pid)?;
-            Some((pid, (bestand.gelezen, agents::lees(&bestand.id, &bestand.cwd))))
+            Some((pid, (bestand.gelezen, agents::lees(&bestand.id, &bestand.cwd), bestand.id)))
         })
         .collect()
 }
