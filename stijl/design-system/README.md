@@ -101,5 +101,9 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Kaartje in de kolom (gekozen op 8 december 2026, `stijl/slepen/`): na het loslaten van een bestand uit Finder, onder in de linkerkolom boven `oud`, met een lijn in `line-strong` erboven. Een kop van `h-rij` op `bar` met een vinkje in `ok`, `pad gekopieerd` en het kruis; daaronder op `bg` het pad, de map in `mute` en de naam vet. Na vijf seconden weg, niet zolang de muis erop staat.
 - Voorstel: Documenten, het venster dat markdown, tabellen, json, afbeeldingen en pdf toont. Al gebouwd in de app.
 - Voorstel: CommitView, wat er in het git-paneel staat zolang ik commit: de bestanden met een vinkje, het bericht en `commit` en `commit en push`. Al gebouwd in de app.
+- Voorstel: Meldingregel, wat er misging en geen eigen plek in beeld heeft: onderaan over de hele breedte, `h-rij` hoog op `bar`, met een lijn erboven. Een punt in `bad` of `warn`, de tekst, rechts de Knoppen (`Toon in Finder`, `Melden`) en het kruis. Hooguit drie onder elkaar; hij blijft staan tot het kruis. Al gebouwd in de app.
+- Voorstel: Probleem melden, een eigen venster met de tekst die iemand kan delen, om te bewerken, en onderaan `Logboek openen`, `Logboek wissen`, `Kopiëren` en `Open GitHub`. Al gebouwd in de app.
+- Voorstel: Sneltoetsen, een eigen venster met per groep de actie links en de toetsen rechts in `mute`, in rijen van `h-rij`. Al gebouwd in de app.
+- Voorstel: alleen lezen in Documenten: regels zonder opmaak, met de reden in `mute` in de titelbalk (`alleen lezen, geen UTF-8`). Al gebouwd in de app.
 - Verander niets aan een onderdeel zonder nieuwe keuze.
 - Bouw een nieuw scherm uit bestaande onderdelen. Is er een nieuw onderdeel nodig, voeg het dan eerst hier toe als voorstel.

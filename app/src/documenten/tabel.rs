@@ -64,15 +64,27 @@ fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
 }
 
 fn lees_werkboek(pad: &Path) -> Result<Vec<Blad>, String> {
-    let mut boek = calamine::open_workbook_auto(pad).map_err(|f| f.to_string())?;
+    let fout = |f: calamine::Error| format!("{} ({f})", t("Kan deze tabel niet lezen", "Cannot read this table"));
+    let mut boek = calamine::open_workbook_auto(pad).map_err(fout)?;
     let mut bladen = Vec::new();
+    let mut mislukt = None;
     for naam in boek.sheet_names() {
-        let Ok(bereik) = boek.worksheet_range(&naam) else { continue };
+        let bereik = match boek.worksheet_range(&naam) {
+            Ok(bereik) => bereik,
+            Err(f) => {
+                crate::logboek::noteer("documenten", &format!("blad: {f}"));
+                mislukt = Some(fout(f));
+                continue;
+            }
+        };
         let begin = bereik.start().map_or((0, 0), |(r, k)| (r as usize, k as usize));
         let rijen = bereik.rows().map(|rij| rij.iter().map(waarde).collect()).collect();
         bladen.push(Blad { naam, kop: None, rijen, begin });
     }
-    Ok(bladen)
+    match mislukt {
+        Some(fout) if bladen.is_empty() => Err(fout),
+        _ => Ok(bladen),
+    }
 }
 
 /// Een cel op één regel.

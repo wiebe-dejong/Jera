@@ -1,0 +1,97 @@
+//! Het venster Sneltoetsen, uit het menu Help.
+
+use gpui_kit::*;
+
+use crate::melden::{Sluit, venster_kop, venster_opties};
+use crate::taal::t;
+use crate::thema as t;
+
+/// Het open venster.
+struct Venster(AnyWindowHandle);
+
+impl Global for Venster {}
+
+pub fn open(cx: &mut App) {
+    if let Some(Venster(venster)) = cx.try_global::<Venster>() {
+        let venster = *venster;
+        if venster.update(cx, |_, window, _| window.activate_window()).is_ok() {
+            return;
+        }
+    }
+    let rijen: usize = groepen().iter().map(|(_, rijen)| rijen.len() + 1).sum();
+    let hoog = t::H_TITELBALK + 16.0 + rijen as f32 * t::H_RIJ;
+    let options = venster_opties(t("Sneltoetsen", "Keyboard Shortcuts"), size(px(420.0), px(hoog)), cx);
+    let geopend = gpui_kit::open_window(options, cx, |window, cx| {
+        cx.new(|cx| {
+            cx.observe_window_appearance(window, |_: &mut Sneltoetsen, _, cx| cx.notify()).detach();
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            #[cfg(feature = "schermafdruk")]
+            crate::melden::schiet("JERA_SHOT_SNELTOETSEN", window, cx);
+            Sneltoetsen { focus }
+        })
+    });
+    match geopend {
+        Ok((venster, _)) => cx.set_global(Venster(venster)),
+        Err(fout) => crate::logboek::noteer("sneltoetsen", &format!("venster: {fout}")),
+    }
+}
+
+type Groep = (&'static str, Vec<(&'static str, &'static str)>);
+
+/// Per groep wat het doet en de toets. Die in `instellingen::init` en `documenten::init` horen hier ook.
+fn groepen() -> [Groep; 4] {
+    [
+        ("Jera", vec![
+            (t("Openen", "Open"), "⌘O"),
+            (t("Nieuw project", "New project"), "⌘N"),
+            (t("Verberg Jera", "Hide Jera"), "⌘H"),
+            (t("Stop Jera", "Quit Jera"), "⌘Q"),
+        ]),
+        (t("Weergave", "View"), vec![
+            ("Git", "⇧⌘G"),
+            (t("Bestanden", "Files"), "⇧⌘E"),
+            (t("Poorten", "Ports"), "⇧⌘P"),
+            (t("Volledig scherm", "Full screen"), "⌃⌘F"),
+        ]),
+        ("Terminal", vec![
+            (t("Kopiëren", "Copy"), "⌘C"),
+            (t("Plakken", "Paste"), "⌘V"),
+            (t("Alles selecteren", "Select all"), "⌘A"),
+            (t("Geschiedenis wissen", "Clear history"), "⌘K"),
+            (t("Link of bestand openen", "Open link or file"), t("⌘-klik", "⌘-click")),
+        ]),
+        (t("Documenten", "Documents"), vec![
+            (t("Opslaan", "Save"), "⌘S"),
+            (t("Tab sluiten", "Close tab"), "⌘W"),
+            (t("Vorige tab", "Previous tab"), "⇧⌘["),
+            (t("Volgende tab", "Next tab"), "⇧⌘]"),
+        ]),
+    ]
+}
+
+struct Sneltoetsen {
+    focus: FocusHandle,
+}
+
+impl Render for Sneltoetsen {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let th = t::thema(window);
+        let regel = || div().flex().flex_none().items_center().h(px(t::H_RIJ)).px(px(t::PAD));
+        let rijen = groepen().into_iter().flat_map(|(kop, rijen)| {
+            let rijen = rijen.into_iter().map(move |(wat, toets)| {
+                regel().child(div().flex_1().child(wat)).child(div().text_color(rgb(th.mute)).child(toets))
+            });
+            std::iter::once(regel().font_weight(FontWeight::BOLD).child(kop)).chain(rijen.collect::<Vec<_>>())
+        });
+        t::vlak(div(), th)
+            .key_context("Los")
+            .track_focus(&self.focus)
+            .on_action(|_: &Sluit, window, _| window.remove_window())
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(venster_kop(t("Sneltoetsen", "Keyboard Shortcuts"), th))
+            .child(div().id("rijen").flex_1().min_h_0().overflow_y_scroll().py(px(8.0)).children(rijen))
+    }
+}

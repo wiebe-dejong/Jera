@@ -11,6 +11,7 @@ mod artifacts;
 mod bestandsicoon;
 mod claude;
 mod codex;
+mod crash;
 mod bewerk;
 mod documenten;
 mod gebo;
@@ -20,6 +21,7 @@ mod herstart;
 mod instellingen;
 mod laptop;
 mod logboek;
+mod melden;
 mod openen;
 mod opslag;
 mod osc7501;
@@ -41,9 +43,9 @@ use gpui_kit::*;
 
 use venster::Jera;
 
-/// De thuismap.
+/// De thuismap: `HOME`, anders die van het account.
 pub fn thuis() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+    std::env::home_dir().filter(|map| map.is_absolute()).unwrap_or_else(|| PathBuf::from("/var/empty"))
 }
 
 /// De map uit `JERA_GEGEVENS`: om een build naast de gewone Jera te proberen. Jera bewaart dan alles
@@ -96,7 +98,10 @@ fn main() {
         }
     }
 
+    crash::vang();
     update::bij_start();
+    let gestopt = crash::begin();
+    logboek::noteer("start", &format!("Jera {}, macOS {}", update::VERSIE, crash::sysctl("kern.osproductversion").unwrap_or_default()));
     std::thread::spawn(programma::lees_path);
 
     let mappen: Vec<PathBuf> = std::env::args()
@@ -108,8 +113,12 @@ fn main() {
     #[cfg(feature = "schermafdruk")]
     if let Ok(uit) = std::env::var("JERA_SVG") {
         let licht = std::env::var("JERA_THEMA").as_deref() == Ok("licht");
-        let s = gitpaneel::svg(&mappen[0], licht, 852.0).expect("geen git");
-        std::fs::write(uit, s).expect("schrijven");
+        let svg = mappen.first().and_then(|map| gitpaneel::svg(map, licht, 852.0));
+        match svg.map(|svg| std::fs::write(uit, svg)) {
+            Some(Ok(())) => {}
+            uitkomst => eprintln!("JERA_SVG: {uitkomst:?}"),
+        }
+        crash::einde();
         return;
     }
 
@@ -117,9 +126,15 @@ fn main() {
         gpui_kit::init(cx);
         instellingen::init(cx);
         documenten::init(cx);
-        cx.text_system()
-            .add_fonts(LETTERS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect())
-            .expect("letters laden");
+        // Zonder deze letter tekent macOS met een andere.
+        if let Err(fout) = cx.text_system().add_fonts(LETTERS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect()) {
+            logboek::noteer("start", &format!("letters: {fout}"));
+        }
+        cx.on_app_quit(|_| {
+            crash::einde();
+            async {}
+        })
+        .detach();
 
         #[allow(unused_mut)]
         let mut maat = size(px(1280.0), px(800.0));
@@ -141,8 +156,10 @@ fn main() {
             }),
             ..Default::default()
         };
-        let (hoofd, _) = gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| {
+        let geopend = gpui_kit::open_window(options, cx, |window, cx| {
+            // Wat in Documenten niet bewaard is, vraagt Jera ook als dit venster dichtgaat.
+            window.on_window_should_close(cx, |_, cx| !documenten::houd_tegen(cx));
+            let jera = cx.new(|cx| {
                 dock_icoon(window);
                 thema::zet_kit(window, cx);
                 cx.observe_window_appearance(window, |_, window, cx| {
@@ -171,9 +188,19 @@ fn main() {
                     });
                 }
                 jera
-            })
-        })
-        .expect("venster openen");
+            });
+            cx.new(|cx| melden::Hoofd::new(jera, gestopt, window, cx))
+        });
+        let hoofd = match geopend {
+            Ok((hoofd, _)) => hoofd,
+            Err(fout) => {
+                logboek::noteer("start", &format!("venster: {fout}"));
+                cx.quit();
+                return;
+            }
+        };
+        #[cfg(feature = "schermafdruk")]
+        crash::proef(cx);
         // Jera stopt als het hoofdvenster dichtgaat, niet als Documenten dichtgaat.
         cx.on_window_closed(move |cx, venster| {
             if venster == hoofd.window_id() {

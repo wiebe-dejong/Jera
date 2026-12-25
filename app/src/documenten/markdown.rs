@@ -15,12 +15,13 @@ pub(super) const BREED: f32 = 760.0;
 pub(super) fn toon(id: usize, tekst: SharedString, pad: &Path, th: &Thema, window: &Window) -> AnyElement {
     let map = pad.parent().map(Path::to_path_buf).unwrap_or_default();
     let beeld_map = map.clone();
+    let mute = th.mute;
     let marge = ((window.viewport_size().width - px(BREED)) / 2.0).max(px(32.0));
     TextView::markdown(("md", id), tekst)
         .style(stijl(th))
         .selectable(true)
         .scrollable(true)
-        .image_source(move |uri| bron(uri, &beeld_map))
+        .image_source(move |uri| bron(uri, &beeld_map, mute))
         .on_link_click(move |url, _, _, cx| link(url, &map, cx))
         .size_full()
         .px(marge)
@@ -55,11 +56,14 @@ fn stijl(th: &Thema) -> TextViewStyle {
         .with_dark(!th.licht)
 }
 
-/// Een afbeelding in de tekst: een pad telt vanaf de map van het bestand.
-fn bron(uri: &SharedUri, map: &Path) -> ImageSource {
+/// Een afbeelding in de tekst: een pad telt vanaf de map van het bestand. Een afbeelding van internet
+/// haalt Jera niet op, want dat verklapt aan een ander dat ik dit lees; er staat het icoon van een
+/// afbeelding in kleur `mute`.
+fn bron(uri: &SharedUri, map: &Path, mute: u32) -> ImageSource {
     let tekst = uri.as_ref();
-    if tekst.contains("://") && !tekst.starts_with("file://") {
-        return ImageSource::Resource(Resource::Uri(uri.clone()));
+    if tekst.starts_with("//") || tekst.contains("://") && !tekst.starts_with("file://") {
+        let svg = include_str!("../../iconen/zed/image.svg").replace("black", &format!("#{mute:06x}"));
+        return ImageSource::Image(std::sync::Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())));
     }
     ImageSource::Resource(Resource::Path(pad(tekst.trim_start_matches("file://"), map).into()))
 }
