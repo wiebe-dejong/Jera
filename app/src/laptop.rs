@@ -64,9 +64,15 @@ fn eis_tmux() -> String {
     format!("$T ls >/dev/null 2>&1 || {{ echo {} >&2; exit 1; }}", q(fout))
 }
 
-/// Waar de werkmappen staan, vanaf de thuismap daar: `laptop_map`.
+/// `b`: waar de werkmappen op de laptop staan. Dat is `laptop_map`, vanaf de thuismap daar. Staat die
+/// niet in de instellingen, dan is het de map van eerdere versies als die er al is, en anders `STANDAARD`.
 fn werkmap() -> String {
-    plek("laptop_map", "PycharmProjects/naar-laptop")
+    const EERDER: &str = "PycharmProjects/naar-laptop";
+    const STANDAARD: &str = "jera-remote";
+    match plek("laptop_map", "") {
+        eigen if !eigen.is_empty() => format!("b=\"$HOME\"/{}", q(&eigen)),
+        _ => format!("b=\"$HOME/{EERDER}\"; [ -d \"$b\" ] || b=\"$HOME/{STANDAARD}\""),
+    }
 }
 
 /// Noteert een fout waar verder niets aan te doen is.
@@ -306,12 +312,12 @@ pub fn voorbereid(pc: &str, shell: u32, map: &Path, root: &Path, titel: String) 
         &top,
         &format!(
             "{}{}
-b=\"$HOME\"/{werkmap}; naam={naam}; van={van}; n=$naam; i=1
+{werkmap}; naam={naam}; van={van}; n=$naam; i=1
 while [ -e \"$b/$n\" ] && {{ [ -e \"$b/$n/.git/jera-bezig\" ] || [ \"$(cat \"$b/$n/.git/jera-van\" 2>/dev/null)\" != \"$van\" ]; }}; do i=$((i+1)); n=$naam-$i; done
 mkdir -p \"$b/$n\" && cd \"$b/$n\" && {{ [ -d .git ] || git init -q; }} && printf %s \"$van\" > .git/jera-van && touch .git/jera-bezig && pwd -P",
             tmux(),
             eis_tmux(),
-            werkmap = q(&werkmap()),
+            werkmap = werkmap(),
             naam = q(&naam),
             van = q(&root.to_string_lossy()),
         ),
@@ -366,7 +372,7 @@ fn zet_over(pc: &str, weg: &mut Weg, vraag: &str) -> Result<(), String> {
     alle.push(weg.clone());
     bewaar(&alle)?;
     std::fs::rename(weg.gesprek(), weg.gesprek_weg()).map_err(|e| e.to_string())?;
-    let claude = format!("--resume {} --remote-control {} {}", weg.id, q(&weg.naam()), q(vraag));
+    let claude = format!("--resume {} --remote-control {} {}", q(&weg.id), q(&weg.naam()), q(vraag));
     script(Some(pc), &weg.top, &weg.start(&claude)).map(drop)
 }
 
@@ -408,8 +414,8 @@ impl Terug {
         let hier = weg.top.display();
         let engels = crate::taal::engels();
         let mut vraag = match engels {
-            true => format!("This session runs on my Mac again. The project is in {hier}; use only that folder."),
-            false => format!("Deze sessie draait weer op mijn Mac. Het project staat in {hier}; werk alleen in die map."),
+            true => format!("This session runs on the first computer again. The project is in {hier}; use only that folder."),
+            false => format!("Deze sessie draait weer op de eerste computer. Het project staat in {hier}; werk alleen in die map."),
         };
         if let Some(branch) = &self.branch {
             vraag += &match engels {
@@ -418,7 +424,7 @@ impl Terug {
             };
         }
         // Met werk in een aparte branch beslis ik eerst wat ermee gebeurt.
-        format!("--resume {} {}", self.id, q(&format!("{vraag} {}", verder(bezig && self.branch.is_none()))))
+        format!("--resume {} {}", q(&self.id), q(&format!("{vraag} {}", verder(bezig && self.branch.is_none()))))
     }
 }
 
