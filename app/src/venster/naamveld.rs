@@ -97,6 +97,9 @@ impl Jera {
     /// Het veld waarin ik een naam typ, met rechts wat er mis is.
     pub(super) fn naam_invoer(&self, veld: &NaamVeld, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         div()
+            .id("naamveld")
+            .role(Role::Group)
+            .aria_label(t("naam", "name"))
             .flex()
             .flex_1()
             .min_w_0()
@@ -111,7 +114,7 @@ impl Jera {
                     .border_color(rgb(th.line_strong))
                     .child(Input::new(&veld.invoer)),
             )
-            .children(veld.fout.map(|fout| div().flex_none().text_color(rgb(th.mute)).child(fout)))
+            .children(veld.fout.map(|fout| div().id("naamfout").role(Role::Alert).aria_label(fout).flex_none().text_color(rgb(th.mute)).child(fout)))
             // Een klik in het veld is geen klik op de regel.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {

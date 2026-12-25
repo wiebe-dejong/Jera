@@ -2,6 +2,27 @@
 
 use super::*;
 
+/// De ring om wat de focus van het toetsenbord heeft: `STREEP` dik in `ink`, binnen de randen, zodat er
+/// niets verschuift.
+fn ring(kleur: u32) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
+    move |d| d.shadow(vec![BoxShadow::new(px(0.0), px(0.0), rgb(kleur).into()).spread_radius(px(t::STREEP)).inset()])
+}
+
+/// Met Tab te bereiken, met de ring erom. Een klik met de muis laat de focus waar ze is: ik typ door
+/// in de terminal.
+pub(crate) trait Bereikbaar: InteractiveElement + Sized {
+    fn bereikbaar(self, th: &Thema) -> Self {
+        self.bereikbaar_in(th.ink)
+    }
+
+    /// Met de ring in een andere kleur, voor een vlak in `ink`.
+    fn bereikbaar_in(self, kleur: u32) -> Self {
+        self.tab_index(0).focus_visible(ring(kleur)).on_any_mouse_down(|_, window, _| window.prevent_default())
+    }
+}
+
+impl<T: InteractiveElement> Bereikbaar for T {}
+
 /// Een vak in de titelbalk: vlak met een streep erboven als het actief is.
 pub(crate) fn tab_vak(th: &Thema, actief: bool) -> Div {
     div()
@@ -100,7 +121,29 @@ pub(crate) fn lijn(th: &Thema) -> Div {
 
 /// Een gewone knop uit het design system: een woord met een rand.
 pub(crate) fn knop_vak(th: &Thema) -> Div {
-    knop_uit(th).text_color(rgb(th.ink)).hover(|d| d.bg(rgb(th.sel)))
+    knop_uit(th).text_color(rgb(th.ink)).hover(|d| d.bg(rgb(th.sel))).bereikbaar(th)
+}
+
+/// Dezelfde knop met zijn woord, dat ook de naam voor schermlezers is.
+pub(crate) fn knop(id: impl Into<ElementId>, woord: &'static str, th: &Thema) -> Stateful<Div> {
+    knop_vak(th).id(id).role(Role::Button).aria_label(woord).child(woord)
+}
+
+/// Een teken dat een knop is, zoals het kruis en de +, in een vak zo breed als `B_PLUS`. `naam` is voor schermlezers.
+pub(crate) fn tekenknop(id: impl Into<ElementId>, teken: &'static str, naam: impl Into<SharedString>, th: &Thema) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(naam)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(B_PLUS))
+        .h_full()
+        .text_color(rgb(th.mute))
+        .hover(|d| d.text_color(rgb(th.ink)))
+        .child(teken)
 }
 
 /// Een knop die nu niets doet: het woord in `mute`, en niets onder de muis.

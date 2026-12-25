@@ -125,6 +125,7 @@ impl Jera {
             && !cx.reduce_motion()
             && (self.tabs.get(self.actief).is_some_and(|tab| self.stand == Stand::Bestanden && !tab.plakken.is_empty())
                 || self.tabs.iter().any(|tab| tab.sessies.iter().map(|s| s.status).min() == Some(Status::Bezig))
+                || actief.is_some_and(|tab| self.buiten.bezig_in(&tab.root))
                 || sessies().any(|s| s.status == Status::Bezig || s.agents.iter().any(|a| a.stand == agents::Stand::Bezig)))
     }
 

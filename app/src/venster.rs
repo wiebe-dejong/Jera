@@ -29,6 +29,7 @@ mod soort;
 #[cfg(feature = "schermafdruk")]
 mod teststappen;
 mod titelbalk;
+mod toetsenbord;
 mod volgen;
 
 pub(crate) use afsluiten::{stop, stop_echt};
@@ -36,9 +37,10 @@ use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
-pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, boog, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
+pub(crate) use onderdelen::{Bereikbaar, PIJL_DICHT, PIJL_OPEN, VINK, boog, knop, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak, tekenknop};
 use onderdelen::*;
 use sessielijst::titel;
+use toetsenbord::{IN_KOLOM, Lijst, Rij, Toetsen, WisselTerminal};
 pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::{Soort, is_id};
 use soort::STARTCOMMANDO;
@@ -223,6 +225,7 @@ pub struct Jera {
     render: Entity<render_regel::RenderRegel>,
     /// De Claude-sessies buiten deze Jera, en het overnemen ervan.
     buiten: sessielijst::VanBuiten,
+    toetsen: Toetsen,
 }
 
 impl Jera {
@@ -297,6 +300,7 @@ impl Jera {
             dock_getal: None,
             render: cx.new(|cx| render_regel::RenderRegel::new(window, cx)),
             buiten: sessielijst::VanBuiten::volg(cx),
+            toetsen: Toetsen::new(window, cx),
         }
     }
 
@@ -449,6 +453,8 @@ impl Jera {
         if let Some(terminal) = self.hulp_terminal().or(self.gekozen_terminal()) {
             let focus = terminal.read(cx).focus.clone();
             window.focus(&focus, cx);
+        } else {
+            window.focus(&self.toetsen.venster, cx);
         }
     }
 
@@ -559,6 +565,7 @@ impl Render for Jera {
         // Zijn de sessies intussen klaar, dan is er geen vraag meer, en ook niets wat toetsen vangt.
         let vraagt = self.niet_klaar().next().is_some();
         self.stoppen &= vraagt;
+        self.volg_boven(window, cx);
         if let Some(tab) = self.tabs.get(self.actief) {
             window.set_window_title(&naam(&tab.root));
         }
@@ -582,9 +589,7 @@ impl Render for Jera {
                 Some(lege_staat(
                     th,
                     t("Geen sessies.", "No sessions."),
-                    knop_vak(th)
-                        .id("leeg-sessie")
-                        .child(t("Sessie starten", "Start session"))
+                    knop("leeg-sessie", t("Sessie starten", "Start session"), th)
                         .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx))),
                 ))
             }
@@ -610,16 +615,12 @@ impl Render for Jera {
             .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.bewaar_breedtes(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.bewaar_breedtes(cx)))
             // Zolang er een vraag openstaat gaan de toetsen daarheen, niet naar de sessie.
-            .when(self.stoppen || self.sluiten.is_some(), |d| {
-                d.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                    match e.keystroke.key.as_str() {
-                        "escape" => this.antwoord(false, window, cx),
-                        "enter" => this.antwoord(true, window, cx),
-                        _ => {}
-                    }
-                    cx.stop_propagation();
-                }))
-            })
+            .when(self.boven() == Some(toetsenbord::Boven::Vraag), |d| d.capture_key_down(cx.listener(Self::vraag_toets)))
+            .track_focus(&self.toetsen.venster)
+            // Een klik ernaast laat de focus waar ze is.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_key_down(cx.listener(Self::losse_toets))
+            .on_action(cx.listener(|this, _: &WisselTerminal, window, cx| this.wissel_terminal(window, cx)))
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
             .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
             .on_action(cx.listener(|this, _: &ToonGit, _, cx| {
@@ -664,7 +665,7 @@ impl Render for Jera {
                             this.plak_in(paden.paths().to_vec(), root.clone(), true, cx)
                         }))
                     })
-                    .child(self.kolom(b_kolom, th, cx))
+                    .child(self.kolom(b_kolom, th, window, cx))
                     .child(
                         div()
                             .flex()
@@ -682,15 +683,16 @@ impl Render for Jera {
                             )
                             .child(self.statusbalk(th, cx)),
                     )
-                    .child(greep("rand-kolom", Rand::Kolom).left(px(b_kolom - GREEP)))
+                    .child(greep("rand-kolom", Rand::Kolom, th, cx).left(px(b_kolom - GREEP)))
                     .children(vlak),
             )
             .when(self.poorten_open, |d| d.child(self.lade(th, cx)))
-            .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, cx)))
-            .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, cx)))
-            .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, cx)))
+            .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, window, cx)))
+            .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, window, cx)))
+            .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, window, cx)))
             .children(self.sluiten.as_deref().and_then(|root| self.sluit_vraag(root, th, cx)))
             .children(self.stop_vraag(th, cx))
+            .children(self.neem_over_vraag(th, cx))
             .when(self.openen_open, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
             })
@@ -699,7 +701,7 @@ impl Render for Jera {
 
 impl Jera {
     /// De kolom rechts van de terminal: het git-paneel.
-    fn rechts(&self, th: &Thema, window: &Window, cx: &App) -> Option<impl IntoElement> {
+    fn rechts(&self, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone())?;
         let breed = self.git_breedte(&git, window, cx);
         Some(
@@ -711,7 +713,7 @@ impl Jera {
                 .border_l(px(t::LIJN))
                 .border_color(rgb(th.line))
                 .child(git)
-                .child(greep("rand-git", Rand::Git).left(px(-GREEP))),
+                .child(greep("rand-git", Rand::Git, th, cx).left(px(-GREEP))),
         )
     }
 
@@ -779,9 +781,19 @@ fn begrens(breed: f32, smalst: f32, ruimte: f32) -> f32 {
 }
 
 /// De greep over de lijn naast een paneel. Wat eronder ligt krijgt de klik niet.
-fn greep(id: &'static str, rand: Rand) -> Stateful<Div> {
+fn greep(id: &'static str, rand: Rand, th: &Thema, cx: &mut Context<Jera>) -> Stateful<Div> {
+    let naam = match rand {
+        Rand::Kolom => t("breedte van de linkerkolom", "width of the left column"),
+        Rand::Git => t("breedte van git", "width of git"),
+        Rand::Naast => t("verdeling van de terminals", "split between the terminals"),
+    };
     div()
         .id(id)
+        .role(Role::Splitter)
+        .aria_label(naam)
+        .aria_orientation(Orientation::Vertical)
+        .bereikbaar(th)
+        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.rand_toets(rand, e, window, cx)))
         .absolute()
         .top_0()
         .w(px(2.0 * GREEP))
@@ -791,7 +803,6 @@ fn greep(id: &'static str, rand: Rand) -> Stateful<Div> {
         .on_drag(rand, |_, _, _, cx| cx.new(|_| Empty))
 }
 
-/// Wat er staat als er niets is: één regel in `mute` en de knop die het laat verschijnen.
 /// Over het venster zolang ik een bestand uit Finder erboven sleep, met de map waar het heen gaat.
 /// Het vlak vangt de drop niet zelf: die gaat naar wat eronder ligt.
 fn toevoegen_vlak(doel: String, th: &Thema) -> Stateful<Div> {
@@ -820,8 +831,12 @@ fn toevoegen_vlak(doel: String, th: &Thema) -> Stateful<Div> {
         )
 }
 
+/// Wat er staat als er niets is: één regel in `mute` en de knop die het laat verschijnen.
 fn lege_staat(th: &Thema, regel: &'static str, knop: impl IntoElement) -> impl IntoElement {
     div()
+        .id("leeg")
+        .role(Role::Group)
+        .aria_label(regel)
         .flex()
         .flex_col()
         .items_start()

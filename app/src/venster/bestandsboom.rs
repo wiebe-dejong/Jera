@@ -1,5 +1,7 @@
 //! Bestanden in de linkerkolom: de boom met de open mappen en het menu van een twee-vingerklik.
 
+use gpui_kit::base::FocusTrapElement;
+
 use super::*;
 use crate::crash;
 
@@ -17,6 +19,12 @@ pub(super) struct Menu {
     plakbaar: Vec<PathBuf>,
     /// De lijst naast nieuw of naast pad kopiëren staat open.
     sub: Option<Sub>,
+}
+
+impl Menu {
+    pub(super) fn heeft_sub(&self, sub: Sub) -> bool {
+        self.sub == Some(sub)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -240,7 +248,9 @@ impl Jera {
 
     /// Het menu op de plek van de klik. Onder de muis gaat naast nieuw de lijst met soorten open,
     /// naast pad kopiëren het volledige pad en het pad vanaf de hoofdmap.
-    pub(super) fn menu_vak(&self, menu: &Menu, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn menu_vak(&self, menu: &Menu, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.toetsen.begin(Lijst::Menu, None, window, cx);
+        self.toetsen.begin(Lijst::Sub, None, window, cx);
         let hoofdmap = self.tabs.get(self.actief).is_some_and(|tab| tab.root == menu.pad);
         // Een regel: icoon, woord en rechts eventueel iets in `mute`.
         let regel = |id: &'static str, icoon: AnyElement, label: &'static str, rechts: Option<AnyElement>| {
@@ -256,7 +266,10 @@ impl Jera {
                 .children(rechts)
         };
         let actie = |keuze: Keuze, icoon: &'static [u8], label: &'static str, kan: bool| {
-            regel(label, actie_icoon(icoon, th), label, None)
+            let regel = regel(label, actie_icoon(icoon, th), label, None);
+            // Wat niet kan, slaan de pijlen over.
+            let regel = if kan { self.toetsen.regel(Lijst::Menu, label, label, regel, window, cx) } else { regel };
+            regel
                 .on_hover(cx.listener(|this, hover: &bool, _, cx| {
                     if *hover {
                         this.zet_sub(None, cx);
@@ -270,17 +283,30 @@ impl Jera {
         };
         // Een regel met een lijst ernaast, die onder de muis opengaat.
         let met_lijst = |id: &'static str, icoon: &'static [u8], label: &'static str, sub: Sub| {
-            regel(id, actie_icoon(icoon, th), label, Some(pijl(PIJL_DICHT, th).into_any_element()))
+            let regel = regel(id, actie_icoon(icoon, th), label, Some(pijl(PIJL_DICHT, th).into_any_element()));
+            self.toetsen
+                .regel(Lijst::Menu, id, label, regel, window, cx)
+                .aria_expanded(menu.sub == Some(sub))
                 .when(menu.sub == Some(sub), |d| d.bg(rgb(th.sel)))
                 .on_hover(cx.listener(move |this, hover: &bool, _, cx| {
                     if *hover {
                         this.zet_sub(Some(sub), cx);
                     }
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.zet_sub(Some(sub), cx)))
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| match e {
+                    ClickEvent::Keyboard(_) => this.open_sub(sub, window, cx),
+                    _ => this.zet_sub(Some(sub), cx),
+                }))
         };
         let scheiding = || scheiding(th);
-        let vak = || menuvak(th).min_w(px(180.0));
+        let vak = |lijst: Lijst, id: &'static str, naam: String| {
+            menuvak(th)
+                .min_w(px(180.0))
+                .id(id)
+                .role(Role::Menu)
+                .aria_label(naam)
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.lijst_toets(lijst, e, window, cx)))
+        };
         let root = self.tabs.get(self.actief).map(|tab| tab.root.clone()).unwrap_or_default();
         let paden = (menu.sub == Some(Sub::Pad)).then(|| {
             // Afgekapt aan het begin: het eind van een pad zegt het meest.
@@ -288,12 +314,14 @@ impl Jera {
                 div().max_w(px(240.0)).overflow_hidden().whitespace_nowrap().text_ellipsis_start().text_color(rgb(th.mute)).child(tekst).into_any_element()
             };
             let pad = |id: &'static str, label: &'static str, vanaf_root: bool, tekst: String| {
-                regel(id, actie_icoon(KOPIEER, th), label, Some(waarde(tekst)))
+                let regel = regel(id, actie_icoon(KOPIEER, th), label, Some(waarde(tekst)));
+                self.toetsen
+                    .regel(Lijst::Sub, id, label, regel, window, cx)
                     .gap(px(16.0))
                     .hover(|d| d.bg(rgb(th.sel)))
                     .on_click(cx.listener(move |this, _, window, cx| this.kies(Keuze::Pad { vanaf_root }, window, cx)))
             };
-            vak()
+            vak(Lijst::Sub, "menu-pad", t("pad kopiëren", "copy path").into())
                 .ml(px(-t::LIJN))
                 // Naast de regel pad kopiëren, niet bovenaan het menu.
                 .mt(px(t::H_RIJ * 3.0 + 9.0))
@@ -303,11 +331,12 @@ impl Jera {
         let soorten = (menu.sub == Some(Sub::Nieuw)).then(|| {
             let soort = |id: &'static str, icoon: AnyElement, label: &'static str, ext: Option<&'static str>| {
                 let rechts = ext.filter(|e| !e.is_empty()).map(|e| div().text_color(rgb(th.mute)).child(e).into_any_element());
-                regel(id, icoon, label, rechts)
+                self.toetsen
+                    .regel(Lijst::Sub, id, label, regel(id, icoon, label, rechts), window, cx)
                     .hover(|d| d.bg(rgb(th.sel)))
                     .on_click(cx.listener(move |this, _, window, cx| this.kies(Keuze::Nieuw(ext), window, cx)))
             };
-            vak()
+            vak(Lijst::Sub, "menu-nieuw", t("nieuw", "new").into())
                 // De randen van beide vakken vallen samen.
                 .ml(px(-t::LIJN))
                 .child(soort("soort-map", bestandsicoon::map(false, th), t("map", "folder"), None))
@@ -333,12 +362,14 @@ impl Jera {
                         cx.notify();
                     }))
                     .child(
-                        vak()
+                        vak(Lijst::Menu, "menu-hoofd", naam(&menu.pad))
                             // Wat Jera ook bewerkt, hoeft niet naar een andere app.
                             .when(crate::documenten::kan(&menu.pad) && !crate::documenten::bewerkt(&menu.pad), |d| {
                                 let icoon = bestandsicoon::bestand(&menu.pad, th);
+                                let woord = t("in app openen", "open in app");
                                 d.child(
-                                    regel("in-app", icoon, t("in app openen", "open in app"), None)
+                                    self.toetsen
+                                        .regel(Lijst::Menu, "in-app", woord, regel("in-app", icoon, woord, None), window, cx)
                                         .on_hover(cx.listener(|this, hover: &bool, _, cx| {
                                             if *hover {
                                                 this.zet_sub(None, cx);
@@ -361,7 +392,8 @@ impl Jera {
                             }),
                     )
                     .children(soorten)
-                    .children(paden),
+                    .children(paden)
+                    .focus_trap("menu-focus", &self.toetsen.vak),
             ),
         )
         .with_priority(1)
@@ -373,11 +405,12 @@ impl Jera {
         tab: &Tab,
         map: &Path,
         diepte: usize,
-        th: &Thema,
+        window: &Window,
         cx: &mut Context<Self>,
         rijen: &mut Vec<AnyElement>,
     ) {
         let Some(items) = tab.open.get(map) else { return };
+        let th = t::thema(window);
         if let Some(veld) = &self.naam_veld {
             if let Doel::Nieuw { map: m, ext } = &veld.doel {
                 if m == map {
@@ -401,9 +434,9 @@ impl Jera {
             }
         }
         for item in items {
-            rijen.push(self.boom_rij(tab, item, diepte, None, th, cx));
+            rijen.push(self.boom_rij(tab, item, diepte, None, window, cx));
             if item.map && tab.open.contains_key(&item.pad) {
-                self.boom(tab, &item.pad, diepte + 1, th, cx, rijen);
+                self.boom(tab, &item.pad, diepte + 1, window, cx, rijen);
             }
         }
     }
@@ -415,9 +448,10 @@ impl Jera {
         item: &Item,
         diepte: usize,
         waar: Option<String>,
-        th: &Thema,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let th = t::thema(window);
         let open = item.map && tab.open.contains_key(&item.pad);
         // Met het menu open is de regel van het menu gekozen, anders het laatst geopende bestand.
         let gekozen = match &self.menu {
@@ -434,6 +468,7 @@ impl Jera {
         if item.map {
             naam.push('/');
         }
+        let label = naam.clone();
         let pijl = match (item.map, open) {
             (false, _) => div().flex_none().size(px(t::ICOON)).into_any_element(),
             (true, false) => pijl(PIJL_DICHT, th).into_any_element(),
@@ -456,8 +491,16 @@ impl Jera {
                 .child(div().min_w_0().truncate().text_color(rgb(th.mute)).child(waar))
                 .into_any_element(),
         };
-        div()
+        let plek = Rij::Boom(item.pad.clone());
+        self.toetsen.erbij(Lijst::Boom, plek.clone());
+        let halte = self.toetsen.is_halte(Lijst::Boom, &plek);
+        let rij = div()
             .id(SharedString::from(format!("boom-{}", item.pad.display())))
+            .role(Role::TreeItem)
+            .aria_label(label.clone())
+            .aria_level(diepte + 1)
+            .aria_selected(gekozen)
+            .when(item.map, |d| d.aria_expanded(open))
             .flex()
             .items_center()
             .gap(px(GAP_KLEIN))
@@ -487,17 +530,13 @@ impl Jera {
             .when(item.map, |d| {
                 let map = pad.clone();
                 d.child(
-                    div()
-                        .id(SharedString::from(format!("boom-plus-{}", pad.display())))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .w(px(B_PLUS))
-                        .h_full()
-                        .text_color(rgb(th.mute))
-                        .hover(|d| d.text_color(rgb(th.ink)))
-                        .child("+")
+                    tekenknop(
+                        SharedString::from(format!("boom-plus-{}", pad.display())),
+                        "+",
+                        format!("{} {label}", t("nieuwe sessie in", "new session in")),
+                        th,
+                    )
+                        .when(halte, |d| d.bereikbaar(th))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.start(map.clone(), window, cx);
@@ -527,7 +566,7 @@ impl Jera {
                 let map = map.clone();
                 cx.listener(move |this, paden: &ExternalPaths, _, cx| this.plak_in(paden.paths().to_vec(), map.clone(), true, cx))
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.klik_boom(&pad, cx)))
-            .into_any_element()
+            .on_click(cx.listener(move |this, _, _, cx| this.klik_boom(&pad, cx)));
+        self.toetsen.maak(Lijst::Boom, &plek, rij, window, th, cx).into_any_element()
     }
 }

@@ -10,7 +10,8 @@ use crate::venster::Jera;
 /// JERA_TYPE=stap|stap typt de stappen een voor een in de gekozen sessie, vanaf acht seconden.
 /// In een stap staat \\r voor Enter en \\e voor Escape. Een stap met @ ervoor gaat naar
 /// `Jera::test_stap`. "muis x y" zet de muis op die plek, "klik x y" klikt daar en "toets x"
-/// drukt die toets in zoals het toetsenbord. "code n" en "code n option" geven toets n van het
+/// drukt die toets in zoals het toetsenbord en laat hem los. "rechts x y" opent daar het menu en "boom pad" bewaart
+/// wat een schermlezer van het venster ziet. "code n" en "code n option" geven toets n van het
 /// toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen. "sleep x y x y" sleept van de ene plek naar de
 /// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
 /// daarheen zonder los te laten.
@@ -69,8 +70,33 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 }
                 Some(stap) if stap.starts_with("toets ") => {
                     if let Ok(toets) = Keystroke::parse(Box::leak(stap[6..].to_string().into_boxed_str())) {
-                        let _ = cx.update(|window, cx| window.dispatch_keystroke(toets, cx));
+                        let _ = cx.update(|window, cx| {
+                            window.dispatch_keystroke(toets.clone(), cx);
+                            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: toets }), cx);
+                        });
                     }
+                    None
+                }
+                Some(stap) if stap.starts_with("rechts ") => {
+                    if let Some((x, y)) = stap[7..].split_once(' ').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+                        let _ = cx.update(|window, cx| {
+                            let neer = MouseDownEvent { button: MouseButton::Right, position: point(px(x), px(y)), modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+                            window.dispatch_event(PlatformInput::MouseDown(neer), cx);
+                        });
+                    }
+                    None
+                }
+                Some(stap) if stap.starts_with("boom ") => {
+                    vraag_boom();
+                    // De eerste keer maakt pas het volgende beeld de boom.
+                    for _ in 0..2 {
+                        let _ = cx.update(|window, cx| {
+                            window.refresh();
+                            window.draw(cx).clear(cx);
+                        });
+                        cx.background_executor().timer(Duration::from_millis(200)).await;
+                    }
+                    let _ = cx.update(|window, _| std::fs::write(&stap[5..], window.debug_a11y_tree_json().unwrap_or_default()));
                     None
                 }
                 Some(stap) if stap.starts_with("klik ") => {
@@ -185,5 +211,18 @@ fn toetscode(code: u16, option: bool) {
         let invoer: *mut AnyObject = msg_send![vlak, inputContext];
         let _: () = msg_send![invoer, activate];
         let _: () = msg_send![vlak, keyDown: event];
+    }
+}
+
+/// Vraagt het venster om zijn onderdelen zoals een schermlezer dat doet. Vanaf dan houdt GPUI de boom bij.
+fn vraag_boom() {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    // Veilig: op de main thread, met een venster dat bestaat zolang de testhulp loopt.
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let vensters: *mut AnyObject = msg_send![app, windows];
+        let venster: *mut AnyObject = msg_send![vensters, firstObject];
+        let vlak: *mut AnyObject = msg_send![venster, contentView];
+        let _: *mut AnyObject = msg_send![vlak, accessibilityChildren];
     }
 }

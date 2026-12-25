@@ -8,10 +8,16 @@ const B_NAAM: f32 = 180.0;
 impl Jera {
     /// Schuift de gekozen tab in beeld.
     pub(super) fn rol_naar_tab(&self) {
+        if let Some(tab) = self.tabs.get(self.actief) {
+            self.rol_naar(&tab.root);
+        }
+    }
+
+    /// Schuift de tab van `root` in beeld.
+    pub(super) fn rol_naar(&self, root: &Path) {
         let thuis = crate::thuis();
-        let voor = self.tabs.iter().take(self.actief).filter(|tab| tab.root != thuis).count();
-        if self.tabs.get(self.actief).is_some_and(|tab| tab.root != thuis) {
-            self.tabs_rol.scroll_to_item(voor);
+        if let Some(plek) = self.tabs.iter().filter(|tab| tab.root != thuis).position(|tab| tab.root == root) {
+            self.tabs_rol.scroll_to_item(plek);
         }
     }
 
@@ -19,12 +25,17 @@ impl Jera {
         // De vaste tab van de Jera-sessie, voor de projecten: het teken en de status van de sessie.
         let thuis = crate::thuis();
         let thuis_tab = self.tabs.iter().position(|tab| tab.root == thuis);
+        let thuis_status = thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min());
+        self.toetsen.begin(Lijst::Tabs, self.tabs.get(self.actief).map(|tab| Rij::Tab(tab.root.clone())), window, cx);
         let jera = tab_vak(th, thuis_tab == Some(self.actief))
             .id("thuis")
+            .role(Role::Tab)
+            .aria_label(met_status("kernel".into(), thuis_status))
+            .aria_selected(thuis_tab == Some(self.actief))
             .flex_none()
             .child(svg().data(LOGO).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
             .tooltip(|_, cx| cx.new(|_| Tip(vec![t("kernel", "kernel").into()])).into())
-            .children(thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min()).map(|status| {
+            .children(thuis_status.map(|status| {
                 let woord = status.woord();
                 div()
                     .id("thuisstatus")
@@ -33,11 +44,17 @@ impl Jera {
                     .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
             }))
             .on_click(cx.listener(|this, _, window, cx| this.open_thuis(window, cx)));
+        let jera = self.toetsen.rij(Lijst::Tabs, Rij::Tab(thuis.clone()), jera, window, th, cx);
+        let aantal = self.tabs.iter().filter(|tab| tab.root != thuis).count();
         let tabs = self.tabs.iter().enumerate().filter(|(_, tab)| tab.root != thuis).map(|(index, tab)| {
             let actief = index == self.actief;
             // De slechtste status van de sessies in de tab: rood boven geel boven groen.
             let slechtste = tab.sessies.iter().map(|s| s.status).min();
             let root = tab.root.clone();
+            let sessies = match tab.sessies.len() {
+                1 => t("1 sessie", "1 session").to_string(),
+                n => format!("{n} {}", t("sessies", "sessions")),
+            };
             // Onder de muis staat een kruisje op de plek van het aantal. Beide staan er altijd,
             // zodat het kruisje er nog is als de muis tijdens de klik iets beweegt.
             let groep = SharedString::from(format!("tab-{index}"));
@@ -55,6 +72,8 @@ impl Jera {
                 .child(
                     div()
                         .id(("sluit", index))
+                        .role(Role::Button)
+                        .aria_label(format!("{} {}", naam(&tab.root), t("sluiten", "close")))
                         .absolute()
                         .inset_0()
                         .flex()
@@ -71,6 +90,10 @@ impl Jera {
                 );
             let vak = tab_vak(th, actief)
                 .id(("tab", index))
+                .role(Role::Tab)
+                .aria_label(met_status(format!("{}, {sessies}", naam(&tab.root)), slechtste))
+                .aria_selected(actief)
+                .aria_size_of_set(aantal)
                 .flex_none()
                 .group(groep)
                 .children(slechtste.map(|status| {
@@ -99,10 +122,16 @@ impl Jera {
                     this.focus(window, cx);
                     cx.notify();
                 }));
+            let vak = self.toetsen.rij(Lijst::Tabs, Rij::Tab(tab.root.clone()), vak, window, th, cx);
             // Samen een onderdeel, zodat `rol_naar_tab` op de plek van de tab kan rekenen.
             div().flex().flex_none().h_full().child(lijn(th)).child(vak)
         });
+        let tabs: Vec<Div> = tabs.collect();
         div()
+            .id("titelbalk")
+            .role(Role::TabList)
+            .aria_label(t("projecten", "projects"))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Tabs, e, window, cx)))
             .flex()
             .flex_none()
             .h(px(t::H_TITELBALK))
@@ -129,6 +158,10 @@ impl Jera {
             .child(
                 tab_vak(th, false)
                     .id("map")
+                    .role(Role::Button)
+                    .aria_label(t("map openen", "open folder"))
+                    .aria_expanded(self.openen_open)
+                    .bereikbaar(th)
                     .flex_none()
                     .child(t("+ map", "+ folder"))
                     .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)))
@@ -146,5 +179,13 @@ impl Jera {
                     }),
             )
             .child(lijn(th))
+    }
+}
+
+/// De naam van een tab voor schermlezers, met de dringendste status van haar sessies.
+fn met_status(naam: String, status: Option<Status>) -> String {
+    match status {
+        Some(status) => format!("{naam}, {}", status.woord()),
+        None => naam,
     }
 }

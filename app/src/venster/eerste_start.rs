@@ -5,6 +5,8 @@
 use super::*;
 use crate::klaar::{self, Klaar, Stand as Er};
 
+/// Zo breed is de breedste knop van de lijst. In een smal venster kort de staat ervoor in.
+const B_KNOPPEN: f32 = 118.0;
 /// Zo vaak kijkt Jera of er iets te doen is.
 const TIK: Duration = Duration::from_millis(500);
 /// Zolang de lijst er staat, kijkt Jera zo vaak alles na.
@@ -244,14 +246,13 @@ impl Jera {
             let woord = if mislukt(stap) { t("Opnieuw", "Retry") } else { knop };
             let kan = !hulp.is_some_and(|hulp| !hulp.af);
             let knop = (stap.stand(&klaar) == Er::Ontbreekt && !bezig(stap)).then(|| match kan {
-                true => knop_vak(th)
-                    .id(naam)
-                    .child(woord)
+                true => self::knop(naam, woord, th)
+                    .aria_label(format!("{woord} {naam}"))
                     .on_click(cx.listener(move |this, _, window, cx| this.doe_stap(stap, window, cx)))
                     .into_any_element(),
                 false => knop_uit(th).child(woord).into_any_element(),
             });
-            regel(naam, beeld, staat.into(), th).children(knop)
+            regel(naam, beeld, staat.into(), knop.into_iter().collect(), th)
         };
         let ontbreekt = t("ontbreekt", "missing");
         let er = t("geïnstalleerd", "installed");
@@ -269,28 +270,21 @@ impl Jera {
             Some(tab) => {
                 let root = tab.root.clone();
                 let starten = klaar.claude != Er::Ontbreekt && tab.sessies.is_empty();
-                regel("project", Status::NetKlaar, naam(&tab.root).into(), th).when(starten, |d| {
-                    d.child(
-                        knop_vak(th)
-                            .id("eerste-sessie")
-                            .child(t("Sessie starten", "Start session"))
-                            .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx))),
-                    )
-                })
+                let knop = starten.then(|| {
+                    knop("eerste-sessie", t("Sessie starten", "Start session"), th)
+                        .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx)))
+                        .into_any_element()
+                });
+                regel("project", Status::NetKlaar, naam(&tab.root).into(), knop.into_iter().collect(), th)
             }
-            None => regel("project", Status::Idle, t("niet geopend", "not opened").into(), th)
-                .child(
-                    knop_vak(th)
-                        .id("eerste-openen")
-                        .child(t("Openen", "Open"))
-                        .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx))),
-                )
-                .child(
-                    knop_vak(th)
-                        .id("eerste-nieuw")
-                        .child(t("Nieuw project", "New project"))
-                        .on_click(cx.listener(|this, _, window, cx| this.toon_openen(true, window, cx))),
-                ),
+            None => {
+                let openen = knop("eerste-openen", t("Openen", "Open"), th)
+                    .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)));
+                let nieuw = knop("eerste-nieuw", t("Nieuw project", "New project"), th)
+                    .on_click(cx.listener(|this, _, window, cx| this.toon_openen(true, window, cx)));
+                let knoppen = vec![openen.into_any_element(), nieuw.into_any_element()];
+                regel("project", Status::Idle, t("niet geopend", "not opened").into(), knoppen, th)
+            }
         };
         let onder = hulp.map(|hulp| {
             div()
@@ -312,16 +306,8 @@ impl Jera {
                         .text_color(rgb(th.mute))
                         .child(div().flex_1().min_w_0().truncate().child(hulp.stap.commando()))
                         .child(
-                            div()
-                                .id("hulp-sluit")
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .justify_center()
-                                .w(px(B_PLUS))
-                                .h_full()
-                                .hover(|d| d.text_color(rgb(th.ink)))
-                                .child("×")
+                            tekenknop("hulp-sluit", "×", t("sluiten", "close"), th)
+                                .bereikbaar(th)
                                 .on_click(cx.listener(|this, _, _, cx| this.sluit_hulp(cx))),
                         ),
                 )
@@ -342,14 +328,20 @@ impl Jera {
 }
 
 /// Een regel van de lijst: het icoon en het woord van de staat achter de naam, daarna de knoppen.
-fn regel(naam: &'static str, beeld: Status, staat: SharedString, th: &Thema) -> Div {
+/// Passen de knoppen er in een smal venster niet naast elkaar, dan komen ze onder elkaar.
+fn regel(naam: &'static str, beeld: Status, staat: SharedString, knoppen: Vec<AnyElement>, th: &Thema) -> Stateful<Div> {
+    let vak = || div().flex().flex_none().items_center().h(px(t::H_RIJ));
     div()
+        .id(SharedString::from(format!("regel-{naam}")))
+        .role(Role::Group)
+        .aria_label(format!("{naam}, {staat}"))
         .flex()
-        .items_center()
+        .items_start()
         .gap(px(t::GAP))
-        .h(px(t::H_RIJ))
+        .min_h(px(t::H_RIJ))
         .px(px(t::PAD))
-        .child(icoon(beeld, SharedString::from(format!("eerste-{naam}")), th))
-        .child(div().flex_none().w(px(100.0)).child(naam))
-        .child(div().flex_none().w(px(170.0)).truncate().text_color(rgb(th.mute)).child(staat))
+        .child(vak().child(icoon(beeld, SharedString::from(format!("eerste-{naam}")), th)))
+        .child(vak().w(px(100.0)).child(naam))
+        .child(vak().flex_shrink(1.0).min_w_0().w(px(156.0)).text_color(rgb(th.mute)).child(div().min_w_0().truncate().child(staat)))
+        .child(div().flex().flex_1().flex_wrap().min_w(px(B_KNOPPEN)).gap_x(px(t::GAP)).children(knoppen.into_iter().map(|knop| vak().child(knop))))
 }

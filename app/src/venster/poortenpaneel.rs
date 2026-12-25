@@ -3,6 +3,8 @@
 //! Een kopje zonder regels staat er niet.
 //! Elke regel noemt de sessie die het startte; "sessie gestopt" als die sessie niet meer draait.
 
+use gpui_kit::base::FocusTrapElement;
+
 use super::*;
 use crate::artifacts::{self, Artifact};
 use crate::crash;
@@ -173,6 +175,7 @@ impl Jera {
         }
         let open = self.poorten_open;
         let woord = if open { th.ink } else { th.mute };
+        let naam = aantallen.iter().map(|(label, n)| format!("{label} {n}")).collect::<Vec<_>>().join(", ");
         let items = aantallen.into_iter().enumerate().flat_map(|(i, (label, n))| {
             let item = div()
                 .flex()
@@ -186,6 +189,10 @@ impl Jera {
         Some(
             div()
                 .id("teller")
+                .role(Role::Button)
+                .aria_label(naam)
+                .aria_expanded(open)
+                .bereikbaar(th)
                 .flex()
                 .flex_none()
                 .border_t(px(t::STREEP))
@@ -211,15 +218,19 @@ impl Jera {
             }));
         let lade = div()
             .id("lade")
+            .role(Role::Dialog)
+            .aria_label(t("poorten, browsers en artifacts", "ports, browsers and artifacts"))
             .max_h_full()
             .w(px(B_PANEEL + 2.0 * t::LIJN))
             .overflow_y_scroll()
+            .track_scroll(&self.toetsen.boven_rol)
             .occlude()
             .bg(rgb(th.bg))
             .border(px(t::LIJN))
             .border_b_0()
             .border_color(rgb(th.line_strong))
-            .child(self.poortenpaneel(th, cx));
+            .child(self.poortenpaneel(th, cx))
+            .focus_trap("lade-focus", &self.toetsen.vak);
         // Tussen de titelbalk en de regel onderaan, onderaan.
         let vak = div()
             .absolute()
@@ -314,13 +325,17 @@ impl Jera {
             Some(Stopt::Mislukt) => knop_uit(th).child(t("Mislukt", "Failed")).into_any_element(),
             _ => {
                 let (poort, hard) = (poort.clone(), stopt == Some(Stopt::Weigert));
-                gevaar_knop(id, if hard { t("Forceren", "Force stop") } else { t("Stoppen", "Stop") }, th)
+                let woord = if hard { t("Forceren", "Force stop") } else { t("Stoppen", "Stop") };
+                gevaar_knop(id, woord, th)
+                    .aria_label(format!("{woord} {nummer}"))
                     .on_click(cx.listener(move |this, _, _, cx| this.stop_poort(&poort, hard, cx)))
                     .into_any_element()
             }
         };
         div()
             .id(SharedString::from(format!("poort-{nummer}-{pid}")))
+            .role(Role::ListItem)
+            .aria_label(format!("{nummer}, {kort}, {map}"))
             .flex()
             .items_center()
             .gap(px(t::GAP))
@@ -339,9 +354,8 @@ impl Jera {
                     .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
             )
             .child(
-                knop_vak(th)
-                    .id(SharedString::from(format!("openen-{nummer}-{pid}")))
-                    .child(t("Openen", "Open"))
+                self::knop(SharedString::from(format!("openen-{nummer}-{pid}")), t("Openen", "Open"), th)
+                    .aria_label(format!("{} {nummer}", t("Openen", "Open")))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.background_executor().spawn(async move { crash::veilig(|| poorten::open(nummer)) }).detach();
                     })),
@@ -355,6 +369,9 @@ impl Jera {
         let dit = browser.clone();
         let wie = self.van_wie(&browser.sessie, cx).unwrap_or_else(|| t("zonder sessie", "no session").into());
         let rij = div()
+            .id(SharedString::from(format!("browser-{}", browser.naam)))
+            .role(Role::ListItem)
+            .aria_label(format!("browser, {wie}"))
             .flex()
             .items_center()
             .gap(px(t::GAP))
@@ -400,7 +417,11 @@ impl Jera {
 fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut Context<Jera>) -> AnyElement {
     let url = artifact.url.clone();
     let tip: Vec<SharedString> = vec![url.clone().into()];
+    let naam = std::iter::once(artifact.titel.clone()).chain(wie.clone()).collect::<Vec<_>>().join(", ");
     div()
+        .id(SharedString::from(format!("artifactrij-{id}-{url}")))
+        .role(Role::ListItem)
+        .aria_label(naam)
         .flex()
         .items_center()
         .gap(px(t::GAP))
@@ -417,9 +438,8 @@ fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, 
         )
         .children(wie.map(|wie| div().flex_none().max_w(px(B_WIE)).truncate().text_color(rgb(th.mute)).child(wie)))
         .child(
-            knop_vak(th)
-                .id(SharedString::from(format!("artifact-open-{id}-{url}")))
-                .child(t("Openen", "Open"))
+            knop(SharedString::from(format!("artifact-open-{id}-{url}")), t("Openen", "Open"), th)
+                .aria_label(format!("{} {}", t("Openen", "Open"), artifact.titel))
                 .on_click(cx.listener(move |_, _, _, cx| artifacts::open(&url, cx))),
         )
         .into_any_element()
@@ -449,5 +469,5 @@ fn groepkop(kop: String, th: &Thema) -> Div {
 
 /// Een knop van de soort gevaar: tekst in `bad`, voor wat iets stopt of sluit.
 fn gevaar_knop(id: impl Into<ElementId>, woord: &'static str, th: &Thema) -> Stateful<Div> {
-    knop_vak(th).id(id).text_color(rgb(th.bad)).child(woord)
+    knop(id, woord, th).text_color(rgb(th.bad))
 }

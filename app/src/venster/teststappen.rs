@@ -23,6 +23,7 @@ impl Jera {
     /// "sluitvenster" sluit het venster zoals het rode knopje, en "stop" stopt Jera zoals het menu. "terminal" start een gewone terminal in de actieve tab, "map pad" kiest die map zoals Openen, en "staat woord" print
     /// wat Jera weet, met dat woord ervoor, zie `test_staat`.
     /// "opnieuw woord" drukt op Enter en print die staat anderhalve seconde later.
+    /// "stil" doet alsof macOS om minder beweging vraagt.
     /// "update ..." toont een staat van de updater, zie `test_stap` in `update_regel.rs`.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -40,6 +41,7 @@ impl Jera {
                     tab.git.update(cx, |git, cx| git.test_paneel(&stap[7..], window, cx));
                 }
             }
+            "stil" => cx.set_reduce_motion(true),
             "poorten" => self.poorten_open = !self.poorten_open,
             "voor" => *crate::opslag::slot(&volgen::TEST_VOORAAN) = Some(true),
             "achter" => *crate::opslag::slot(&volgen::TEST_VOORAAN) = Some(false),

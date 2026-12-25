@@ -109,18 +109,18 @@ impl Jera {
 
     /// De vraag, met de sessies die niet klaar zijn. Zijn ze intussen klaar, dan is er geen vraag meer.
     pub(super) fn stop_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let sessies: Vec<&Sessie> = self.niet_klaar().filter(|_| self.stoppen).collect();
-        let kop = match (sessies.len(), crate::taal::engels()) {
+        let rijen: Vec<_> = self.niet_klaar().filter(|_| self.stoppen).map(|sessie| kolom::vraag_rij(sessie, true, cx)).collect();
+        let kop = match (rijen.len(), crate::taal::engels()) {
             (0, _) => return None,
             (1, false) => "Jera stoppen? 1 sessie is niet klaar".to_string(),
             (n, false) => format!("Jera stoppen? {n} sessies zijn niet klaar"),
             (1, true) => "Quit Jera? 1 session is not done".to_string(),
             (n, true) => format!("Quit Jera? {n} sessions are not done"),
         };
-        Some(self.vraag_vak(kop, &sessies, true, t("Toch stoppen", "Quit anyway"), th, cx))
+        Some(self.vraag_vak(kop, rijen, t("Toch stoppen", "Quit anyway"), th, cx))
     }
 
-    /// Het antwoord op de vraag die nu openstaat, van een tab of van Jera zelf.
+    /// Het antwoord op de vraag die nu openstaat: van een tab, van Jera zelf of van een sessie van buiten.
     pub(super) fn antwoord(&mut self, ja: bool, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         if std::mem::take(&mut self.stoppen) {
@@ -130,6 +130,10 @@ impl Jera {
                         stop_echt(cx);
                     }
                 });
+            }
+        } else if let Some(sessie) = self.buiten.beantwoord() {
+            if ja {
+                self.neem_over(sessie, true, window, cx);
             }
         } else if ja {
             if let Some(root) = self.sluiten.clone() {

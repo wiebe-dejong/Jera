@@ -1,8 +1,10 @@
 //! De sessies van een tab in de linkerkolom, met hun agents, het menu van een sessie en het blok oud.
 
 use super::naar_laptop::{LAPTOP, WERELDBOL};
+use gpui_kit::base::FocusTrapElement;
+
+use super::kolom::VraagRij;
 use super::naast::NAAST;
-use super::render_regel::{Dialoog, hoofdknop};
 use super::*;
 use crate::buiten::{self, Buiten, Niet};
 use crate::crash;
@@ -50,6 +52,21 @@ impl VanBuiten {
         .detach();
         Self::default()
     }
+
+    /// Of er een vraag over een sessie van buiten openstaat.
+    pub(super) fn vraagt(&self) -> bool {
+        self.vraag.is_some()
+    }
+
+    /// De sessie van die vraag. De vraag is daarna weg.
+    pub(super) fn beantwoord(&mut self) -> Option<Buiten> {
+        self.vraag.take()
+    }
+
+    /// Of er in het project een sessie van buiten bezig is.
+    pub(super) fn bezig_in(&self, root: &Path) -> bool {
+        self.sessies.iter().any(|s| s.root == root && s.stand == Some(Gelezen::Bezig))
+    }
 }
 
 /// Het icoon en het woord van een sessie van buiten. Kent Jera de status niet, dan zegt ze dat.
@@ -68,6 +85,15 @@ fn buiten_status(sessie: &Buiten) -> (Status, &'static str) {
 enum OudRegel {
     Dag(String, bool),
     Sessie(usize),
+}
+
+impl OudRegel {
+    fn rij(&self, tab: &Tab) -> Rij {
+        match self {
+            OudRegel::Dag(dag, _) => Rij::Dag(dag.clone()),
+            OudRegel::Sessie(index) => Rij::Hervat(tab.oud[*index].id.clone()),
+        }
+    }
 }
 
 /// De regels van het blok oud die nu open zijn.
@@ -109,7 +135,7 @@ fn verplaats<T>(lijst: &mut Vec<T>, van: usize, doel: usize, onder: bool) {
 }
 
 /// De agents onder een sessieregel. Een klik op een agent kiest de sessie, die op plek `plek` van de tab staat.
-pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, th: &Thema, cx: &mut Context<Jera>) -> Vec<AnyElement> {
+pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, toetsen: &Toetsen, th: &Thema, window: &Window, cx: &mut Context<Jera>) -> Vec<AnyElement> {
     let id = sessie.id;
     let inspring = px(t::PAD + t::ICOON + t::GAP);
     sessie
@@ -119,8 +145,12 @@ pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, th: &Thema, cx: &mut Con
         .map(|(index, agent)| {
             let mut tip: Vec<SharedString> = vec![agent.opdracht.clone().into()];
             tip.extend(agent.bezig_met.clone().filter(|_| agent.stand == agents::Stand::Bezig).map(Into::into));
-            div()
+            let woord = agent_status(agent.stand).woord();
+            let rij = div()
                 .id(SharedString::from(format!("agent-{id}-{index}")))
+                .role(Role::ListItem)
+                .aria_label(format!("{}, {woord}, {}", agent.tekst, agent.opdracht))
+                .aria_level(2)
                 .flex()
                 .items_center()
                 .gap(px(t::GAP))
@@ -138,8 +168,8 @@ pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, th: &Thema, cx: &mut Con
                         .child(agent.tekst.clone()),
                 )
                 .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
-                .on_click(cx.listener(move |this, _, window, cx| this.kies_sessie(plek, window, cx)))
-                .into_any_element()
+                .on_click(cx.listener(move |this, _, window, cx| this.kies_sessie(plek, window, cx)));
+            toetsen.rij(Lijst::Sessies, Rij::Agent(id, index), rij, window, th, cx).into_any_element()
         })
         .collect()
 }
@@ -147,12 +177,15 @@ pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, th: &Thema, cx: &mut Con
 /// Het statusicoon van een agent: bezig, klaar of gestopt.
 /// Dezelfde vormen als bij een sessie: het boogje, het vinkje en het streepje.
 pub(super) fn agent_icoon(stand: agents::Stand, id: SharedString, th: &Thema) -> AnyElement {
-    let status = match stand {
+    icoon(agent_status(stand), id, th)
+}
+
+fn agent_status(stand: agents::Stand) -> Status {
+    match stand {
         agents::Stand::Bezig => Status::Bezig,
         agents::Stand::Klaar => Status::NetKlaar,
         agents::Stand::Gestopt => Status::Idle,
-    };
-    icoon(status, id, th)
+    }
 }
 
 /// De naam van een groep: de map ten opzichte van de hoofdmap, of de naam van de hoofdmap.
@@ -313,11 +346,14 @@ impl Jera {
     }
 
     /// De regel van een sessie van buiten. Er is geen terminal van, dus een klik kiest haar niet.
-    fn buiten_rij(&self, sessie: &Buiten, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn buiten_rij(&self, sessie: &Buiten, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (status, woord) = buiten_status(sessie);
-        let knop = || t("Overnemen", "Take over");
+        let knop = t("Overnemen", "Take over");
         let doel = sessie.clone();
         div()
+            .id(("buiten", sessie.pid))
+            .role(Role::ListItem)
+            .aria_label(format!("{}, {woord}", sessie.titel))
             .flex()
             .items_center()
             .gap(px(t::GAP))
@@ -334,57 +370,55 @@ impl Jera {
             .child(div().flex_1().min_w_0().truncate().child(sessie.titel.clone()))
             .when(sessie.over, |d| {
                 d.child(match self.buiten.onderweg {
-                    Some(_) => knop_uit(th).child(knop()).into_any_element(),
-                    None => knop_vak(th)
-                        .id(("overnemen", sessie.pid))
-                        .child(knop())
-                        .on_click(cx.listener(move |this, _, window, cx| this.neem_over(doel.clone(), false, window, cx)))
-                        .into_any_element(),
+                    Some(_) => knop_uit(th).child(knop).into_any_element(),
+                    None => {
+                        let vak = self::knop(("overnemen", sessie.pid), knop, th)
+                            .aria_label(format!("{knop}: {}", sessie.titel))
+                            .on_click(cx.listener(move |this, _, window, cx| this.neem_over(doel.clone(), false, window, cx)));
+                        self.toetsen.rij(Lijst::Sessies, Rij::Overnemen(sessie.pid), vak, window, th, cx).into_any_element()
+                    }
                 })
             })
     }
 
     /// De vraag of een sessie die bezig is mag stoppen op haar oude plek.
-    fn neem_over_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let sessie = self.buiten.vraag.clone()?;
-        let rij = div()
-            .flex()
-            .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ))
-            .px(px(t::PAD))
-            .child(icoon(buiten_status(&sessie).0, "overnemen-draai", th))
-            .child(div().flex_1().min_w_0().truncate().child(sessie.titel.clone()));
-        let sluit = |this: &mut Self, cx: &mut Context<Self>| {
-            this.buiten.vraag = None;
-            cx.notify();
-        };
-        Some(
-            Dialoog::new(t("Sessie overnemen?", "Take over session?"), cx.listener(move |this, _: &MouseDownEvent, _, cx| sluit(this, cx)))
-                .inhoud(div().py(px(8.0)).child(rij))
-                .knop(knop_vak(th).id("niet-overnemen").child(t("Annuleren", "Cancel")).on_click(cx.listener(move |this, _, _, cx| sluit(this, cx))))
-                .knop(
-                    hoofdknop(th)
-                        .id("toch-overnemen")
-                        .child(t("Toch overnemen", "Take over anyway"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.neem_over(sessie.clone(), true, window, cx))),
-                ),
-        )
+    pub(super) fn neem_over_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // Hooguit één vraag tegelijk.
+        let sessie = self.buiten.vraag.as_ref().filter(|_| !self.stoppen && self.sluiten.is_none())?;
+        let rij = VraagRij { status: buiten_status(sessie).0, titel: sessie.titel.clone(), project: None };
+        let kop = t("Sessie overnemen?", "Take over session?").into();
+        Some(self.vraag_vak(kop, vec![rij], t("Toch overnemen", "Take over anyway"), th, cx))
     }
 
     /// De sessies van de tab, per map: de hoofdmap eerst, dan de submappen.
     /// Een bestand uit Finder neergezet op een map komt in die map, en ernaast in de hoofdmap.
     /// Daarna staat Bestanden open met het nieuwe bestand gekozen, en het pad vanaf de hoofdmap
     /// op het klembord.
-    pub(super) fn sessielijst(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn sessielijst(&self, tab: &Tab, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let buiten: Vec<&Buiten> = self.buiten.sessies.iter().filter(|s| s.root == tab.root).collect();
         let mut mappen: Vec<&Path> = tab.sessies.iter().map(|s| s.map.as_path()).chain(buiten.iter().map(|s| s.map.as_path())).collect();
         mappen.sort_by_key(|map| (*map != tab.root, map.to_path_buf()));
         mappen.dedup();
+        self.toetsen.begin(Lijst::Sessies, tab.sessies.get(tab.gekozen).map(|s| Rij::Sessie(s.id)), window, cx);
 
         let groepen = mappen.into_iter().map(|map| {
             let label = map_label(map, &tab.root);
             let (map_buf, map_menu) = (map.to_path_buf(), map.to_path_buf());
+            let plus = tekenknop(
+                SharedString::from(format!("plus-{}", map.display())),
+                "+",
+                format!("{} {label}", t("nieuwe sessie in", "new session in")),
+                th,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.start(map_buf.clone(), window, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.plus_menu = Some((map_menu.clone(), e.position));
+                    cx.notify();
+                }),
+            );
+            let plus = self.toetsen.rij(Lijst::Sessies, Rij::Plus(map.into()), plus, window, th, cx);
             let kop = div()
                 .flex()
                 .items_center()
@@ -392,28 +426,8 @@ impl Jera {
                 .mt(px(8.0))
                 .pl(px(t::PAD))
                 .text_color(rgb(th.mute))
-                .child(div().flex_1().truncate().child(label))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("plus-{}", map.display())))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(B_PLUS))
-                        .h_full()
-                        .hover(|d| d.text_color(rgb(th.ink)))
-                        .child("+")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.start(map_buf.clone(), window, cx)
-                        }))
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                                this.plus_menu = Some((map_menu.clone(), e.position));
-                                cx.notify();
-                            }),
-                        ),
-                );
+                .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                .child(plus);
             let naast = tab.naast_sessie().map(|s| s.id);
             let rijen = tab.sessies.iter().enumerate().filter(|(_, s)| s.map == map).map(
                 |(index, sessie)| {
@@ -422,6 +436,10 @@ impl Jera {
                     let id = sessie.id;
                     let regel = div()
                         .id(("sessie", sessie.id))
+                        .role(Role::ListItem)
+                        .aria_label(format!("{}, {}", titel(sessie, cx), sessie.status.woord()))
+                        .aria_selected(gekozen)
+                        .when(!sessie.agents.is_empty(), |d| d.aria_expanded(open))
                         .flex()
                         .items_center()
                         .gap(px(t::GAP))
@@ -455,6 +473,9 @@ impl Jera {
                             d.child(
                                 div()
                                     .id(("agents", id))
+                                    .role(Role::Button)
+                                    .aria_label("agents")
+                                    .aria_expanded(open)
                                     .flex()
                                     .flex_none()
                                     .child(
@@ -489,19 +510,22 @@ impl Jera {
                             d.on_drag(gesleept, |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
                         })
                         .on_click(cx.listener(move |this, _, window, cx| this.kies_sessie(index, window, cx)));
+                    let regel = self.toetsen.rij(Lijst::Sessies, Rij::Sessie(id), regel, window, th, cx);
                     div()
                         .relative()
                         .child(regel)
-                        .when(open, |d| d.children(agent_rijen(sessie, index, th, cx)))
+                        .when(open, |d| d.children(agent_rijen(sessie, index, &self.toetsen, th, window, cx)))
                         .children([false, true].map(|onder| self.neerzetvlak(sessie, onder, th, cx)))
                 },
             );
             let rijen: Vec<AnyElement> = rijen.map(IntoElement::into_any_element).collect();
-            let van_buiten = buiten.iter().filter(|s| s.map == map).map(|s| self.buiten_rij(s, th, cx).into_any_element());
+            let van_buiten = buiten.iter().filter(|s| s.map == map).map(|s| self.buiten_rij(s, th, window, cx).into_any_element());
             let rijen: Vec<AnyElement> = rijen.into_iter().chain(van_buiten).collect();
             let (sel, map_buf) = (th.sel, map.to_path_buf());
             div()
                 .id(SharedString::from(format!("groep-{}", map.display())))
+                .role(Role::Group)
+                .aria_label(label)
                 .child(kop)
                 .children(rijen)
                 .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)))
@@ -520,9 +544,14 @@ impl Jera {
         let groepen: Vec<AnyElement> = groepen.map(IntoElement::into_any_element).collect();
         div()
             .id("sessielijst")
+            .role(Role::List)
+            .aria_label(t("sessies", "sessions"))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Sessies, e, window, cx)))
+            // Een kolom: anders valt de marge boven de eerste map weg en scrolt de laatste regel niet in beeld.
+            .flex()
+            .flex_col()
             .min_h_full()
             .children(groepen)
-            .children(self.neem_over_vraag(th, cx))
     }
 
     /// De bovenste of onderste helft van een sessie met haar agents. Een andere sessie uit dezelfde
@@ -548,7 +577,7 @@ impl Jera {
     }
 
     /// Zet sessie `id` boven sessie `doel`, of met `onder` eronder. De gekozen sessie blijft gekozen.
-    fn verplaats_sessie(&mut self, id: usize, doel: usize, onder: bool, cx: &mut Context<Self>) {
+    pub(super) fn verplaats_sessie(&mut self, id: usize, doel: usize, onder: bool, cx: &mut Context<Self>) {
         let gekozen = self.gekozen_id();
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         let plek = |id| tab.sessies.iter().position(|s| s.id == id);
@@ -592,9 +621,13 @@ impl Jera {
     /// toont eronder de oude sessies per dag van het laatste bericht, de nieuwste eerst.
     /// Een dag klapt dicht; een klik op een sessie zet die voort.
     /// Er zijn `OUD_ZICHTBAAR` regels te zien; de rest scrolt binnen het blok.
-    pub(super) fn oud_blok(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn oud_blok(&self, tab: &Tab, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.toetsen.begin(Lijst::Oud, None, window, cx);
         let kop = div()
             .id("oud")
+            .role(Role::Button)
+            .aria_label(format!("{}, {}", t("oude sessies", "old sessions"), tab.oud.len()))
+            .aria_expanded(tab.oud_open)
             .flex()
             .items_center()
             .gap(px(GAP_KLEIN))
@@ -607,7 +640,12 @@ impl Jera {
             .child(t("oud", "old"))
             .child(div().ml(px(2.0)).child(tab.oud.len().to_string()))
             .on_click(cx.listener(|this, _, _, cx| this.wissel_oud(cx)));
-        let regels = if tab.oud_open { oud_regels(tab).len() } else { 0 };
+        let kop = self.toetsen.rij(Lijst::Oud, Rij::Oud, kop, window, th, cx);
+        let regels = if tab.oud_open { oud_regels(tab) } else { Vec::new() };
+        for regel in &regels {
+            self.toetsen.erbij(Lijst::Oud, regel.rij(tab));
+        }
+        let regels = regels.len();
         // Alleen de regels in beeld worden getekend: er kunnen er honderden zijn.
         let lijst = uniform_list(
             "oud-lijst",
@@ -616,10 +654,15 @@ impl Jera {
                 let th = t::thema(window);
                 let Some(tab) = this.tabs.get(this.actief) else { return Vec::new() };
                 let regels = oud_regels(tab).into_iter().skip(zichtbaar.start).take(zichtbaar.len());
-                regels.map(|regel| this.oud_rij(tab, regel, th, cx)).collect()
+                regels.map(|regel| this.oud_rij(tab, regel, th, window, cx)).collect()
             }),
-        );
+        )
+        .track_scroll(&self.toetsen.oud_rol);
         div()
+            .id("oud-blok")
+            .role(Role::List)
+            .aria_label(t("oude sessies", "old sessions"))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Oud, e, window, cx)))
             .flex_none()
             .border_t(px(t::LIJN))
             .border_color(rgb(th.line))
@@ -627,31 +670,36 @@ impl Jera {
             .when(regels > 0, |d| d.child(lijst.h(px(t::H_RIJ * regels.min(OUD_ZICHTBAAR) as f32))))
     }
 
-    fn oud_rij(&self, tab: &Tab, regel: OudRegel, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
+    fn oud_rij(&self, tab: &Tab, regel: OudRegel, th: &Thema, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let rij = || div().flex().items_center().w_full().h(px(t::H_RIJ)).hover(|d| d.bg(rgb(th.sel)));
-        match regel {
+        let plek = regel.rij(tab);
+        let rij = match regel {
             OudRegel::Dag(dag, dicht) => rij()
                 .id(SharedString::from(format!("dag-{dag}")))
+                .role(Role::Button)
+                .aria_label(dag.clone())
+                .aria_expanded(!dicht)
                 .pl(px(t::PAD))
                 .text_size(px(t::KLEIN))
                 .text_color(rgb(th.mute))
                 .child(div().flex_1().child(dag.clone()))
                 // Rechts, onder de + van de mappen in de sessielijst.
                 .child(div().flex().justify_center().w(px(B_PLUS)).child(pijl(if dicht { PIJL_DICHT } else { PIJL_OPEN }, th)))
-                .on_click(cx.listener(move |this, _, _, cx| this.wissel_dag(dag.clone(), cx)))
-                .into_any_element(),
+                .on_click(cx.listener(move |this, _, _, cx| this.wissel_dag(dag.clone(), cx))),
             OudRegel::Sessie(index) => {
                 let oud = &tab.oud[index];
                 rij()
                     .id(("hervat", index))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}, {}", oud.titel, oud.soort.woord()))
                     .gap(px(t::GAP))
                     .px(px(t::PAD))
                     .child(svg().data(oud.soort.icoon()).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
                     .child(div().flex_1().min_w_0().truncate().child(oud.titel.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| this.hervat(index, window, cx)))
-                    .into_any_element()
             }
-        }
+        };
+        self.toetsen.maak(Lijst::Oud, &plek, rij, window, th, cx).into_any_element()
     }
 
     /// Een regel per soort, met het icoon van zijn merk in `ink`. Een klik start die soort in `map`;
@@ -662,12 +710,13 @@ impl Jera {
         map: &Path,
         vervang: Option<usize>,
         th: &Thema,
-        cx: &mut Context<Self>,
+        window: &Window,
+        cx: &Context<Self>,
     ) -> Vec<Stateful<Div>> {
         soorten
             .map(|soort| {
                 let map = map.to_path_buf();
-                div()
+                let regel = div()
                     .id(soort.woord())
                     .flex()
                     .items_center()
@@ -684,23 +733,29 @@ impl Jera {
                             Some(id) => this.vervang_sessie(id, soort, window, cx),
                             None => this.start_soort(map.clone(), soort, window, cx),
                         }
-                    }))
+                    }));
+                self.toetsen.regel(Lijst::Menu, soort.woord(), soort.woord(), regel, window, cx)
             })
             .collect()
     }
 
     /// Het menu van een twee-vingerklik op de + van een map: wat ik daar kan starten.
-    pub(super) fn plus_menu_vak(&self, map: &Path, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn plus_menu_vak(&self, map: &Path, plek: Point<Pixels>, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.toetsen.begin(Lijst::Menu, None, window, cx);
         deferred(
             anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(
                 menuvak(th)
                     .id("plusmenu")
+                    .role(Role::Menu)
+                    .aria_label(map_label(map, map))
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Menu, e, window, cx)))
                     .min_w(px(180.0))
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                         this.plus_menu = None;
                         cx.notify();
                     }))
-                    .children(self.start_regels(Soort::ALLE.into_iter().filter(|s| s.beschikbaar()), map, None, th, cx)),
+                    .children(self.start_regels(Soort::ALLE.into_iter().filter(|s| s.beschikbaar()), map, None, th, window, cx))
+                    .focus_trap("menu-focus", &self.toetsen.vak),
             ),
         )
         .with_priority(1)
@@ -708,14 +763,20 @@ impl Jera {
 
     /// Het menu van een twee-vingerklik op een sessie: hoe lang hij loopt, de andere soorten
     /// waardoor ik hem kan vervangen zolang ik er niets in typte, dan naam wijzigen, ongelezen (als hij idle is) en stoppen.
-    pub(super) fn sessie_menu_vak(&self, id: usize, plek: Point<Pixels>, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(super) fn sessie_menu_vak(&self, id: usize, plek: Point<Pixels>, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        self.toetsen.begin(Lijst::Menu, None, window, cx);
         let sessie = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id)?;
-        let regel = |label: &'static str| div().id(label).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
+        let vak = |label: &'static str| div().id(label).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
         let info = |label: &'static str, waarde: String| {
-            regel(label).child(div().flex_1().text_color(rgb(th.mute)).child(label)).child(waarde)
+            vak(label).child(div().flex_1().text_color(rgb(th.mute)).child(label)).child(waarde)
         };
         let titel = titel(sessie, cx);
         let soort = sessie.soort;
+        // De regels in de volgorde waarin ze er staan: zo gaan de pijlen erdoorheen.
+        let regel = |id: &'static str, icoon: &'static [u8], woord: &'static str| {
+            let regel = vak(id).hover(|d| d.bg(rgb(th.sel))).child(actie_icoon(icoon, th)).child(woord);
+            self.toetsen.regel(Lijst::Menu, id, woord, regel, window, cx)
+        };
         // Een sessie op de laptop stopt niet hier: eerst terughalen, anders blijft haar werk daar.
         let (hier, onderweg) = (sessie.laptop.is_none(), sessie.onderweg);
         let laptop = match hier {
@@ -728,62 +789,59 @@ impl Jera {
         });
         let vervang = match sessie.terminal.read(cx).getypt || !hier || onderweg {
             true => Vec::new(),
-            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort && s.beschikbaar()), &sessie.map, Some(id), th, cx),
+            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort && s.beschikbaar()), &sessie.map, Some(id), th, window, cx),
         };
+        let duur = duur(sessie.gestart.elapsed());
+        let mut rijen = vec![
+            info(t("looptijd", "runtime"), duur.clone()).role(Role::Label).aria_label(format!("{} {duur}", t("looptijd", "runtime"))).into_any_element(),
+            scheiding(th).into_any_element(),
+        ];
+        if !vervang.is_empty() {
+            rijen.extend(vervang.into_iter().map(IntoElement::into_any_element));
+            rijen.push(scheiding(th).into_any_element());
+        }
+        if ernaast {
+            let regel = regel("ernaast", NAAST, t("open ernaast", "open beside"));
+            rijen.push(regel.on_click(cx.listener(move |this, _, window, cx| this.open_ernaast(id, window, cx))).into_any_element());
+        }
+        let naam = regel("naam wijzigen", HERNOEM, t("naam wijzigen", "rename")).on_click(cx.listener({
+            let titel = titel.clone();
+            move |this, _, window, cx| {
+                this.sessie_menu = None;
+                this.start_naam(Doel::Sessie(id), &titel, 0..titel.len(), window, cx);
+            }
+        }));
+        rijen.push(naam.into_any_element());
+        if sessie.status == Status::Idle {
+            let regel = regel("ongelezen", VINK, t("ongelezen", "unread"));
+            rijen.push(regel.on_click(cx.listener(move |this, _, _, cx| this.zet_ongelezen(id, cx))).into_any_element());
+        }
+        if let Some((icoon, woord)) = laptop.filter(|_| !onderweg) {
+            let klik = cx.listener(move |this, _: &ClickEvent, window, cx| match hier {
+                true => this.naar_laptop(id, window, cx),
+                false => this.haal_terug(id, window, cx),
+            });
+            rijen.push(regel("laptop", icoon, woord).on_click(klik).into_any_element());
+        }
+        if hier && !onderweg {
+            let regel = regel("stoppen", STOP, t("stoppen", "stop")).text_color(rgb(th.bad));
+            rijen.push(regel.on_click(cx.listener(move |this, _, window, cx| this.stop_sessie(id, window, cx))).into_any_element());
+        }
         Some(
             deferred(
                 anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(
                     menuvak(th)
                         .id("sessiemenu")
+                        .role(Role::Menu)
+                        .aria_label(titel)
+                        .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Menu, e, window, cx)))
                         .min_w(px(200.0))
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.sessie_menu = None;
                             cx.notify();
                         }))
-                        .child(info(t("looptijd", "runtime"), duur(sessie.gestart.elapsed())))
-                        .child(scheiding(th))
-                        .when(!vervang.is_empty(), |d| d.children(vervang).child(scheiding(th)))
-                        .when(ernaast, |d| d.child(
-                            regel("ernaast")
-                                .hover(|d| d.bg(rgb(th.sel)))
-                                .child(actie_icoon(NAAST, th))
-                                .child(t("open ernaast", "open beside"))
-                                .on_click(cx.listener(move |this, _, window, cx| this.open_ernaast(id, window, cx))),
-                        ))
-                        .child(
-                            regel("naam wijzigen")
-                                .hover(|d| d.bg(rgb(th.sel)))
-                                .child(actie_icoon(HERNOEM, th))
-                                .child(t("naam wijzigen", "rename"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.sessie_menu = None;
-                                    let lengte = titel.len();
-                                    this.start_naam(Doel::Sessie(id), &titel, 0..lengte, window, cx);
-                                })),
-                        )
-                        .when(sessie.status == Status::Idle, |d| d.child(
-                            regel("ongelezen")
-                                .hover(|d| d.bg(rgb(th.sel)))
-                                .child(actie_icoon(VINK, th))
-                                .child(t("ongelezen", "unread"))
-                                .on_click(cx.listener(move |this, _, _, cx| this.zet_ongelezen(id, cx))),
-                        ))
-                        .children(laptop.filter(|_| !onderweg).map(|(icoon, woord)| {
-                            regel("laptop").hover(|d| d.bg(rgb(th.sel))).child(actie_icoon(icoon, th)).child(woord).on_click(cx.listener(
-                                move |this, _, window, cx| match hier {
-                                    true => this.naar_laptop(id, window, cx),
-                                    false => this.haal_terug(id, window, cx),
-                                },
-                            ))
-                        }))
-                        .when(hier && !onderweg, |d| d.child(
-                            regel("stoppen")
-                                .hover(|d| d.bg(rgb(th.sel)))
-                                .text_color(rgb(th.bad))
-                                .child(actie_icoon(STOP, th))
-                                .child(t("stoppen", "stop"))
-                                .on_click(cx.listener(move |this, _, window, cx| this.stop_sessie(id, window, cx))),
-                        )),
+                        .children(rijen)
+                        .focus_trap("menu-focus", &self.toetsen.vak),
                 ),
             )
             .with_priority(1),

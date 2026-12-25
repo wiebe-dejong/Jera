@@ -77,15 +77,26 @@ impl Jera {
     pub(super) fn panelen(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let gekozen = tab.sessies.get(tab.gekozen)?;
         let vak = || div().relative().flex_1().min_w_0().h_full();
+        // De terminal zelf heeft geen naam: die weet alleen het venster.
+        let terminal = |sessie: &Sessie| {
+            div()
+                .id(("terminal", sessie.id))
+                .role(Role::Group)
+                .aria_label(format!("terminal, {}, {}", titel(sessie, cx), sessie.status.woord()))
+                .size_full()
+                .child(sessie.terminal.clone())
+        };
         let Some(naast) = tab.naast_sessie() else {
             let id = gekozen.id;
+            let terminal = terminal(gekozen);
             let helften = [true, false].map(|links| {
                 neerzetten(links, move |gesleept| gesleept != id, th, cx).w(relative(0.5)).map(|d| if links { d.left_0() } else { d.right_0() })
             });
-            return Some(vak().child(gekozen.terminal.clone()).children(helften).into_any_element());
+            return Some(vak().child(terminal).children(helften).into_any_element());
         };
         let (l, r) = if tab.naast_links { (naast, gekozen) } else { (gekozen, naast) };
-        let mut paneel = |sessie: &Sessie, links: bool| {
+        let (terminal_l, terminal_r) = (terminal(l), terminal(r));
+        let mut paneel = |sessie: &Sessie, terminal: Stateful<Div>, links: bool| {
             let id = sessie.id;
             let actief = id == gekozen.id;
             div()
@@ -95,7 +106,7 @@ impl Jera {
                 .h_full()
                 .min_w_0()
                 .child(self.paneel_kop(sessie, actief, th, cx))
-                .child(div().flex_1().min_h_0().child(sessie.terminal.clone()))
+                .child(div().flex_1().min_h_0().child(terminal))
                 .child(neerzetten(links, move |gesleept| gesleept != id, th, cx).left_0().w_full())
                 .when(!actief, |d| {
                     // De klik gaat daarna gewoon door naar de terminal zelf.
@@ -107,8 +118,8 @@ impl Jera {
                     }))
                 })
         };
-        let links = paneel(l, true).flex_none().w(relative(tab.deel));
-        let rechts = paneel(r, false).flex_1().border_l(px(t::LIJN)).border_color(rgb(th.line));
+        let links = paneel(l, terminal_l, true).flex_none().w(relative(tab.deel));
+        let rechts = paneel(r, terminal_r, false).flex_1().border_l(px(t::LIJN)).border_color(rgb(th.line));
         Some(
             vak()
                 .flex()
@@ -119,7 +130,7 @@ impl Jera {
                 }))
                 .child(links)
                 .child(rechts)
-                .child(greep("rand-naast", Rand::Naast).left(relative(tab.deel)).ml(px(-GREEP)))
+                .child(greep("rand-naast", Rand::Naast, th, cx).left(relative(tab.deel)).ml(px(-GREEP)))
                 .into_any_element(),
         )
     }
@@ -141,28 +152,24 @@ impl Jera {
             .child(icoon(sessie.status, ("paneeldraai", id), th))
             .child(div().flex_1().min_w_0().truncate().child(titel(sessie, cx)))
             .child(
-                div()
-                    .id(("paneel-sluit", id))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .w(px(B_PLUS))
-                    .h_full()
-                    .text_color(rgb(th.mute))
-                    .hover(|d| d.text_color(rgb(th.ink)))
-                    .child("×")
+                tekenknop(("paneel-sluit", id), "×", format!("{} {}", titel(sessie, cx), t("uit beeld", "hide")), th)
+                    .bereikbaar(th)
                     .on_click(cx.listener(move |this, _, window, cx| this.sluit_paneel(id, window, cx))),
             )
     }
 
     fn versleep_naast(&mut self, x: Pixels, vak: Bounds<Pixels>, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         let breed = f32::from(vak.size.width).max(1.0);
-        let smalst = (MIN_TERMINAL / breed).min(0.5);
-        tab.deel = (f32::from(x - vak.left()) / breed).clamp(smalst, 1.0 - smalst);
+        self.verdeel(breed, |_| f32::from(x - vak.left()) / breed);
         self.rand_gesleept = true;
         cx.notify();
+    }
+
+    /// Verdeelt een breedte over de twee terminals. Geen wordt smaller dan `MIN_TERMINAL`.
+    pub(super) fn verdeel(&mut self, breed: f32, deel: impl FnOnce(f32) -> f32) {
+        let Some(tab) = self.tabs.get_mut(self.actief) else { return };
+        let smalst = (MIN_TERMINAL / breed).min(0.5);
+        tab.deel = deel(tab.deel).clamp(smalst, 1.0 - smalst);
     }
 }
 
