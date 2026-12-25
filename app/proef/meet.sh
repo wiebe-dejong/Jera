@@ -1,6 +1,6 @@
 #!/bin/sh
 # Meet hoe snel en hoe zuinig Jera is: twintig sessies in vijf projecten, waarvan een grote repo.
-# Vergelijkt elke meting met een grens en eindigt met een fout als er een boven zit. Duurt twee minuten.
+# Vergelijkt elke meting met een grens en eindigt met een fout als er een boven zit. Duurt een minuut.
 # Gebruik: app/proef/meet.sh <lege map>      MEET_DRUK=1 meet ook als de Mac het druk heeft.
 # Nodig: cargo build --release --features schermafdruk    JERA_BIN kiest een andere build.
 #
