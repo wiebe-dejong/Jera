@@ -12,14 +12,16 @@ You need [Rust through rustup](https://rustup.rs) and Apple's Command Line Tools
 cd app
 cargo build
 cargo test
-cargo clippy --all-targets --features schermafdruk -- -D warnings
+cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-CI runs the same, plus `sh -n` on the shell scripts.
+CI runs the same. It also checks the syntax of the scripts and that `app/LICENTIES.html` is up to date, and runs `app/proef/test-installeren.sh` and `app/proef/test-updaten.sh`.
 
-A debug build keeps its data in `~/Library/Application Support/Jera-test`, shows `test` on its Dock icon and never updates itself. It still sees your real Claude Code sessions.
+A debug build keeps its data in `~/Library/Application Support/Jera-test`, shows `test` on its Dock icon and never updates itself. It still sees your real Claude Code sessions. `JERA_GEGEVENS=<absolute path>` moves the data of any build and turns its updater off; `--gegevens` prints where a build keeps its data. Only one Jera runs per data folder: a second start hands its folders to the first and quits.
 
-`app/bundel.sh <folder>` builds `Jera.app`. It signs with a code signing certificate named `Jera` if your keychain has one, and ad hoc otherwise. With a certificate, macOS remembers permissions across rebuilds. Releases (`app/uitbrengen.sh`) are made by the maintainer.
+`app/test.sh [folder ...]` restarts the debug build whenever the code changes. It needs [`watchexec`](https://github.com/watchexec/watchexec).
+
+`app/bundel.sh <folder>` builds `Jera.app` in that folder; without one it replaces the app in `/Applications`. It signs with a code signing certificate named `Jera` if your keychain has one, and ad hoc otherwise. With a certificate, macOS remembers permissions across rebuilds. Releases (`app/uitbrengen.sh`) are made by the maintainer.
 
 ## Try it without touching your own data
 
@@ -41,6 +43,17 @@ JERA_SHOT=/tmp/jera.png JERA_THEMA=donker app/proef/start.sh /tmp/jera-sandbox
 ```
 
 `JERA_THEMA` takes `donker` (dark) or `licht` (light). `JERA_TYPE='step|step'` plays input; the steps are described in [`app/src/testhulp.rs`](app/src/testhulp.rs) and [`app/src/venster/teststappen.rs`](app/src/venster/teststappen.rs).
+
+The test scripts make their own temporary data and never touch your Jera:
+
+| Script | Tests | Needs |
+|---|---|---|
+| `test-installeren.sh` | installing and uninstalling | `zipsign` |
+| `test-updaten.sh` | the updater; `--venster` adds a real window | `zipsign`, the full git history |
+| `lege-mac.sh <empty folder>` | the first start, in every state | a build with `schermafdruk`, opens windows |
+| `test-sessies.sh <empty folder>` | quitting, crashing and restoring sessions | a build with `schermafdruk`, opens windows |
+
+`zipsign` comes from `cargo install zipsign --version 0.3.0 --locked`.
 
 ## Code style
 
