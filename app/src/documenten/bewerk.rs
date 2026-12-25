@@ -177,7 +177,7 @@ impl Documenten {
             return false;
         }
         if let Err(fout) = crate::opslag::schrijf(&doc.pad, tekst.as_bytes()) {
-            crate::logboek::noteer("documenten", &format!("bewaren van {}: {fout}", doc.pad.display()));
+            crate::logboek::noteer("documenten", &format!("bewaren van {:?}: {fout}", doc.pad));
             bewerk.fout = Some(format!("{}: {}", crate::taal::t("niet bewaard", "not saved"), crate::bewerk::reden(&fout)).into());
             cx.notify();
             return false;

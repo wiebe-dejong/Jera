@@ -11,7 +11,7 @@ use crate::{logboek, melden};
 
 /// `wat` met `pad` lukte niet.
 fn mislukt(wat: &str, pad: &Path, reden: &str, fout: &str) {
-    logboek::noteer("bestanden", &format!("{wat} {}: {fout}", pad.display()));
+    logboek::noteer("bestanden", &format!("{wat} {pad:?}: {fout}"));
     melden::meld(format!("{wat} {}: {reden}", crate::venster::naam(pad)));
 }
 
@@ -103,11 +103,11 @@ pub fn vanaf(pad: &Path, root: &Path) -> String {
 pub fn prullenmand(pad: &Path) {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let Some(tekst) = pad.to_str() else {
-        return mislukt(t("Weggooien van", "Deleting"), pad, t("naam kan niet", "invalid name"), "geen UTF-8");
+        return mislukt(t("Weggooien van", "Moving to Trash"), pad, t("naam kan niet", "invalid name"), "geen UTF-8");
     };
     let url = NSURL::fileURLWithPath(&NSString::from_str(tekst));
     if let Err(fout) = NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None) {
-        mislukt(t("Weggooien van", "Deleting"), pad, t("lukt niet", "failed"), &fout.localizedDescription().to_string());
+        mislukt(t("Weggooien van", "Moving to Trash"), pad, t("lukt niet", "failed"), &fout.localizedDescription().to_string());
     }
 }
 
