@@ -121,7 +121,12 @@ impl Jera {
     fn draait(&self, window: &Window, cx: &App) -> bool {
         let actief = self.tabs.get(self.actief).filter(|_| self.stand == Stand::Sessies);
         let sessies = || actief.into_iter().flat_map(|tab| &tab.sessies);
-        window.visibility() == WindowVisibility::Visible
+        // Een opname voor de film gaat ook door als het venster achter een ander ligt.
+        #[cfg(feature = "schermafdruk")]
+        let filmt = crate::testhulp::filmt();
+        #[cfg(not(feature = "schermafdruk"))]
+        let filmt = false;
+        (filmt || window.visibility() == WindowVisibility::Visible)
             && !cx.reduce_motion()
             && (self.tabs.get(self.actief).is_some_and(|tab| self.stand == Stand::Bestanden && !tab.plakken.is_empty())
                 || self.tabs.iter().any(|tab| tab.sessies.iter().map(|s| s.status).min() == Some(Status::Bezig))

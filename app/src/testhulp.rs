@@ -1,6 +1,10 @@
 //! De testhulp achter `--features schermafdruk`: beelden van het venster en nagespeelde invoer.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    io::Write,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::*;
 
@@ -15,8 +19,12 @@ use crate::venster::Jera;
 /// "rechts x y" opent daar het menu en "boom pad" bewaart wat een schermlezer van het venster ziet. "code n" en "code n option" geven toets n van het
 /// toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen. "sleep x y x y" sleept van de ene plek naar de
 /// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
-/// daarheen zonder los te laten.
+/// daarheen zonder los te laten. Met JERA_FILM loopt in plaats hiervan `film`.
 pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
+    if let Ok(map) = std::env::var("JERA_FILM") {
+        film(map.into(), window, cx);
+        return;
+    }
     let shot = std::env::var("JERA_SHOT").ok();
     let typed = std::env::var("JERA_TYPE").unwrap_or_default();
     let mut steps: Vec<String> = typed
@@ -255,5 +263,177 @@ fn vraag_boom() {
         let venster: *mut AnyObject = msg_send![vensters, firstObject];
         let vlak: *mut AnyObject = msg_send![venster, contentView];
         let _: *mut AnyObject = msg_send![vlak, accessibilityChildren];
+    }
+}
+
+/// Beelden per seconde van een opname.
+const TEMPO: f64 = 30.0;
+
+pub fn filmt() -> bool {
+    std::env::var_os("JERA_FILM").is_some()
+}
+
+/// JERA_FILM=map neemt elk venster op een vaste klok op, voor `proef/film/`. Het draaiboek staat in
+/// `draaiboek` in die map: per regel het aantal seconden na de start en een stap. "naar x y duur"
+/// beweegt de muis, "neer" en "op" zijn de knop, "toets x" en "@stap" werken als in `start`,
+/// "typ tekst" typt in de gekozen sessie, "einde" stopt Jera.
+///
+/// Per venster komt er een bestand `n.beelden`, met per beeld de tijd (f64), het vak dat veranderde
+/// en de maat van het venster (zes keer u32: x, y, breed, hoog, venster breed, venster hoog) en de
+/// pixels van dat vak. In `verloop` staan de muis en de stappen met hun tijd.
+fn film(map: PathBuf, window: &mut Window, cx: &mut Context<Jera>) {
+    let mut stappen: Vec<(f64, String)> = std::fs::read_to_string(map.join("draaiboek"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|regel| regel.split_once(' ').and_then(|(tijd, stap)| Some((tijd.parse().ok()?, stap.to_string()))))
+        .collect();
+    stappen.reverse();
+    let hoofd = window.window_handle();
+    // Tot Jera stopt.
+    std::mem::forget(crate::meet::wakker(None));
+    cx.spawn_in(window, async move |this, cx| {
+        let Ok(mut verloop) = std::fs::File::create(map.join("verloop")) else { return };
+        let mut opnames: Vec<(AnyWindowHandle, Opname)> = Vec::new();
+        let (mut muis, mut ingedrukt) = ((600.0f64, 420.0f64), false);
+        // Waar de muis vandaan komt, waar hij heen gaat, en wanneer hij vertrok met hoe lang het duurt.
+        let mut reis: Option<[(f64, f64); 3]> = None;
+        let begin = Instant::now();
+        let mut beeld = 0.0;
+        loop {
+            let wacht = beeld / TEMPO - begin.elapsed().as_secs_f64();
+            cx.background_executor().timer(Duration::from_secs_f64(wacht.max(0.001))).await;
+            let nu = begin.elapsed().as_secs_f64();
+            let mut knop = None;
+            while stappen.last().is_some_and(|(tijd, _)| *tijd <= nu) {
+                let Some((_, stap)) = stappen.pop() else { break };
+                let _ = writeln!(verloop, "stap {nu:.4} {stap}");
+                let (woord, rest) = stap.split_once(' ').unwrap_or((&stap, ""));
+                match woord {
+                    "naar" => {
+                        let p: Vec<f64> = rest.split(' ').filter_map(|n| n.parse().ok()).collect();
+                        if let [x, y, duur] = p[..] {
+                            reis = Some([muis, (x, y), (nu, duur)]);
+                        }
+                    }
+                    "neer" | "op" => knop = Some(woord == "neer"),
+                    "toets" => {
+                        if let Ok(toets) = Keystroke::parse(Box::leak(rest.to_string().into_boxed_str())) {
+                            let _ = cx.update(|window, cx| window.dispatch_keystroke(toets, cx));
+                        }
+                    }
+                    "typ" => {
+                        let _ = this.update(cx, |jera, cx| {
+                            if let Some(terminal) = jera.gekozen_terminal() {
+                                terminal.read(cx).write(rest.replace("\\r", "\r").into_bytes());
+                            }
+                        });
+                    }
+                    // Zonder de vraag over sessies die nog bezig zijn.
+                    "einde" => std::process::exit(0),
+                    _ => {
+                        let _ = this.update_in(cx, |jera, window, cx| jera.test_stap(stap.trim_start_matches('@'), window, cx));
+                    }
+                }
+            }
+            let mut bewoog = false;
+            if let Some([van, naar, (vertrek, duur)]) = reis {
+                let deel = ((nu - vertrek) / duur.max(0.001)).clamp(0.0, 1.0);
+                let zacht = deel * deel * deel * (deel * (deel * 6.0 - 15.0) + 10.0);
+                muis = (van.0 + (naar.0 - van.0) * zacht, van.1 + (naar.1 - van.1) * zacht);
+                bewoog = true;
+                if deel >= 1.0 {
+                    reis = None;
+                }
+            }
+            let _ = writeln!(verloop, "muis {nu:.4} {:.2} {:.2}", muis.0, muis.1);
+            let _ = cx.update(|window, cx| {
+                let position = point(px(muis.0 as f32), px(muis.1 as f32));
+                let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+                if bewoog {
+                    let pressed_button = ingedrukt.then_some(button);
+                    window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button, modifiers }), cx);
+                }
+                match knop {
+                    Some(true) => {
+                        let neer = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+                        window.dispatch_event(PlatformInput::MouseDown(neer), cx);
+                    }
+                    Some(false) => {
+                        let op = MouseUpEvent { button, position, modifiers, click_count: 1 };
+                        window.dispatch_event(PlatformInput::MouseUp(op), cx);
+                    }
+                    None => {}
+                }
+                ingedrukt = knop.unwrap_or(ingedrukt);
+            });
+            let gelukt = cx.update(|window, cx| {
+                for venster in cx.windows() {
+                    let nummer = opnames.iter().position(|(ander, _)| *ander == venster).unwrap_or_else(|| {
+                        opnames.push((venster, Opname::nieuw(map.join(format!("{}.beelden", opnames.len())))));
+                        opnames.len() - 1
+                    });
+                    let opname = &mut opnames[nummer].1;
+                    if venster == hoofd {
+                        opname.neem(nu, window, cx);
+                    } else {
+                        let _ = venster.update(cx, |_, window, cx| opname.neem(nu, window, cx));
+                    }
+                }
+            });
+            if gelukt.is_err() {
+                return;
+            }
+            // Was een beeld te laat, dan slaat de opname het over; de tijd staat bij elk beeld.
+            beeld = (begin.elapsed().as_secs_f64() * TEMPO).floor() + 1.0;
+        }
+    })
+    .detach();
+}
+
+/// De opname van een venster: alleen wat sinds het vorige beeld veranderde gaat naar de schijf.
+struct Opname {
+    uit: Option<std::fs::File>,
+    vorige: Vec<u8>,
+}
+
+impl Opname {
+    fn nieuw(pad: PathBuf) -> Self {
+        Self { uit: std::fs::File::create(pad).ok(), vorige: Vec::new() }
+    }
+
+    fn neem(&mut self, tijd: f64, window: &mut Window, cx: &mut App) {
+        let Some(uit) = &mut self.uit else { return };
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let Ok(beeld) = window.render_to_image() else { return };
+        let (w, h) = (beeld.width() as usize, beeld.height() as usize);
+        let nieuw = beeld.into_raw();
+        let mut vak = (0, 0, w, h);
+        if self.vorige.len() == nieuw.len() {
+            let rij = |y: usize| y * w * 4..(y + 1) * w * 4;
+            let anders = |y: &usize| nieuw[rij(*y)] != self.vorige[rij(*y)];
+            let Some(boven) = (0..h).find(anders) else { return };
+            let onder = (boven..h).rev().find(anders).unwrap_or(boven);
+            let (mut links, mut rechts) = (w, 0);
+            for y in boven..=onder {
+                let (a, b) = (&nieuw[rij(y)], &self.vorige[rij(y)]);
+                if let Some(x) = a.iter().zip(b).position(|(a, b)| a != b) {
+                    links = links.min(x / 4);
+                }
+                if let Some(x) = a.iter().zip(b).rposition(|(a, b)| a != b) {
+                    rechts = rechts.max(x / 4);
+                }
+            }
+            vak = (links, boven, rechts + 1 - links, onder + 1 - boven);
+        }
+        let mut blok = tijd.to_le_bytes().to_vec();
+        for getal in [vak.0, vak.1, vak.2, vak.3, w, h] {
+            blok.extend((getal as u32).to_le_bytes());
+        }
+        for y in vak.1..vak.1 + vak.3 {
+            blok.extend(&nieuw[(y * w + vak.0) * 4..(y * w + vak.0 + vak.2) * 4]);
+        }
+        let _ = uit.write_all(&blok);
+        self.vorige = nieuw;
     }
 }

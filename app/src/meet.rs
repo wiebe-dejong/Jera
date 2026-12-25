@@ -101,7 +101,7 @@ fn rekentijd() -> Duration {
 }
 
 /// Houdt macOS ervan af Jera te vertragen, zoals bij een app waarin iemand werkt.
-fn wakker(aan: Option<Retained<AnyObject>>) -> Option<Retained<AnyObject>> {
+pub fn wakker(aan: Option<Retained<AnyObject>>) -> Option<Retained<AnyObject>> {
     use objc2_foundation::NSString;
     // Veilig: `NSProcessInfo` kent beide aanroepen, en `aan` komt uit de eerste.
     unsafe {
