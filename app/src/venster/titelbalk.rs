@@ -2,7 +2,19 @@
 
 use super::*;
 
+/// Een langere projectnaam wordt in de tab afgekapt; het kaartje toont hem dan helemaal.
+const B_NAAM: f32 = 180.0;
+
 impl Jera {
+    /// Schuift de gekozen tab in beeld.
+    pub(super) fn rol_naar_tab(&self) {
+        let thuis = crate::thuis();
+        let voor = self.tabs.iter().take(self.actief).filter(|tab| tab.root != thuis).count();
+        if self.tabs.get(self.actief).is_some_and(|tab| tab.root != thuis) {
+            self.tabs_rol.scroll_to_item(voor);
+        }
+    }
+
     pub(super) fn titelbalk(&self, th: &Thema, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // De vaste tab van de Jera-sessie, voor de projecten: het teken en de status van de sessie.
         let thuis = crate::thuis();
@@ -57,8 +69,9 @@ impl Jera {
                             this.sluit_tab(root.clone(), window, cx);
                         })),
                 );
-            tab_vak(th, actief)
+            let vak = tab_vak(th, actief)
                 .id(("tab", index))
+                .flex_none()
                 .group(groep)
                 .children(slechtste.map(|status| {
                     let woord = status.woord();
@@ -68,13 +81,26 @@ impl Jera {
                         .child(icoon(status, ("tabdraai", index), th))
                         .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
                 }))
-                .child(naam(&tab.root))
+                .child({
+                    let naam = naam(&tab.root);
+                    // In deze letter is elk teken 0,6 keer zo breed als hoog.
+                    let lang = naam.chars().count() as f32 * t::TEKST * 0.6 > B_NAAM;
+                    let vol: SharedString = naam.clone().into();
+                    div()
+                        .id(("tabnaam", index))
+                        .max_w(px(B_NAAM))
+                        .truncate()
+                        .child(naam)
+                        .when(lang, |d| d.tooltip(move |_, cx| cx.new(|_| Tip(vec![vol.clone()])).into()))
+                })
                 .child(div().flex().justify_center().min_w(px(t::ICOON)).font_weight(FontWeight::NORMAL).child(rechts))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.actief = index;
                     this.focus(window, cx);
                     cx.notify();
-                }))
+                }));
+            // Samen een onderdeel, zodat `rol_naar_tab` op de plek van de tab kan rekenen.
+            div().flex().flex_none().h_full().child(lijn(th)).child(vak)
         });
         div()
             .flex()
@@ -87,11 +113,23 @@ impl Jera {
             .border_color(rgb(th.line))
             .child(lijn(th))
             .child(jera)
-            .children(tabs.flat_map(|tab| [lijn(th).into_any_element(), tab.into_any_element()]))
+            // Passen ze niet, dan schuiven de tabs; `+ map` blijft staan.
+            .child(
+                div()
+                    .id("tabs")
+                    .flex()
+                    .min_w_0()
+                    .mb(px(-t::LIJN))
+                    .pb(px(t::LIJN))
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tabs_rol)
+                    .children(tabs),
+            )
             .child(lijn(th))
             .child(
                 tab_vak(th, false)
                     .id("map")
+                    .flex_none()
                     .child(t("+ map", "+ folder"))
                     .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)))
                     // Openen hangt onder deze tab. De randen vallen samen met de lijnen van de titelbalk.

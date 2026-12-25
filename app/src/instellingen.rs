@@ -121,11 +121,7 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &IconenZed, cx| kies_iconen(true, cx));
     cx.on_action(|_: &TaalNederlands, cx| kies_taal(false, cx));
     cx.on_action(|_: &TaalEngels, cx| kies_taal(true, cx));
-    straks::<Stop>(cx, |cx| {
-        if !crate::documenten::houd_tegen(cx) {
-            cx.quit();
-        }
-    });
+    straks::<Stop>(cx, crate::venster::stop);
     straks::<OverJera>(cx, |_| over_jera());
     straks::<Verberg>(cx, |cx| cx.hide());
     straks::<VerbergAndere>(cx, |cx| cx.hide_other_apps());

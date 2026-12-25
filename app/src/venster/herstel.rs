@@ -30,6 +30,10 @@ impl Jera {
         for tab in &bewaard.tabs {
             if let Some(hier) = self.tabs.iter_mut().find(|hier| hier.root == tab.root) {
                 hier.gekozen = tab.gekozen.min(hier.sessies.len().saturating_sub(1));
+                if let Some(naast) = &tab.naast {
+                    hier.naast = hier.sessies.get(naast.sessie).map(|s| s.id);
+                    (hier.naast_links, hier.deel) = (naast.links, naast.deel);
+                }
             }
         }
         if let Some(tab) = bewaard.tabs.get(bewaard.actief) {
@@ -63,7 +67,7 @@ impl Jera {
     pub fn volg_wijzigingen(cx: &mut Context<Self>) {
         cx.observe_self(|this, _| {
             this.bewaar_sessies();
-            let wachten = this.tabs.iter().flat_map(|tab| &tab.sessies);
+            let wachten = this.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| !this.wacht_op_claude(s));
             let wachten = wachten.filter(|s| matches!(s.status, Status::Antwoord | Status::Toestemming)).count();
             if this.dock_getal.replace(wachten) != Some(wachten) {
                 crate::dock_getal(wachten);
@@ -80,9 +84,17 @@ impl Jera {
     }
 
     fn bewaar_sessies(&mut self) {
+        // Tijdens het slepen niet bij elke stap van de muis.
+        if self.rand_gesleept {
+            return;
+        }
         let tabs = self.tabs.iter().map(|tab| herstart::Tab {
             root: tab.root.clone(),
             gekozen: tab.gekozen,
+            naast: tab.naast_sessie().and_then(|naast| {
+                let sessie = tab.sessies.iter().position(|s| s.id == naast.id)?;
+                Some(herstart::Naast { sessie, links: tab.naast_links, deel: tab.deel })
+            }),
             sessies: tab
                 .sessies
                 .iter()
