@@ -208,7 +208,7 @@ fn menu(cx: &mut App) {
             MenuItem::action(t("Nieuw project…", "New Project…"), NieuwProject),
             MenuItem::separator(),
             MenuItem::action(t("Sluit tab", "Close Tab"), SluitTab),
-            MenuItem::action(t("Bewaar", "Save"), Bewaar),
+            MenuItem::action(t("Opslaan", "Save"), Bewaar),
         ]),
         Menu::new(t("Bewerken", "Edit")).items([
             bewerken(t("Herstel", "Undo"), Box::new(Undo), OsAction::Undo),

@@ -163,7 +163,7 @@ fn notities(nieuws: &[(String, Vec<Regel>)], th: &'static Thema, window: &Window
             .gap(px(4.0))
             .when(nieuws.len() > 1, |d| d.child(div().font_weight(FontWeight::BOLD).child(versie.clone())))
             .children(regels.iter().map(|regel| match regel {
-                Regel::Kop(kop) => div().pt(px(4.0)).text_color(rgb(th.mute)).child(kop.clone()),
+                Regel::Kop(kop) => div().pt(px(4.0)).text_color(rgb(th.mute)).child(kop_woord(kop)),
                 Regel::Punt(punt) => div()
                     .flex()
                     .gap(px(t::GAP))
@@ -184,6 +184,17 @@ fn notities(nieuws: &[(String, Vec<Regel>)], th: &'static Thema, window: &Window
     let sluit = knop_vak(th).id("update-sluit").child(t("Sluiten", "Close")).on_click(|_, _, cx| sluit_notities(cx));
     let kop = format!("{} Jera {}", t("Nieuw in", "New in"), super::versie());
     dialoog(kop, tekst, vec![sluit], th, window)
+}
+
+/// De koppen van `CHANGELOG.md` in de gekozen taal; de punten eronder zijn Engels.
+fn kop_woord(kop: &str) -> SharedString {
+    match kop {
+        "Added" => t("Nieuw", "Added").into(),
+        "Changed" => t("Anders", "Changed").into(),
+        "Fixed" => t("Opgelost", "Fixed").into(),
+        "Removed" => t("Verwijderd", "Removed").into(),
+        _ => kop.to_string().into(),
+    }
 }
 
 fn sluit_notities(cx: &mut App) {

@@ -52,7 +52,7 @@ fn groepen() -> [Groep; 4] {
             ("Git", "⇧⌘G"),
             (t("Bestanden", "Files"), "⇧⌘E"),
             (t("Poorten", "Ports"), "⇧⌘P"),
-            (t("Volledig scherm", "Full screen"), "⌃⌘F"),
+            (t("Schermvullende weergave", "Full screen"), "⌃⌘F"),
         ]),
         ("Terminal", vec![
             (t("Kopiëren", "Copy"), "⌘C"),
