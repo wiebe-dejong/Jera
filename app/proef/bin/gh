@@ -1,6 +1,8 @@
 #!/bin/sh
 # Nagespeelde gh voor proeven: geen netwerk. Niet ingelogd zolang ~/.proef/gh-uit bestaat.
 [ ! -e "$HOME/.proef/gh-uit" ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+# Kapot zolang ~/.proef/gh-stuk bestaat.
+[ ! -e "$HOME/.proef/gh-stuk" ] || { echo "HTTP 502" >&2; exit 1; }
 case "$*" in
   "auth status"*) echo "Logged in to github.com account sam-example" ;;
   "api user/orgs"*) echo "northwind-demo" ;;

@@ -60,7 +60,7 @@ impl Bewerk {
     }
 
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
-        self.editor.update(cx, |editor, cx| editor.focus(window, cx));
+        dialoog::geef_focus(&self.editor.focus_handle(cx), window, cx);
     }
 
     /// Zet `tekst` in de editor. De cursor en de plek blijven.
@@ -144,7 +144,7 @@ impl Documenten {
         let Some(tekst) = doc.tekst.clone() else { return };
         let bewerk = Bewerk::nieuw(doc.id, doc.soort, tekst, window, cx);
         if index == self.actief {
-            bewerk.editor.update(cx, |editor, cx| editor.focus(window, cx));
+            bewerk.focus(window, cx);
         }
         doc.bewerk = Some(bewerk);
     }
@@ -221,10 +221,10 @@ impl Documenten {
     /// Heeft een tab wijzigingen die niet bewaard zijn: toon die met de vraag of ik wil bewaren.
     pub(super) fn houd_tegen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.tabs.iter().position(|doc| doc.gewijzigd(cx)) else { return false };
-        self.actief = index;
+        self.kies(index, window, cx);
         self.vraag = Some(Vraag::Sluiten(self.tabs[index].id));
         window.activate_window();
-        cx.activate(true);
+        crate::naar_voren(cx);
         cx.notify();
         true
     }

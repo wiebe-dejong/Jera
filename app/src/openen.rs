@@ -143,6 +143,11 @@ impl Openen {
         self.zet_stand(if nieuw { Stand::Nieuw } else { Stand::Recent }, window, cx);
     }
 
+    /// Zet de focus in het zoekveld.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        self.veld.update(cx, |veld, cx| veld.focus(window, cx));
+    }
+
     fn zet_stand(&mut self, stand: Stand, window: &mut Window, cx: &mut Context<Self>) {
         self.stand = stand;
         // Zonder recente mappen is "open" het eerste om te kiezen.

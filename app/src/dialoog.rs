@@ -107,6 +107,15 @@ pub fn open(window: &Window, cx: &App) -> Option<Open> {
     cx.try_global::<Dialogen>()?.0.iter().rfind(|open| open.venster == venster).cloned()
 }
 
+/// Geeft `naar` de focus. Staat er een dialoog open, dan pas als die dichtgaat.
+pub fn geef_focus(naar: &FocusHandle, window: &mut Window, cx: &mut App) {
+    let venster = window.window_handle();
+    match cx.default_global::<Dialogen>().0.iter_mut().find(|open| open.venster == venster) {
+        Some(onderste) => onderste.terug = Some(naar.clone()),
+        None => window.focus(naar, cx),
+    }
+}
+
 /// Geeft de dialoog de focus, tenzij iets erin hem al heeft.
 fn pak_focus(focus: &FocusHandle, begin: Begin, window: &mut Window, cx: &mut App) {
     if focus.contains_focused(window, cx) {
@@ -141,12 +150,14 @@ impl RenderOnce for Dialoog {
             let dit = open.focus.clone();
             window.defer(cx, move |window, cx| pak_focus(&dit, begin, window, cx));
             // Dicht: wat eerst de focus had krijgt hem terug, tenzij iets anders hem al pakte.
-            let (dit, terug) = (open.focus.clone(), open.terug);
+            let dit = open.focus.clone();
             cx.on_release(move |_, cx| {
-                cx.default_global::<Dialogen>().0.retain(|open| open.focus != dit);
+                let dialogen = &mut cx.default_global::<Dialogen>().0;
+                let Some(plek) = dialogen.iter().position(|open| open.focus == dit) else { return };
+                let open = dialogen.remove(plek);
                 cx.defer(move |cx| {
-                    let _ = open.venster.update(cx, |_, window, cx| match terug {
-                        Some(terug) if window.focused(cx).is_none_or(|nu| nu == dit) => window.focus(&terug, cx),
+                    let _ = open.venster.update(cx, |_, window, cx| match open.terug {
+                        Some(terug) if window.focused(cx).is_none_or(|nu| nu == open.focus) => window.focus(&terug, cx),
                         _ => {}
                     });
                 })

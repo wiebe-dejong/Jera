@@ -9,7 +9,6 @@ use std::{
 };
 
 use super::*;
-use crate::dialoog;
 use crate::instellingen::NaarTerminal;
 use crate::toegankelijk::stap_in;
 
@@ -92,7 +91,7 @@ pub(super) struct Toetsen {
 impl Toetsen {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Jera>) -> Self {
         // Verdwijnt wat de focus had, dan gaat die naar de dialoog die openstaat, terug naar waar hij voor de
-        // dialoog was, of naar de terminal.
+        // dialoog was, naar het zoekveld van Openen, of naar de terminal.
         cx.on_focus_lost(window, |this, window, cx| {
             let dialoog = dialoog::open(window, cx).and_then(|open| {
                 // Alleen in dit venster is deze actie te vinden.
@@ -100,10 +99,12 @@ impl Toetsen {
             });
             if let Some(focus) = dialoog {
                 window.focus(&focus, cx);
+            } else if this.openen_open {
+                this.openen.update(cx, |openen, cx| openen.focus(window, cx));
             // Of er stopte iets in de lade: die houdt de toetsen.
             } else if this.boven().is_some() {
                 window.focus(&this.toetsen.vak, cx);
-            } else if !this.openen_open {
+            } else {
                 this.focus(window, cx);
             }
         })
@@ -263,8 +264,11 @@ pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window
         jera.zet_stand(if jera.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden }, cx);
     });
     doe::<ToonPoorten>(vak, jera, window, |jera, _, cx| {
-        jera.poorten_open = !jera.poorten_open;
-        cx.notify();
+        // De lade pakt de focus, en Openen ligt erboven.
+        if !jera.openen_open {
+            jera.poorten_open = !jera.poorten_open;
+            cx.notify();
+        }
     })
 }
 

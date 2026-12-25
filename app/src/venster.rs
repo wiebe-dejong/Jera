@@ -53,6 +53,7 @@ use crate::artifacts::{self, Artifact};
 use crate::bestandsicoon;
 use crate::bewerk;
 use crate::codex;
+use crate::dialoog;
 use crate::gebo;
 use crate::gitpaneel::{self, GitPaneel};
 use crate::herstart::Bewaard;
@@ -443,8 +444,12 @@ impl Jera {
         Some(tab.sessies.get(tab.gekozen)?.id)
     }
 
-    /// Geeft de gekozen sessie de focus. Was die net klaar, dan heb ik hem nu gezien.
+    /// Geeft de gekozen sessie de focus. Was die net klaar, dan heb ik hem nu gezien. Openen houdt de
+    /// focus tot het dichtgaat, en een dialoog ook.
     fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.openen_open {
+            return;
+        }
         if let Some(tab) = self.tabs.get_mut(self.actief) {
             if let Some(sessie) = tab.sessies.get_mut(tab.gekozen) {
                 if sessie.status == Status::NetKlaar {
@@ -454,13 +459,14 @@ impl Jera {
         }
         if let Some(terminal) = self.hulp_terminal().or(self.gekozen_terminal()) {
             let focus = terminal.read(cx).focus.clone();
-            window.focus(&focus, cx);
+            dialoog::geef_focus(&focus, window, cx);
         } else {
-            window.focus(&self.toetsen.venster, cx);
+            dialoog::geef_focus(&self.toetsen.venster, window, cx);
         }
     }
 
     fn verwijder(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.sessie_menu.take_if(|(van, _)| *van == id);
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
             let Some(pos) = tab.sessies.iter().position(|s| s.id == id) else { continue };

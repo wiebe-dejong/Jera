@@ -131,16 +131,15 @@ impl Jera {
                     }
                 });
             }
-        } else if let Some(sessie) = self.buiten.beantwoord() {
+        // Deze volgorde is die van `neem_over_vraag`: die komt pas in beeld als er niets te sluiten is.
+        } else if let Some(root) = self.sluiten.clone() {
             if ja {
-                self.neem_over(sessie, true, window, cx);
-            }
-        } else if ja {
-            if let Some(root) = self.sluiten.clone() {
                 self.sluit_tab(root, window, cx);
+            } else {
+                self.sluiten = None;
             }
-        } else {
-            self.sluiten = None;
+        } else if let Some(sessie) = self.buiten.beantwoord().filter(|_| ja) {
+            self.neem_over(sessie, true, window, cx);
         }
     }
 }

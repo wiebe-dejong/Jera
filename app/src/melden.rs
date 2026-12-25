@@ -81,8 +81,13 @@ impl Hoofd {
         App::on_action(cx, move |_: &WatIsNieuw, cx| {
             // Het venster zelf kan nog bezig zijn met de actie.
             cx.defer(move |cx| {
-                update::toon_notities(cx);
-                let _ = venster.update(cx, |_, window, _| window.activate_window());
+                let _ = venster.update(cx, |_, window, cx| {
+                    // Onder een vraag zijn ze niet te zien.
+                    if dialoog::open(window, cx).is_none() {
+                        update::toon_notities(cx);
+                    }
+                    window.activate_window();
+                });
             });
         });
         if window.focused(cx).is_none() {
@@ -194,9 +199,10 @@ impl Render for Hoofd {
             .on_action(|_: &Copy, window, cx| als_toets("cmd-c", window, cx))
             .on_action(|_: &Paste, window, cx| als_toets("cmd-v", window, cx))
             .on_action(|_: &SelectAll, window, cx| als_toets("cmd-a", window, cx))
+            // Eerst de notities: een vraag van Jera komt erbovenop.
+            .child(update::Notities)
             .child(div().flex_1().min_h_0().child(self.jera.clone()))
             .children(regels)
-            .child(update::Notities)
     }
 }
 

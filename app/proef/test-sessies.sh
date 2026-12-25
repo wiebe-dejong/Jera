@@ -1,7 +1,8 @@
 #!/bin/sh
 # Beproeft in een echt venster wat er met lopende sessies gebeurt: de vraag bij het afsluiten, een
 # programma dat omvalt en opnieuw start, een tweede Jera met dezelfde gegevens, een tikfout in
-# instellingen.json, en wat er na het afsluiten bewaard is.
+# instellingen.json, wat er na het afsluiten bewaard is, en waar de toetsen heen gaan als er iets over de
+# terminal ligt, verdwijnt of vanzelf klaar is.
 # Gebruik: app/proef/test-sessies.sh <lege map>
 # Nodig: cargo build --features schermafdruk    JERA_BIN kiest een andere build.
 hier="$(cd "$(dirname "$0")" && pwd)"
@@ -90,6 +91,64 @@ goed "Jera schrijft: het goede bestand" "$(cat "$gegevens/instellingen.json")" '
 goed "en het mijne staat apart" "$(cat "$gegevens/"instellingen.json.kapot-*)" '{"iconen":"kleur","breedte_kolom":300,}'
 klaar "aan het eind"
 goed "de laatste stand is bewaard" "$(cat "$gegevens/sessies.json")" '{"actief":1,*orbit-web*"soort":"terminal"*harbor-api*'
+
+# Waar de toetsen heen gaan. Wat ik typ, komt als titel in het gesprek van een sessie.
+getypt() { cat "$thuis/.claude/projects/"*/*.jsonl 2>/dev/null; }
+opnieuw() { # opnieuw <stappen> [map ...]: een start zonder sessies van de vorige keer
+  [ -z "$pid" ] || { kill "$pid"; wait "$pid" 2>/dev/null; }
+  rm -f "$gegevens/sessies.json" "$gegevens/instellingen.json" "$thuis/.claude/projects/"*/*.jsonl
+  start "@en|$1" "$projecten/orbit-web"
+}
+
+# Terwijl er een vraag staat, is er een kloon klaar: de toetsen blijven bij de vraag.
+opnieuw "@sluit|@wacht|@map $projecten/orbit-web|@wacht|toets x|toets escape|@wacht|toets a|toets enter|$w|@staat vraagt"
+staat vraagt >/dev/null
+goed "een kloon is klaar achter een vraag: Escape is voor de vraag, daarna typ ik in de sessie" "$(getypt)" '*"aiTitle": "a"*'
+
+# Een vraag ligt boven Wat is er nieuw: een klik ernaast is voor de vraag, en de notities blijven.
+opnieuw "@update notities|@wacht|@sluit|@wacht|klik 5 300|@wacht|toets enter|@wacht|@staat notities|toets b|toets enter|$w|@staat getypt"
+goed "een vraag boven de notities: Enter sluit daarna de notities" "$(staat notities)" "*tabs=1 *"
+staat getypt >/dev/null
+goed "en dan gaan de toetsen naar de sessie" "$(getypt)" '*"aiTitle": "b"*'
+
+# Openen houdt de toetsen: de poorten gaan er niet achter open, en een knop die verdwijnt geeft ze terug.
+touch "$thuis/.proef/gh-stuk"
+opnieuw "@openen|toets cmd-shift-p|@wacht|toets escape|@wacht|@staat poorten|@openen|@github|$w|toets tab|toets enter|$w|toets escape|@wacht|toets escape|@wacht|@staat github"
+goed "de poorten gaan niet open achter Openen" "$(staat poorten)" "*openen=false*"
+goed "Opnieuw bij GitHub: daarna werkt Escape nog" "$(staat github)" "*openen=false*"
+
+# De sessie van een open menu stopt vanzelf.
+opnieuw "@terminal|$w|exec sleep 4\\r|@sessiemenu|$w|$w|@staat menu|toets c|toets enter|$w|@staat getypt"
+goed "de sessie van het menu stopt" "$(staat menu)" "*sessies=1 *"
+staat getypt >/dev/null
+goed "daarna gaan de toetsen naar de andere" "$(getypt)" '*"aiTitle": "c"*'
+
+# Een sessie van buiten is bezig, en ik sluit ondertussen een tab: het antwoord is voor de vraag in beeld.
+# Los van dit script, anders hoort ze bij de Jera waarin het draait.
+echo '[{"stand":"busy","wacht":90}]' > "$thuis/.proef/scenario/buiten.json"
+echo buiten > "$thuis/.proef/rij"
+mkdir "$map/buiten" && cp "$hier/bin/claude" "$map/buiten/"
+buiten() { sed -n 's/.*"pid": \([0-9]*\).*"busy".*/\1/p' "$thuis/.claude/sessions/"*.json | head -1; }
+is_buiten() { [ -n "$(buiten)" ]; }
+[ -z "$pid" ] || { kill "$pid"; wait "$pid" 2>/dev/null; pid=; }
+rm -f "$thuis/.claude/sessions/"*.json
+(cd "$projecten/orbit-web" && sleep 90 | env -i HOME="$thuis" PATH="$PATH" TERM=xterm /usr/bin/script -q /dev/null "$map/buiten/claude" >/dev/null 2>&1 &)
+wacht_op 10 is_buiten
+vreemd="$(buiten)"
+opnieuw "$w|@overnemen 0|@sluit|@wacht|toets enter|$w|@staat twee"
+goed "twee vragen: het antwoord sluit de tab" "$(staat twee)" "*tabs=0 *"
+goed "en de sessie van buiten loopt door" "$(kill -0 "$vreemd" 2>&1 && echo ja)" "ja"
+[ -z "$vreemd" ] || kill "$vreemd" 2>/dev/null
+
+# Documenten: de vraag bij het stoppen gaat over een andere tab dan die in beeld.
+printf 'een\n' > "$projecten/orbit-web/a.md"; printf 'twee\n' > "$projecten/orbit-web/b.md"
+JERA_DOC="$projecten/orbit-web/a.md|$projecten/orbit-web/b.md"; export JERA_DOC
+opnieuw "elders cmd-e|elders b|elders cmd-shift-[|elders cmd-e|elders a|elders cmd-shift-]|@stop|@wacht|elders cmd-shift-]|elders x|elders escape|@wacht|elders z|elders cmd-s|@wacht|@staat documenten"
+staat documenten >/dev/null
+unset JERA_DOC
+goed "na Escape typ ik in de tab van de vraag" "$(cat "$projecten/orbit-web/a.md")" "azeen"
+goed "en de andere is niet aangeraakt" "$(cat "$projecten/orbit-web/b.md")" "twee"
+kill "$pid"; wait "$pid" 2>/dev/null; pid=
 
 [ "$fout" = 0 ] && echo "Alles klopt."
 exit "$fout"

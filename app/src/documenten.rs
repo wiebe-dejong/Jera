@@ -23,6 +23,7 @@ use std::{
 use gpui_kit::{base::text::TextViewState, prelude::FluentBuilder, *};
 
 use crate::bestandsicoon;
+use crate::dialoog;
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
 use crate::toegankelijk::{Bedien, Rol, andere_tab, ring, rol, schuif, schuif_lijst, zichtbaar};
@@ -421,8 +422,10 @@ impl Documenten {
     fn sluit(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.tabs.get(index) else { return };
         if doc.gewijzigd(cx) {
-            self.actief = index;
-            self.vraag = Some(Vraag::Sluiten(doc.id));
+            let id = doc.id;
+            // Eerst de tab: de dialoog geeft de focus straks terug aan wat hem dan heeft.
+            self.kies(index, window, cx);
+            self.vraag = Some(Vraag::Sluiten(id));
             cx.notify();
             return;
         }
@@ -460,7 +463,7 @@ impl Documenten {
 
     pub(super) fn naar_inhoud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stil = true;
-        window.focus(&self.focus, cx);
+        dialoog::geef_focus(&self.focus, window, cx);
     }
 
     /// Schuift de actieve tab in beeld als hij van plek veranderde. Waar hij staat is pas na het
@@ -753,6 +756,18 @@ fn regel(th: &Thema, tekst: SharedString) -> AnyElement {
         .into_any_element()
 }
 
+/// Een sneltoets, die niets doet zolang er een vraag openstaat.
+fn zonder_vraag<A: Action>(
+    cx: &mut Context<Documenten>,
+    doe: impl Fn(&mut Documenten, &A, &mut Window, &mut Context<Documenten>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+    cx.listener(move |this, actie: &A, window, cx| {
+        if this.vraag.is_none() {
+            doe(this, actie, window, cx);
+        }
+    })
+}
+
 impl Render for Documenten {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = t::thema(window);
@@ -801,15 +816,15 @@ impl Render for Documenten {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, _: &SluitTab, window, cx| this.sluit(this.actief, window, cx)))
-            .on_action(cx.listener(|this, _: &VorigeTab, window, cx| {
+            .on_action(zonder_vraag(cx, |this, _: &SluitTab, window, cx| this.sluit(this.actief, window, cx)))
+            .on_action(zonder_vraag(cx, |this, _: &VorigeTab, window, cx| {
                 this.kies((this.actief + this.tabs.len().max(1) - 1) % this.tabs.len().max(1), window, cx);
             }))
-            .on_action(cx.listener(|this, _: &VolgendeTab, window, cx| {
+            .on_action(zonder_vraag(cx, |this, _: &VolgendeTab, window, cx| {
                 this.kies((this.actief + 1) % this.tabs.len().max(1), window, cx);
             }))
-            .on_action(cx.listener(|this, _: &Wissel, window, cx| this.wissel(window, cx)))
-            .on_action(cx.listener(|this, _: &Bewaar, _, cx| {
+            .on_action(zonder_vraag(cx, |this, _: &Wissel, window, cx| this.wissel(window, cx)))
+            .on_action(zonder_vraag(cx, |this, _: &Bewaar, _, cx| {
                 this.bewaar(this.actief, false, cx);
             }))
             .size_full()
