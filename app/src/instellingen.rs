@@ -11,20 +11,13 @@ use gpui_kit::*;
 use crate::openen::{NieuwProject, OpenProject};
 use crate::taal::{self, t};
 
-actions!(jera, [IconenKleur, IconenZed, TaalNederlands, TaalEngels, BerichtVanClaude, Stop]);
+actions!(jera, [IconenKleur, IconenZed, TaalNederlands, TaalEngels, Stop]);
 
 /// De iconen in de bestandsboom: van Zed (de standaard) of in kleur (GitLab en Catppuccin).
 static ZED: AtomicBool = AtomicBool::new(true);
 
 pub fn zed() -> bool {
     ZED.load(Ordering::Relaxed)
-}
-
-/// Of Claude in de commit view vanzelf een bericht voorstelt. Hij leest daarvoor de wijzigingen.
-static BERICHT: AtomicBool = AtomicBool::new(true);
-
-pub fn bericht_van_claude() -> bool {
-    BERICHT.load(Ordering::Relaxed)
 }
 
 fn bestand() -> PathBuf {
@@ -69,7 +62,6 @@ fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
 pub fn init(cx: &mut App) {
     let json = lees();
     ZED.store(json["iconen"] != "kleur", Ordering::Relaxed);
-    BERICHT.store(json["bericht_van_claude"] != false, Ordering::Relaxed);
     taal::zet_engels(match json["taal"].as_str() {
         Some("nl") => false,
         Some("en") => true,
@@ -79,12 +71,6 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &IconenZed, cx| kies_iconen(true, cx));
     cx.on_action(|_: &TaalNederlands, cx| kies_taal(false, cx));
     cx.on_action(|_: &TaalEngels, cx| kies_taal(true, cx));
-    cx.on_action(|_: &BerichtVanClaude, cx| {
-        let aan = !bericht_van_claude();
-        BERICHT.store(aan, Ordering::Relaxed);
-        bewaar("bericht_van_claude", aan);
-        menu(cx);
-    });
     cx.on_action(|_: &Stop, cx| {
         if !crate::documenten::houd_tegen(cx) {
             cx.quit();
@@ -132,7 +118,6 @@ fn menu(cx: &mut App) {
             keuze("Nederlands", TaalNederlands, !taal::engels()),
             keuze("English", TaalEngels, taal::engels()),
         ])),
-        keuze(t("Claude schrijft commitberichten", "Claude writes commit messages"), BerichtVanClaude, bericht_van_claude()),
         MenuItem::separator(),
         MenuItem::action(t("Stop Jera", "Quit Jera"), Stop),
     ])]);
