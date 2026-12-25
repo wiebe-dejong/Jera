@@ -14,6 +14,7 @@ use crate::claude::{self, Proces};
 use crate::poorten::VARIABELE;
 use crate::status::{Gelezen, stand};
 use crate::taal::t;
+use crate::venster::is_id;
 
 /// Zo lang krijgt Claude om te stoppen.
 const STOP_WACHT: Duration = Duration::from_secs(10);
@@ -90,11 +91,6 @@ fn velden(json: &Value) -> Option<(u32, PathBuf, &str)> {
     let id = json["sessionId"].as_str().filter(|id| is_id(id))?;
     let map = json["cwd"].as_str().map(PathBuf::from).filter(|map| map.is_absolute())?;
     Some((json["pid"].as_u64()?.try_into().ok()?, map, id))
-}
-
-/// Een id gaat in een commando voor de shell, dus er mag niets anders in staan.
-fn is_id(id: &str) -> bool {
-    id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// `shell` telt niet als rust: de achtergrondtaak stopt mee.
@@ -223,14 +219,6 @@ mod tests {
         }
         for commando in ["", "vim claude", "vim claude.md", "/bin/zsh -ilc claude", "node server.js /x/claude"] {
             assert!(!is_claude(commando), "{commando}");
-        }
-    }
-
-    #[test]
-    fn een_id_is_geen_commando() {
-        assert!(is_id("0b7c6f0e-1111-4222-8333-444455556666"));
-        for id in ["", "-x", "a b", "a;rm", "$(x)"] {
-            assert!(!is_id(id), "{id}");
         }
     }
 
