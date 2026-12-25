@@ -87,13 +87,18 @@ pub fn staat() -> Staat {
     opslag::slot(&BEELD).staat.clone()
 }
 
+impl Beeld {
+    /// Geeft of er iets veranderde.
+    fn naar(&mut self, staat: Staat) -> bool {
+        let staat = if self.weg.as_ref() == Some(&staat) { Staat::Rust } else { staat };
+        std::mem::replace(&mut self.staat, staat.clone()) != staat
+    }
+}
+
 fn zet(staat: Staat) {
-    let mut beeld = opslag::slot(&BEELD);
-    if beeld.staat == staat || beeld.weg.as_ref() == Some(&staat) {
+    if !opslag::slot(&BEELD).naar(staat) {
         return;
     }
-    beeld.staat = staat;
-    drop(beeld);
     if let Some(teken) = TEKEN.get() {
         let _ = teken.send(());
     }
@@ -631,7 +636,8 @@ fn herstart(cx: &mut App) {
         .process_group(0)
         .spawn();
     match gestart {
-        Ok(_) => cx.quit(),
+        // Wat er nog liep, is hier al gevraagd.
+        Ok(_) => crate::venster::stop_echt(cx),
         Err(fout) => noteer("update", &format!("herstart: {fout}")),
     }
 }
@@ -747,6 +753,19 @@ mod tests {
         assert!(!hoger("0.9.9", "0.9.9"));
         assert!(!hoger("0.5.0", "0.5.10"));
         assert!(!hoger("geen versie", "0.1.0"));
+    }
+
+    /// Wat ik wegklikte blijft weg, ook na een nieuwe poging. Iets anders komt wel in beeld.
+    #[test]
+    fn weggeklikt_blijft_weg() {
+        let mislukt = |waarom| Staat::Mislukt("0.7.0".into(), waarom);
+        let mut beeld = Beeld { staat: Staat::Rust, weg: Some(mislukt(Waarom::Verbinding)), nieuws: Vec::new() };
+        assert!(beeld.naar(Staat::Ophalen("0.7.0".into(), None)));
+        assert!(beeld.naar(mislukt(Waarom::Verbinding)));
+        assert_eq!(beeld.staat, Staat::Rust);
+        assert!(!beeld.naar(mislukt(Waarom::Verbinding)));
+        assert!(beeld.naar(mislukt(Waarom::Vol)));
+        assert_eq!(beeld.staat, mislukt(Waarom::Vol));
     }
 
     #[test]

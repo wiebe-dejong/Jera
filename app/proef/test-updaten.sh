@@ -88,11 +88,11 @@ goed "geen schrijfrecht bij het ophalen" "$(jera)" '0.9.0 *Mislukt("0.9.1", Rech
 goed "en dan haalt hij niets op" "$(ls "$gegevens/update")" "slot
 stand.json"
 
-# Twee tegelijk: de tweede doet niets en wacht niet.
+# Twee tegelijk: de tweede wacht op het slot van de gegevensmap en plaatst dan wat de eerste ophaalde.
 vers; touch "$web/pakket/jera-0.9.1-aarch64-apple-darwin.tar.gz.traag"
 jera > "$tmp/een" & een=$!
 sleep 1.5
-goed "tweede Jera tijdens het ophalen" "$(jera)" '0.9.0 *staat=Rust gevraagd=Some(false)*'
+goed "tweede Jera tijdens het ophalen" "$(jera)" '0.9.1 *staat=Rust gevraagd=Some(true)*'
 wait $een
 goed "de eerste gaat door" "$(cat "$tmp/een")" '0.9.0 *Klaar("0.9.1")*'
 # Hard gestopt tijdens het ophalen.
@@ -148,15 +148,17 @@ goed "0.5.10 neemt de nieuwe release aan" "$(jera)" '0.9.1 *'
 goed "en de app is vervangen" "$(noemt "$app")" 0.9.1
 
 if [ "$1" = --venster ]; then
-  # Met een venster: de bestanden van 0.5.10 worden gelezen, en herstarten plaatst de update.
+  # Met een venster: de bestanden van 0.5.10 worden gelezen, en herstarten plaatst de update, zonder
+  # nog een vraag over het programma dat in de terminal draait.
   rm -rf "$app" "$gegevens/update"; cp -cR "$tmp/klaar/0.9.0/Jera.app" "$app"
   env -i HOME="$thuis" SHELL=/bin/zsh PATH=/usr/bin:/bin TMPDIR="$tmp" JERA_GEGEVENS="$gegevens" JERA_UPDATE_BRON="$bron" \
-    JERA_UPDATE_SLEUTEL="$tmp/pub.key" JERA_SHOT="${JERA_SHOT:-$tmp/beeld.png}" JERA_TYPE='@update herstart' \
+    JERA_UPDATE_SLEUTEL="$tmp/pub.key" JERA_SHOT="${JERA_SHOT:-$tmp/beeld.png}" JERA_TYPE='cat\r|@wacht|@wacht|@wacht|@wacht|@wacht|@update herstart' \
     "$app/Contents/MacOS/Jera" 2>>"$tmp/fouten.log" & een=$!
   pid=$een
   tot 60 grep -q '"klaar":"0.9.1"' "$stand"
   goed "het pakket staat klaar met het venster open" "$(cat "$stand")" '*"klaar":"0.9.1"*'
-  wait $een
+  tot 60 sh -c "! kill -0 $een"
+  goed "Jera stopt voor de herstart" "$(kill -0 $een 2>/dev/null && echo draait nog)" ""
   tot 60 grep -q '"proef":{' "$stand"; tot 60 grep -q '"proef":null' "$stand"
   pid="$(ps -axo pid=,comm= | grep -F "$app/Contents/MacOS/Jera" | awk '{ print $1 }')"
   goed "Jera is opnieuw gestart, een keer" "$(echo "$pid" | grep -c .)" 1
