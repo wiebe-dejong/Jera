@@ -280,6 +280,19 @@ mod tests {
     use super::*;
     use alacritty_terminal::grid::Dimensions;
 
+    #[test]
+    fn meldt_zich_een_keer_tot_de_weergave_tekent() {
+        let (naar, van) = flume::unbounded();
+        let proxy = Proxy::new(naar);
+        for _ in 0..3 {
+            proxy.send_event(TermEvent::Wakeup);
+        }
+        assert_eq!(van.drain().count(), 1);
+        proxy.gezien();
+        proxy.send_event(TermEvent::Wakeup);
+        assert_eq!(van.drain().count(), 1);
+    }
+
     /// De shells op deze Mac die Jera kent. Fish staat er alleen als iemand hem installeerde, of met
     /// `JERA_FISH` naar een los programma.
     fn shells() -> Vec<String> {
