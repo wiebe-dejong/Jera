@@ -61,7 +61,7 @@ pub fn lees(root: &Path) -> Vec<Oud> {
         let oud = uit_database(soort, &crate::thuis().join(db), vraag);
         uit.extend(oud.into_iter().filter(|oud| if thuis { oud.map == root } else { oud.map.starts_with(root) }));
     }
-    uit.sort_by(|a, b| b.tijd.cmp(&a.tijd));
+    uit.sort_by_key(|oud| std::cmp::Reverse(oud.tijd));
     uit
 }
 

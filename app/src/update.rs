@@ -18,10 +18,15 @@ const VRAAG: Duration = Duration::from_secs(3);
 /// Hoe lang het ophalen van een nieuwe versie mag duren.
 const OPHALEN: Duration = Duration::from_secs(120);
 
+/// Of deze build zichzelf bijwerkt: de test-Jera en een build met `JERA_GEGEVENS` niet.
+pub fn aan() -> bool {
+    !cfg!(debug_assertions) && crate::proefmap().is_none()
+}
+
 /// Zet een nieuwere versie neer en start die. Draait voor het venster opent, dus er is nog geen
 /// sessie die een herstart kan breken. De test-Jera (een debug-build) doet niets.
 pub fn bij_start() {
-    if cfg!(debug_assertions) {
+    if !aan() {
         return;
     }
     // Ook een panic in de updater mag de start niet tegenhouden.
@@ -30,9 +35,9 @@ pub fn bij_start() {
         Ok(Ok(true)) => {
             // Keert alleen terug als het starten mislukt; dan draait deze versie door.
             let Err(fout) = self_update::restart::restart();
-            eprintln!("jera: herstart na update: {fout}");
+            crate::logboek::noteer("update", &format!("herstart: {fout}"));
         }
-        Ok(Err(fout)) => eprintln!("jera: geen update: {fout}"),
+        Ok(Err(fout)) => crate::logboek::noteer("update", &fout.to_string()),
     }
 }
 

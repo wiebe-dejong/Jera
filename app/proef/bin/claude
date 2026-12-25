@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Nagespeelde Claude Code voor proeven en beelden: geen netwerk, geen account.
+
+Schrijft hetzelfde sessiebestand en gesprek als Claude Code (research/sessies.md) en speelt een
+scenario: een lijst stappen uit ~/.proef/scenario/<naam>.json. Welk scenario een sessie krijgt, staat
+per start op de eerste regel van ~/.proef/rij; is die leeg, dan wacht de sessie op een opdracht.
+
+Een stap is een object met een of meer van:
+  "wacht": seconden      "stand": busy | idle | permission | question
+  "titel": tekst         "druk": tekst (ANSI mag)       "typ": tekst, teken voor teken
+  "toets": true (wacht op een toets; Enter gaat door)    "wis": true (leeg scherm)
+"""
+import fcntl, json, os, re, select, signal, sys, termios, time, tty, uuid
+
+HOME = os.environ["HOME"]
+PROEF = os.path.join(HOME, ".proef")
+args = sys.argv[1:]
+
+
+def leeg(pad, standaard=""):
+    try:
+        with open(pad) as f:
+            return f.read()
+    except OSError:
+        return standaard
+
+
+if args[:1] in (["--version"], ["-v"]):
+    print("2.1.400 (Claude Code)")
+    sys.exit()
+if args[:2] == ["auth", "status"]:
+    # Uitgelogd zolang ~/.proef/uitgelogd bestaat.
+    uit = os.path.exists(os.path.join(PROEF, "uitgelogd"))
+    print(json.dumps({"loggedIn": not uit}))
+    sys.exit(1 if uit else 0)
+if "-p" in args:
+    sys.stdin.read()
+    print(leeg(os.path.join(PROEF, "commitbericht"), "Add retry to the upload queue").strip())
+    sys.exit()
+
+cwd = os.getcwd()
+sessie = args[args.index("--resume") + 1] if "--resume" in args[:-1] else str(uuid.uuid4())
+code = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+gesprek = os.path.join(HOME, ".claude/projects", code, sessie + ".jsonl")
+bestand = os.path.join(HOME, ".claude/sessions", f"{os.getpid()}.json")
+os.makedirs(os.path.dirname(gesprek), exist_ok=True)
+os.makedirs(os.path.dirname(bestand), exist_ok=True)
+
+
+def scenario():
+    rij = os.path.join(PROEF, "rij")
+    try:
+        with open(rij, "r+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            regels = f.read().splitlines()
+            f.seek(0)
+            f.truncate()
+            f.write("\n".join(regels[1:]))
+        return json.loads(leeg(os.path.join(PROEF, "scenario", regels[0] + ".json"), "[]"))
+    except (OSError, IndexError):
+        return []
+
+
+def schrijf(tekst):
+    sys.stdout.write(tekst.replace("\n", "\r\n"))
+    sys.stdout.flush()
+
+
+def stand(s):
+    json_ = {"pid": os.getpid(), "sessionId": sessie, "cwd": cwd, "status": "waiting" if s in ("permission", "question") else s}
+    if s == "permission":
+        json_["waitingFor"] = "permission prompt"
+    with open(bestand + ".tmp", "w") as f:
+        json.dump(json_, f)
+    os.replace(bestand + ".tmp", bestand)
+
+
+def titel(tekst):
+    schrijf(f"\x1b]0;✳ {tekst}\x07")
+    with open(gesprek, "a") as f:
+        f.write(json.dumps({"type": "user", "cwd": cwd, "sessionId": sessie}) + "\n")
+        f.write(json.dumps({"type": "ai-title", "aiTitle": tekst, "sessionId": sessie}) + "\n")
+
+
+def toets(wacht=None):
+    klaar, _, _ = select.select([0], [], [], wacht)
+    if not klaar:
+        return None
+    return os.read(0, 4096).decode(errors="replace")
+
+
+def stop(*_):
+    try:
+        os.remove(bestand)
+    except OSError:
+        pass
+    termios.tcsetattr(0, termios.TCSADRAIN, oud)
+    os._exit(0)
+
+
+oud = termios.tcgetattr(0)
+for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    signal.signal(sig, stop)
+tty.setraw(0)
+try:
+    stand("idle")
+    schrijf("\x1b[1mClaude Code\x1b[0m \x1b[2mv2.1.400\x1b[0m\n\x1b[2m" + cwd.replace(HOME, "~") + "\x1b[0m\n\n")
+    for stap in scenario():
+        if stap.get("wis"):
+            schrijf("\x1b[2J\x1b[3J\x1b[H")
+        if "titel" in stap:
+            titel(stap["titel"])
+        if "stand" in stap:
+            stand(stap["stand"])
+        if "druk" in stap:
+            schrijf(stap["druk"])
+        for teken in stap.get("typ", ""):
+            schrijf(teken)
+            time.sleep(0.035)
+        if stap.get("toets"):
+            while (t := toets()) is not None and "\r" not in t:
+                if "\x03" in t:
+                    stop()
+        if "wacht" in stap:
+            time.sleep(stap["wacht"])
+    schrijf("> ")
+    regel = ""
+    while True:
+        for teken in toets() or "\x04":
+            if teken in "\x03\x04":
+                stop()
+            elif teken == "\r":
+                if regel.strip():
+                    titel(regel.strip()[:60])
+                    stand("busy")
+                    schrijf("\n\n\x1b[32m⏺\x1b[0m " + "Working on it…")
+                    time.sleep(1.5)
+                    schrijf("\n\x1b[32m⏺\x1b[0m Done.\n\n> ")
+                    stand("idle")
+                regel = ""
+            elif teken == "\x7f":
+                if regel:
+                    regel = regel[:-1]
+                    schrijf("\b \b")
+            elif teken.isprintable():
+                regel += teken
+                schrijf(teken)
+finally:
+    stop()

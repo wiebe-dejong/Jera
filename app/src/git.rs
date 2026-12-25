@@ -83,7 +83,7 @@ pub struct Repo {
 }
 
 fn git(map: &Path, args: &[&str]) -> String {
-    Command::new("git")
+    crate::programma::git()
         // geen slot op de index: anders kan een commit in een sessie mislukken met "index.lock: File exists"
         .env("GIT_OPTIONAL_LOCKS", "0")
         .arg("-C")
@@ -101,13 +101,13 @@ pub fn heeft_remote(map: &Path) -> Option<bool> {
 
 /// Haalt op bij origin, zonder ooit te wachten op een wachtwoord: dan hangt het paneel.
 pub fn haal_op(map: &Path) {
-    let _ = Command::new("git").env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(map).args(["fetch", "-q", "origin"]).output();
+    let _ = crate::programma::git().env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(map).args(["fetch", "-q", "origin"]).output();
 }
 
 /// De patch-id van een diff: gelijk als twee diffs dezelfde wijziging zijn.
 fn patch_id(map: &Path, args: &[&str]) -> String {
-    let diff = Command::new("git").env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(args).output().map(|u| u.stdout).unwrap_or_default();
-    let Ok(mut kind) = Command::new("git").arg("-C").arg(map).args(["patch-id", "--stable"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else {
+    let diff = crate::programma::git().env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(args).output().map(|u| u.stdout).unwrap_or_default();
+    let Ok(mut kind) = crate::programma::git().arg("-C").arg(map).args(["patch-id", "--stable"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else {
         return String::new();
     };
     if let Some(mut invoer) = kind.stdin.take() {
@@ -357,7 +357,7 @@ const PARKEER: &str = ": jera";
 
 /// Een git-commando dat iets verandert. Bij een fout: de eerste regel van wat git zei.
 fn doe(map: &Path, args: &[&str]) -> Result<(), String> {
-    let uit = Command::new("git")
+    let uit = crate::programma::git()
         // nooit wachten op een wachtwoord: dan hangt het paneel
         .env("GIT_TERMINAL_PROMPT", "0")
         .arg("-C")
@@ -395,7 +395,7 @@ pub struct Wijziging {
 /// Wat in de map nog niet gecommit is, nieuwe bestanden meegeteld.
 pub fn wijzigingen(map: &Path) -> Vec<Wijziging> {
     // niet via `git()`: die knipt de spatie weg waarmee de eerste regel kan beginnen
-    let uit = Command::new("git").env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(["status", "--porcelain", "-uall", "-z"]).output();
+    let uit = crate::programma::git().env("GIT_OPTIONAL_LOCKS", "0").arg("-C").arg(map).args(["status", "--porcelain", "-uall", "-z"]).output();
     let uit = uit.map(|u| String::from_utf8_lossy(&u.stdout).into_owned()).unwrap_or_default();
     let mut delen = uit.split('\0');
     let mut lijst = Vec::new();

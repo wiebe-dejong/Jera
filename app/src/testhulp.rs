@@ -1,0 +1,147 @@
+//! De testhulp achter `--features schermafdruk`: beelden van het venster en nagespeelde invoer.
+
+use std::{path::PathBuf, time::Duration};
+
+use gpui_kit::*;
+
+use crate::venster::Jera;
+
+/// JERA_SHOT=pad bewaart elke seconde het venster als afbeelding.
+/// JERA_TYPE=stap|stap typt de stappen een voor een in de gekozen sessie, vanaf acht seconden.
+/// In een stap staat \\r voor Enter en \\e voor Escape. Een stap met @ ervoor gaat naar
+/// `Jera::test_stap`. "muis x y" zet de muis op die plek, "klik x y" klikt daar en "toets x"
+/// drukt die toets in zoals het toetsenbord. "sleep x y x y" sleept van de ene plek naar de
+/// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
+/// daarheen zonder los te laten.
+pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
+    let shot = std::env::var("JERA_SHOT").ok();
+    let typed = std::env::var("JERA_TYPE").unwrap_or_default();
+    let mut steps: Vec<String> = typed
+        .split('|')
+        .filter(|step| !step.is_empty())
+        .map(|step| step.replace("\\r", "\r").replace("\\e", "\x1b"))
+        .rev()
+        .collect();
+    // JERA_GROOTTE=900x700|1300x800 zet het venster na het typen op die maten, 30 ms na elkaar,
+    // zoals bij slepen aan de rand. JERA_GROOTTE_NA=seconden: wanneer, standaard 8.
+    let mut maten: Vec<Size<Pixels>> = std::env::var("JERA_GROOTTE")
+        .unwrap_or_default()
+        .split('|')
+        .filter_map(|maat| {
+            let (w, h) = maat.split_once('x')?;
+            Some(size(px(w.parse().ok()?), px(h.parse().ok()?)))
+        })
+        .rev()
+        .collect();
+    let maten_na: usize =
+        std::env::var("JERA_GROOTTE_NA").ok().and_then(|na| na.parse().ok()).unwrap_or(8);
+    cx.spawn_in(window, async move |this, cx| {
+        for tick in 1.. {
+            cx.background_executor().timer(Duration::from_millis(1000)).await;
+            let step = if tick >= 8 { steps.pop() } else { None };
+            if tick >= maten_na && steps.is_empty() {
+                while let Some(maat) = maten.pop() {
+                    let _ = this.update_in(cx, |_, window, _| window.resize(maat));
+                    cx.background_executor().timer(Duration::from_millis(30)).await;
+                }
+            }
+            // "muis x y" zet de muis op die plek in het venster, in punten.
+            let step = match step.as_deref().and_then(|s| s.strip_prefix("muis ")) {
+                Some(plek) => {
+                    if let Some((x, y)) = plek.split_once(' ').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+                        let _ = cx.update(|window, cx| {
+                            let event = MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() };
+                            window.dispatch_event(PlatformInput::MouseMove(event), cx);
+                        });
+                    }
+                    None
+                }
+                None => step,
+            };
+            let step = match step {
+                Some(stap) if stap.starts_with("toets ") => {
+                    if let Ok(toets) = Keystroke::parse(Box::leak(stap[6..].to_string().into_boxed_str())) {
+                        let _ = cx.update(|window, cx| window.dispatch_keystroke(toets, cx));
+                    }
+                    None
+                }
+                Some(stap) if stap.starts_with("klik ") => {
+                    if let Some((x, y)) = stap[5..].split_once(' ').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+                        let _ = cx.update(|window, cx| {
+                            let position = point(px(x), px(y));
+                            let neer = MouseDownEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+                            window.dispatch_event(PlatformInput::MouseDown(neer), cx);
+                            let op = MouseUpEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1 };
+                            window.dispatch_event(PlatformInput::MouseUp(op), cx);
+                        });
+                    }
+                    None
+                }
+                Some(stap) if stap.starts_with("sleep ") => {
+                    let p: Vec<f32> = stap[6..].split(' ').filter_map(|n| n.parse().ok()).collect();
+                    if let [x1, y1, x2, y2] = p[..] {
+                        let _ = cx.update(|window, cx| {
+                            let (van, naar) = (point(px(x1), px(y1)), point(px(x2), px(y2)));
+                            let neer = MouseDownEvent { button: MouseButton::Left, position: van, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+                            window.dispatch_event(PlatformInput::MouseDown(neer), cx);
+                            for position in [van + point(px(10.0), px(10.0)), naar] {
+                                let event = MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() };
+                                window.dispatch_event(PlatformInput::MouseMove(event), cx);
+                            }
+                            let op = MouseUpEvent { button: MouseButton::Left, position: naar, modifiers: Modifiers::default(), click_count: 1 };
+                            window.dispatch_event(PlatformInput::MouseUp(op), cx);
+                        });
+                    }
+                    None
+                }
+                Some(stap) if stap.starts_with("drop ") || stap.starts_with("boven ") => {
+                    let los = stap.starts_with("drop ");
+                    let mut delen = stap.splitn(4, ' ').skip(1);
+                    if let (Some(Ok(x)), Some(Ok(y)), Some(pad)) =
+                        (delen.next().map(str::parse), delen.next().map(str::parse), delen.next())
+                    {
+                        let _ = cx.update(|window, cx| {
+                            let position = point(px(x), px(y));
+                            let paths = ExternalPaths([PathBuf::from(pad)].into_iter().collect());
+                            window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }), cx);
+                            window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position }), cx);
+                            if los {
+                                window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position }), cx);
+                            }
+                        });
+                    }
+                    None
+                }
+                step => step,
+            };
+            let shot = shot.clone();
+            let gedaan = this.update_in(cx, |jera, window, cx| {
+                match step {
+                    Some(step) if step.starts_with('@') => jera.test_stap(&step[1..], window, cx),
+                    Some(step) => {
+                        if let Some(terminal) = jera.gekozen_terminal() {
+                            terminal.read(cx).write(step.into_bytes());
+                        }
+                    }
+                    None => {}
+                }
+                if let Some(path) = shot {
+                    match window.render_to_image() {
+                        Ok(image) => {
+                            // Eerst ernaast, zodat wie de afbeelding leest nooit een halve krijgt.
+                            let tijdelijk = format!("{path}.tmp.png");
+                            if image.save(&tijdelijk).is_ok() {
+                                let _ = std::fs::rename(&tijdelijk, &path);
+                            }
+                        }
+                        Err(fout) => eprintln!("schermafdruk: {fout}"),
+                    }
+                }
+            });
+            if gedaan.is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+}

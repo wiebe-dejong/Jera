@@ -1,0 +1,113 @@
+//! De stappen van de testhulp, zie `testhulp.rs`.
+
+use super::*;
+
+impl Jera {
+    /// Voor de testhulp: "kies N" kiest sessie N van de tab, "sessies" en "bestanden" de stand,
+    /// "klik pad" klikt in de bestandsboom op dat pad, vanaf de hoofdmap, "zed" en "kleur" kiezen
+    /// de iconen zoals het menu, "nl" en "en" de taal, "oud" klapt het blok oud open of dicht,
+    /// "dag D" klapt die dag in het blok oud open of dicht, "hervat N" hervat de oude sessie op plek N en "git" klapt het
+    /// git-paneel open of dicht, "commit" opent daarin de commit view. "menu pad" opent het menu van dat pad, "keuze woord" kiest
+    /// daarin ("pad" opent de lijst naast pad kopiëren, "vanaf" en "volledig" kiezen daaruit), "naam tekst" typt die naam in het veld en drukt op Enter. "openen" opent het scherm
+    /// Openen, "nieuw" opent het met het naamveld, "zoek tekst" typt in het veld, "github" toont de
+    /// repo's van GitHub. "agents" klapt
+    /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
+    /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
+    /// klikt op de vaste tab van de Jera-sessie. "laptop" brengt de gekozen sessie naar de laptop, "terug" haalt haar terug.
+    #[cfg(feature = "schermafdruk")]
+    pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match stap {
+            "sessies" => self.stand = Stand::Sessies,
+            "bestanden" => self.stand = Stand::Bestanden,
+            "git" => self.git_open = !self.git_open,
+            "commit" => {
+                if let Some(tab) = self.tabs.get(self.actief) {
+                    tab.git.update(cx, |git, cx| git.test_commit(window, cx));
+                }
+            }
+            "poorten" => self.poorten_open = !self.poorten_open,
+            "oud" => self.wissel_oud(cx),
+            "agents" => {
+                let Some(tab) = self.tabs.get(self.actief) else { return };
+                let Some(sessie) = tab.sessies.get(tab.gekozen) else { return };
+                let id = sessie.id;
+                self.wissel_agents(id, sessie.agents_open.unwrap_or(true), cx);
+            }
+            "sessiemenu" => self.sessie_menu = self.gekozen_id().map(|id| (id, point(px(160.0), px(110.0)))),
+            "plusmenu" => {
+                self.plus_menu = self.tabs.get(self.actief).map(|tab| (tab.root.clone(), point(px(160.0), px(110.0))))
+            }
+            "sluit" => {
+                if let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.clone()) {
+                    self.sluit_tab(root, window, cx);
+                }
+            }
+            "thuis" => self.open_thuis(window, cx),
+            "laptop" => self.gekozen_id().into_iter().for_each(|id| self.naar_laptop(id, window, cx)),
+            "terug" => self.gekozen_id().into_iter().for_each(|id| self.haal_terug(id, window, cx)),
+            "openen" => self.toon_openen(false, window, cx),
+            "nieuw" => self.toon_openen(true, window, cx),
+            _ if stap.starts_with("zoek ") => {
+                let zoek = stap[5..].to_string();
+                self.openen.update(cx, |openen, cx| openen.test_zoek(zoek, window, cx));
+            }
+            "github" => self.openen.update(cx, |openen, cx| openen.test_github(window, cx)),
+            _ if stap.starts_with("dag ") => self.wissel_dag(stap[4..].to_string(), cx),
+            _ if stap.starts_with("hervat ") => {
+                if let Ok(n) = stap[7..].parse() {
+                    self.hervat(n, window, cx);
+                }
+            }
+            "zed" => window.dispatch_action(Box::new(crate::instellingen::IconenZed), cx),
+            "kleur" => window.dispatch_action(Box::new(crate::instellingen::IconenKleur), cx),
+            "nl" => window.dispatch_action(Box::new(crate::instellingen::TaalNederlands), cx),
+            "en" => window.dispatch_action(Box::new(crate::instellingen::TaalEngels), cx),
+            _ if stap.starts_with("menu ") => {
+                if let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.clone()) {
+                    self.open_menu(root.join(&stap[5..]), point(px(160.0), px(120.0)), cx);
+                }
+            }
+            _ if stap.starts_with("keuze ") => {
+                let keuze = match &stap[6..] {
+                    "nieuw" => Keuze::Nieuw(Some(".md")),
+                    "map" => Keuze::Nieuw(None),
+                    "soorten" => {
+                        self.zet_sub(Some(Sub::Nieuw), cx);
+                        return;
+                    }
+                    "pad" => {
+                        self.zet_sub(Some(Sub::Pad), cx);
+                        return;
+                    }
+                    "kopieer" => Keuze::Kopieer,
+                    "volledig" => Keuze::Pad { vanaf_root: false },
+                    "vanaf" => Keuze::Pad { vanaf_root: true },
+                    "plak" => Keuze::Plak,
+                    "hernoem" => Keuze::Hernoem,
+                    _ => Keuze::Prullenmand,
+                };
+                self.kies(keuze, window, cx);
+            }
+            _ if stap.starts_with("naam ") => {
+                if let Some(veld) = &self.naam_veld {
+                    veld.invoer.update(cx, |invoer, cx| invoer.set_value(stap[5..].to_string(), window, cx));
+                    self.bevestig_naam(false, window, cx);
+                }
+            }
+            _ if stap.starts_with("klik ") => {
+                if let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.clone()) {
+                    self.klik_boom(&root.join(&stap[5..]), cx);
+                }
+            }
+            _ => {
+                if let (Some(n), Some(tab)) =
+                    (stap.strip_prefix("kies ").and_then(|n| n.parse().ok()), self.tabs.get_mut(self.actief))
+                {
+                    tab.gekozen = n;
+                    self.focus(window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+}

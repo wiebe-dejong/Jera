@@ -25,7 +25,7 @@ fn bestand() -> PathBuf {
 }
 
 fn lees() -> serde_json::Value {
-    std::fs::read_to_string(bestand()).ok().and_then(|tekst| serde_json::from_str(&tekst).ok()).unwrap_or_default()
+    crate::opslag::lees_json(&bestand())
 }
 
 /// De always on laptop, met zijn naam in ssh. Alleen met de hand in het bestand te zetten.
@@ -48,12 +48,14 @@ pub fn bewaar_breedtes(kolom: Option<f32>, git: Option<f32>) {
 /// Zet `sleutel` op `waarde`; de andere instellingen blijven staan.
 fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
     let mut json = lees();
-    json[sleutel] = waarde.into();
-    let pad = bestand();
-    if let Some(map) = pad.parent() {
-        let _ = std::fs::create_dir_all(map);
+    // Een bestand met iets anders dan een lijst van instellingen telt als leeg.
+    if !json.is_object() {
+        json = serde_json::json!({});
     }
-    let _ = std::fs::write(pad, json.to_string());
+    json[sleutel] = waarde.into();
+    if let Err(fout) = crate::opslag::schrijf(&bestand(), json.to_string().as_bytes()) {
+        crate::logboek::noteer("instellingen", &format!("bewaren: {fout}"));
+    }
 }
 
 /// Leest de instellingen en zet het menu.

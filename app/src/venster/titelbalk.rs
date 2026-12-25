@@ -1,0 +1,112 @@
+//! De titelbalk met een tab per project.
+
+use super::*;
+
+impl Jera {
+    pub(super) fn titelbalk(&self, th: &Thema, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // De vaste tab van de Jera-sessie, voor de projecten: het teken en de status van de sessie.
+        let thuis = crate::thuis();
+        let thuis_tab = self.tabs.iter().position(|tab| tab.root == thuis);
+        let jera = tab_vak(th, thuis_tab == Some(self.actief))
+            .id("thuis")
+            .flex_none()
+            .child(svg().data(LOGO).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
+            .tooltip(|_, cx| cx.new(|_| Tip(vec!["kernel".into()])).into())
+            .children(thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min()).map(|status| {
+                let woord = status.woord();
+                div()
+                    .id("thuisstatus")
+                    .flex_none()
+                    .child(icoon(status, "thuisdraai", th))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
+            }))
+            .on_click(cx.listener(|this, _, window, cx| this.open_thuis(window, cx)));
+        let tabs = self.tabs.iter().enumerate().filter(|(_, tab)| tab.root != thuis).map(|(index, tab)| {
+            let actief = index == self.actief;
+            // De slechtste status van de sessies in de tab: rood boven geel boven groen.
+            let slechtste = tab.sessies.iter().map(|s| s.status).min();
+            let root = tab.root.clone();
+            // Onder de muis staat een kruisje op de plek van het aantal. Beide staan er altijd,
+            // zodat het kruisje er nog is als de muis tijdens de klik iets beweegt.
+            let groep = SharedString::from(format!("tab-{index}"));
+            let rechts = div()
+                .relative()
+                .flex()
+                .justify_center()
+                .min_w(px(t::ICOON))
+                .child(
+                    div()
+                        .text_color(rgb(th.mute))
+                        .group_hover(groep.clone(), |s| s.invisible())
+                        .child(tab.sessies.len().to_string()),
+                )
+                .child(
+                    div()
+                        .id(("sluit", index))
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .justify_center()
+                        .text_color(rgb(th.mute))
+                        .invisible()
+                        .group_hover(groep.clone(), |s| s.visible())
+                        .hover(|d| d.text_color(rgb(th.ink)))
+                        .child("×")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.sluit_tab(root.clone(), window, cx);
+                        })),
+                );
+            tab_vak(th, actief)
+                .id(("tab", index))
+                .group(groep)
+                .children(slechtste.map(|status| {
+                    let woord = status.woord();
+                    div()
+                        .id(("tabstatus", index))
+                        .flex_none()
+                        .child(icoon(status, ("tabdraai", index), th))
+                        .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
+                }))
+                .child(naam(&tab.root))
+                .child(div().flex().justify_center().min_w(px(t::ICOON)).font_weight(FontWeight::NORMAL).child(rechts))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.actief = index;
+                    this.focus(window, cx);
+                    cx.notify();
+                }))
+        });
+        div()
+            .flex()
+            .flex_none()
+            .h(px(t::H_TITELBALK))
+            // De tabs beginnen op de lijn van de linkerkolom.
+            .pl(px(self.kolom_breedte(window) - t::LIJN))
+            .bg(rgb(th.bar))
+            .border_b(px(t::LIJN))
+            .border_color(rgb(th.line))
+            .child(lijn(th))
+            .child(jera)
+            .children(tabs.flat_map(|tab| [lijn(th).into_any_element(), tab.into_any_element()]))
+            .child(lijn(th))
+            .child(
+                tab_vak(th, false)
+                    .id("map")
+                    .child(t("+ map", "+ folder"))
+                    .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)))
+                    // Openen hangt onder deze tab. De randen vallen samen met de lijnen van de titelbalk.
+                    .when(self.openen_open, |d| {
+                        let vak = self.openen.update(cx, |openen, cx| openen.vak(window, cx));
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_full()
+                                .left(px(-t::LIJN))
+                                .mt(px(-t::LIJN))
+                                .child(deferred(anchored().snap_to_window().child(vak)).with_priority(2)),
+                        )
+                    }),
+            )
+            .child(lijn(th))
+    }
+}

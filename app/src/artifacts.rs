@@ -5,6 +5,7 @@
 //! - Claude Code en Codex: een aanroep van de MCP-server claude-artifacts, in het gesprek.
 //! - Gebo: de tabel `artifact` in zijn database.
 //! - Antigravity: de bestanden met een `.metadata.json` ernaast in de map van het gesprek.
+//!
 //! Gelezen artifacts tellen niet mee.
 
 use std::{

@@ -373,7 +373,7 @@ impl GitPaneel {
                 .background_executor()
                 .spawn(async move {
                     let naam = root.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    let commit = std::process::Command::new("git")
+                    let commit = crate::programma::git()
                         .arg("-C")
                         .arg(&root)
                         .args(["rev-parse", "--verify", "-q", "HEAD"])
@@ -388,7 +388,7 @@ impl GitPaneel {
                     match maak.output() {
                         Ok(uit) if uit.status.success() => true,
                         Ok(uit) => {
-                            eprintln!("op GitHub: {}", String::from_utf8_lossy(&uit.stderr));
+                            crate::logboek::noteer("op github", &String::from_utf8_lossy(&uit.stderr));
                             false
                         }
                         Err(_) => false,

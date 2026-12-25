@@ -862,6 +862,7 @@ fn text_run(len: usize, color: Rgba, bold: bool, italic: bool, underline: bool) 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint(
     bounds: Bounds<Pixels>,
     term: &FairMutex<Term<Proxy>>,

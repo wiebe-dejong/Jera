@@ -16,6 +16,9 @@ use gpui_kit::{
 };
 
 use crate::bestandsicoon;
+use crate::logboek;
+use crate::opslag;
+use crate::programma;
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
 use crate::venster::naam;
@@ -197,7 +200,7 @@ impl Openen {
             } else {
                 std::fs::create_dir_all(&map)
                     .ok()
-                    .and_then(|_| Command::new("git").arg("init").arg("-q").arg(&map).status().ok())
+                    .and_then(|_| programma::git().arg("init").arg("-q").arg(&map).status().ok())
                     .filter(|s| s.success())
                     .map(|_| ())
                     .ok_or(t("mislukt", "failed"))
@@ -236,7 +239,7 @@ impl Openen {
                     }
                     let uit = gh().args(["repo", "clone", &r]).arg(&m).output().map_err(|_| t("mislukt", "failed"))?;
                     if !uit.status.success() {
-                        eprintln!("klonen van {r}: {}", String::from_utf8_lossy(&uit.stderr));
+                        logboek::noteer("klonen", &String::from_utf8_lossy(&uit.stderr));
                         return Err(t("mislukt", "failed"));
                     }
                     Ok(())
@@ -424,12 +427,10 @@ pub fn onthoud(map: &Path) {
     recent.retain(|p| p != map);
     recent.insert(0, map.to_path_buf());
     recent.truncate(MAX_RECENT);
-    let pad = recent_pad();
-    if let Some(ouder) = pad.parent() {
-        let _ = std::fs::create_dir_all(ouder);
-    }
     let paden: Vec<String> = recent.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let _ = std::fs::write(pad, serde_json::json!(paden).to_string());
+    if let Err(fout) = opslag::schrijf(&recent_pad(), serde_json::json!(paden).to_string().as_bytes()) {
+        logboek::noteer("recent", &format!("bewaren: {fout}"));
+    }
 }
 
 /// Het pad met ~ voor de thuismap.
@@ -448,10 +449,9 @@ fn kies_plek(knop: &'static str, cx: &mut App) -> impl std::future::Future<Outpu
     async move { paden.await.ok()?.ok()??.into_iter().next() }
 }
 
-/// `gh`, ook als Jera buiten de shell start en Homebrew niet in het PATH staat.
+/// `gh`, met het PATH van de gebruiker.
 pub(crate) fn gh() -> Command {
-    let pad = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("gh");
-    Command::new(pad)
+    programma::commando("gh")
 }
 
 /// De naam uit eigenaar/naam.
@@ -461,7 +461,7 @@ fn repo_naam(repo: &str) -> &str {
 
 /// eigenaar/naam van de origin op GitHub.
 fn remote(map: &Path) -> Option<String> {
-    let uit = Command::new("git").arg("-C").arg(map).args(["config", "--get", "remote.origin.url"]).output().ok()?;
+    let uit = programma::git().arg("-C").arg(map).args(["config", "--get", "remote.origin.url"]).output().ok()?;
     let url = String::from_utf8_lossy(&uit.stdout).trim().to_string();
     let rest = url.split_once("github.com")?.1.trim_start_matches([':', '/']);
     Some(rest.trim_end_matches('/').trim_end_matches(".git").to_string())
@@ -508,11 +508,9 @@ impl GitHub {
 
     fn bewaar(&self) {
         let json = serde_json::json!({ "login": self.login, "orgs": self.orgs, "repos": self.repos });
-        let pad = cache_pad();
-        if let Some(map) = pad.parent() {
-            let _ = std::fs::create_dir_all(map);
+        if let Err(fout) = opslag::schrijf(&cache_pad(), json.to_string().as_bytes()) {
+            logboek::noteer("github", &format!("bewaren: {fout}"));
         }
-        let _ = std::fs::write(pad, json.to_string());
     }
 
     fn uit_cache() -> Option<Self> {
@@ -528,7 +526,7 @@ impl GitHub {
     /// De repo's, de laatst gepushte eerst.
     fn repo_namen(&self) -> Vec<String> {
         let mut repos = self.repos.clone();
-        repos.sort_by(|a, b| b.1.cmp(&a.1));
+        repos.sort_by_key(|repo| std::cmp::Reverse(repo.1));
         repos.into_iter().map(|(naam, _)| naam).collect()
     }
 

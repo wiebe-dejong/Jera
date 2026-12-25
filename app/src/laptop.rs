@@ -416,7 +416,7 @@ f=$(foto) && git update-ref refs/jera/terug $f && echo $f && git rev-parse HEAD 
             &format!("+refs/heads/*:{refs}/heads/*"), &format!("+refs/jera/terug:{refs}/terug")],
     )?;
     let project = format!("{pc}:{}/", weg.project_daar());
-    kopieer(&["--exclude=/memory"], &[project.clone()], &format!("{}/", weg.project.display()))?;
+    kopieer(&["--exclude=/memory"], std::slice::from_ref(&project), &format!("{}/", weg.project.display()))?;
     haal_geheugen(&format!("{project}memory/"), &weg.project.join("memory"));
     let branch = verwerk(weg, foto, kop, branch)?;
 

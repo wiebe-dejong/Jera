@@ -1,0 +1,13 @@
+#!/bin/sh
+# Nagespeelde gh voor proeven: geen netwerk. Niet ingelogd zolang ~/.proef/gh-uit bestaat.
+[ ! -e "$HOME/.proef/gh-uit" ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+case "$*" in
+  "auth status"*) echo "Logged in to github.com account sam-example" ;;
+  "api user/orgs"*) echo "northwind-demo" ;;
+  "api user/repos"*)
+    for r in sam-example/orbit-web sam-example/field-notes northwind-demo/harbor-api northwind-demo/tide-ios; do
+      printf '%s\t2026-12-0%s:00:00Z\n' "$r" "1T10"
+    done ;;
+  "api user "*) echo "sam-example" ;;
+  *) echo "nagespeelde gh kent dit niet: $*" >&2; exit 1 ;;
+esac

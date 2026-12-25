@@ -8,6 +8,7 @@ use std::{
 
 use serde_json::{Value, json};
 
+use crate::opslag;
 use crate::venster::Soort;
 
 /// De tabs, en op welke plek de actieve staat.
@@ -63,19 +64,13 @@ pub fn bewaar(pad: &Path, bewaard: &Bewaard) -> io::Result<()> {
             json!({ "root": tab.root, "gekozen": tab.gekozen, "sessies": sessies })
         })
         .collect();
-    // Eerst ernaast: een half bestand zou alle sessies kwijt zijn.
-    let nieuw = pad.with_extension("nieuw");
-    if let Some(map) = pad.parent() {
-        std::fs::create_dir_all(map)?;
-    }
-    std::fs::write(&nieuw, json!({ "actief": bewaard.actief, "tabs": tabs }).to_string())?;
-    std::fs::rename(&nieuw, pad)
+    opslag::schrijf(pad, json!({ "actief": bewaard.actief, "tabs": tabs }).to_string().as_bytes())
 }
 
 /// Leest de tabs terug. Een map die er niet meer is, valt weg, en ook een sessie die niet te lezen
-/// is. Zonder bestand, of met een kapot bestand, is er niets.
+/// is. Zonder bestand is er niets; een kapot bestand gaat apart.
 pub fn lees(pad: &Path) -> Bewaard {
-    let json: Value = std::fs::read_to_string(pad).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let json = opslag::lees_json(pad);
     let (tabs, actief) = over(&json["tabs"], &json["actief"], |tab| {
         let root = map(&tab["root"])?;
         let (sessies, gekozen) = over(&tab["sessies"], &tab["gekozen"], |s| {

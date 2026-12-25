@@ -464,13 +464,9 @@ pub fn open(nummer: u16) {
     let _ = Command::new("open").arg(format!("http://localhost:{nummer}")).status();
 }
 
-/// `agent-browser`, ook als Jera buiten de shell start en Homebrew niet in het PATH staat.
+/// `agent-browser`, met het PATH van de gebruiker.
 fn agent_browser() -> Command {
-    let pad = ["/opt/homebrew/bin/agent-browser", "/usr/local/bin/agent-browser"]
-        .into_iter()
-        .find(|p| Path::new(p).exists())
-        .unwrap_or("agent-browser");
-    Command::new(pad)
+    crate::programma::commando("agent-browser")
 }
 
 /// Sluit de agent-browser met deze naam.
@@ -493,7 +489,7 @@ pub fn plaatje(naam: &str) -> Option<image::RgbaImage> {
         false => beeld,
     };
     let mut data = beeld.into_rgba8();
-    for pixel in data.chunks_exact_mut(4) {
+    for pixel in data.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Some(data)

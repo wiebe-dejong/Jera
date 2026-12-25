@@ -3433,6 +3433,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "polling",
+ "regex",
  "self_update",
  "serde_json",
 ]
