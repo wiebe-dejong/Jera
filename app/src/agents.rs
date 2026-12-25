@@ -5,11 +5,17 @@
 use std::{
     collections::HashMap,
     io::{Read, Seek, SeekFrom},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Mutex,
     time::SystemTime,
 };
 
 use crate::claude;
+use crate::opslag::slot;
+
+/// De subagents die klaar zijn: hun `meta.json` met de tijd waarop die geschreven is. Een lange sessie
+/// heeft er honderden, en Jera kijkt twee keer per seconde.
+static KLAAR: Mutex<Option<HashMap<PathBuf, SystemTime>>> = Mutex::new(None);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Stand {
@@ -55,6 +61,10 @@ pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
         let Some(stam) = pad.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".meta.json")) else {
             continue;
         };
+        let geschreven = bestand.metadata().and_then(|m| m.modified()).ok();
+        if geschreven.is_some() && slot(&KLAAR).get_or_insert_default().get(&pad) == geschreven.as_ref() {
+            continue;
+        }
         let Ok(tekst) = std::fs::read_to_string(&pad) else { continue };
         let Ok(meta) = serde_json::from_str::<serde_json::Value>(&tekst) else { continue };
         let gesprek = map.join(format!("{stam}.jsonl"));
@@ -73,7 +83,13 @@ pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
             None => {
                 // Een subagent kan zijn beurt afsluiten terwijl zijn eigen achtergrondtaak nog loopt.
                 // Klaar is hij pas met `finished`.
-                if meta["finished"].as_bool() == Some(true) || laatste(&gesprek) == Stand::Gestopt {
+                if meta["finished"].as_bool() == Some(true) {
+                    if let Some(tijd) = geschreven {
+                        slot(&KLAAR).get_or_insert_default().insert(pad, tijd);
+                    }
+                    continue;
+                }
+                if laatste(&gesprek) == Stand::Gestopt {
                     continue;
                 }
                 (None, Stand::Bezig)

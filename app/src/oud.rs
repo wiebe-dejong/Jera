@@ -3,15 +3,16 @@
 //! `research/codex-antigravity.md` en `research/opencode.md`.
 
 use std::{
-    collections::HashSet,
-    io::{BufRead, BufReader, Read},
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{Duration, SystemTime},
 };
 
 use crate::artifacts::rijen;
 use crate::claude;
 use crate::documenten::ontcijfer;
+use crate::opslag::slot;
 use crate::venster::Soort;
 
 pub struct Oud {
@@ -22,9 +23,6 @@ pub struct Oud {
     /// Het laatste bericht.
     pub tijd: SystemTime,
 }
-
-/// Zo ver lees ik in een gesprek naar de titel en de map. Een gesprek kan tientallen MB zijn.
-const KOP: u64 = 2 << 20;
 
 /// Per programma zijn database onder de thuismap en de vraag naar de gesprekken die ik zelf voerde:
 /// het id, de map, de titel en de tijd in milliseconden. Een gesprek zonder titel telt niet mee, een
@@ -61,6 +59,9 @@ pub fn lees(root: &Path) -> Vec<Oud> {
         let oud = uit_database(soort, &crate::thuis().join(db), vraag);
         uit.extend(oud.into_iter().filter(|oud| if thuis { oud.map == root } else { oud.map.starts_with(root) }));
     }
+    // In een map die er niet meer is, zoals een opgeruimde worktree, kan een gesprek niet verder.
+    let mut mappen: HashMap<PathBuf, bool> = HashMap::new();
+    uit.retain(|oud| *mappen.entry(oud.map.clone()).or_insert_with(|| oud.map.is_dir()));
     uit.sort_by_key(|oud| std::cmp::Reverse(oud.tijd));
     uit
 }
@@ -109,38 +110,34 @@ fn van_claude(root: &Path) -> Vec<Oud> {
             if draait.contains(&id) {
                 continue;
             }
-            let Some((map, titel)) = kop(&pad) else { continue };
+            let Ok(info) = gesprek.metadata() else { continue };
+            let (Some(map), Some(titel)) = kop(&pad, info.len()) else { continue };
             if !map.starts_with(root) || (thuis && map != root) {
                 continue;
             }
-            let tijd = gesprek.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+            let tijd = info.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             uit.push(Oud { soort: Soort::Claude, id, map, titel, tijd });
         }
     }
     uit
 }
 
-/// De map en de titel uit het begin van een gesprek.
-fn kop(pad: &Path) -> Option<(PathBuf, String)> {
-    let bestand = std::fs::File::open(pad).ok()?;
-    let (mut map, mut titel) = (None, None);
-    for regel in BufReader::new(bestand.take(KOP)).lines() {
-        let Ok(regel) = regel else { break };
-        // Een regel met `cwd` als JSON lezen: in de tekst kan een pad escapes hebben.
-        if map.is_none() && regel.contains("\"cwd\":") {
-            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&regel) {
-                map = json["cwd"].as_str().map(PathBuf::from);
-            }
-        }
-        if titel.is_none() && regel.contains("\"ai-title\"") {
-            let json: serde_json::Value = serde_json::from_str(&regel).ok()?;
-            titel = json["aiTitle"].as_str().map(str::to_string);
-        }
-        if map.is_some() && titel.is_some() {
-            break;
+type Kop = (Option<PathBuf>, Option<String>);
+
+/// De map en de titel uit het begin van een gesprek van `lengte` bytes. Eenmaal gevonden veranderen ze
+/// niet meer; een gesprek zonder titel leest Jera pas opnieuw als het gegroeid is.
+pub fn kop(pad: &Path, lengte: u64) -> Kop {
+    static GELEZEN: Mutex<Option<HashMap<PathBuf, (u64, Kop)>>> = Mutex::new(None);
+    // Voorbij `KOP` leest Jera niet, dus verder groeien maakt daar niet uit.
+    let lengte = lengte.min(claude::KOP);
+    if let Some((toen, kop)) = slot(&GELEZEN).get_or_insert_default().get(pad) {
+        if *toen == lengte || (kop.0.is_some() && kop.1.is_some()) {
+            return kop.clone();
         }
     }
-    Some((map?, titel?))
+    let kop = claude::kop(pad, true);
+    slot(&GELEZEN).get_or_insert_default().insert(pad.to_path_buf(), (lengte, kop.clone()));
+    kop
 }
 
 #[cfg(test)]

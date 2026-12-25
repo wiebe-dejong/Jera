@@ -14,6 +14,8 @@ impl Jera {
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
     /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
     /// klikt op de vaste tab van de Jera-sessie. "laptop" brengt de gekozen sessie naar de laptop, "terug" haalt haar terug.
+    /// "render adres [sleutel]" leest een nagemaakte API van Render op dat adres, "sleutel" opent het venster voor de
+    /// sleutel, "sleutel tekst" vult hem daar in en bewaart hem, "sleutel weg" verwijdert hem, "overnemen N" neemt sessie N van buiten over.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -45,6 +47,20 @@ impl Jera {
             "thuis" => self.open_thuis(window, cx),
             "laptop" => self.gekozen_id().into_iter().for_each(|id| self.naar_laptop(id, window, cx)),
             "terug" => self.gekozen_id().into_iter().for_each(|id| self.haal_terug(id, window, cx)),
+            "sleutel" => window.dispatch_action(Box::new(render_regel::RenderSleutel), cx),
+            _ if stap.starts_with("sleutel ") => {
+                self.render.update(cx, |render, cx| render.test_sleutel(&stap[8..], window, cx));
+            }
+            _ if stap.starts_with("render ") => {
+                let mut delen = stap[7..].split(' ');
+                let (adres, sleutel) = (delen.next().unwrap_or_default(), delen.next());
+                self.render.update(cx, |render, cx| render.test_adres(adres, sleutel, cx));
+            }
+            _ if stap.starts_with("overnemen ") => {
+                if let Some(sessie) = stap[10..].parse::<usize>().ok().and_then(|n| self.buiten.sessies.get(n).cloned()) {
+                    self.neem_over(sessie, false, window, cx);
+                }
+            }
             "openen" => self.toon_openen(false, window, cx),
             "nieuw" => self.toon_openen(true, window, cx),
             _ if stap.starts_with("zoek ") => {

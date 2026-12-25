@@ -101,5 +101,8 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Kaartje in de kolom (gekozen op 8 december 2026, `stijl/slepen/`): na het loslaten van een bestand uit Finder, onder in de linkerkolom boven `oud`, met een lijn in `line-strong` erboven. Een kop van `h-rij` op `bar` met een vinkje in `ok`, `pad gekopieerd` en het kruis; daaronder op `bg` het pad, de map in `mute` en de naam vet. Na vijf seconden weg, niet zolang de muis erop staat.
 - Voorstel: Documenten, het venster dat markdown, tabellen, json, afbeeldingen en pdf toont. Al gebouwd in de app.
 - Voorstel: CommitView, wat er in het git-paneel staat zolang ik commit: de bestanden met een vinkje, het bericht en `commit` en `commit en push`. Al gebouwd in de app.
+- Voorstel: RenderRegel, aanvulling: het boogje in `ok` zolang een deploy bezig is, en een streepje in `mute` voor een gepauzeerde service of een status die niet zeker is. Onder de muis de status, met in `mute` de commit die live staat. Al gebouwd in de app.
+- Voorstel: Dialoog met een veld, voor de API-sleutel van Render: de kop `Render`, het label `API-sleutel` boven een veld met bolletjes, een fout in `bad` eronder. Links `Sleutel maken bij Render`, of `Verwijderen` in `bad` als er een sleutel is; rechts `Annuleren` en `Bewaren`. Al gebouwd in de app.
+- Voorstel: Sessieregel van buiten Jera: het statusicoon, de titel en rechts de knop `Overnemen`; geen vlak onder de muis, want er is geen terminal te kiezen. Zonder knop als de sessie in een andere Jera of zonder terminal draait. Al gebouwd in de app.
 - Verander niets aan een onderdeel zonder nieuwe keuze.
 - Bouw een nieuw scherm uit bestaande onderdelen. Is er een nieuw onderdeel nodig, voeg het dan eerst hier toe als voorstel.

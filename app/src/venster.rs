@@ -20,6 +20,7 @@ mod naar_laptop;
 mod naamveld;
 mod onderdelen;
 mod poortenpaneel;
+mod render_regel;
 mod sessielijst;
 mod soort;
 #[cfg(feature = "schermafdruk")]
@@ -34,6 +35,8 @@ use naamveld::{Doel, NaamVeld};
 pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use onderdelen::*;
 use sessielijst::titel;
+#[allow(unused_imports)] // Het menu opent er het venster voor de sleutel mee.
+pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::Soort;
 use soort::STARTCOMMANDO;
 
@@ -193,6 +196,10 @@ pub struct Jera {
     afsluiten: bool,
     /// Het getal dat nu op het Dock-icoon staat.
     dock_getal: Option<usize>,
+    /// De services van het project bij Render.
+    render: Entity<render_regel::RenderRegel>,
+    /// De Claude-sessies buiten deze Jera, en het overnemen ervan.
+    buiten: sessielijst::VanBuiten,
 }
 
 impl Jera {
@@ -252,6 +259,8 @@ impl Jera {
             bewaard: None,
             afsluiten: false,
             dock_getal: None,
+            render: cx.new(|cx| render_regel::RenderRegel::new(window, cx)),
+            buiten: sessielijst::VanBuiten::volg(cx),
         }
     }
 
@@ -474,36 +483,6 @@ impl Jera {
             let _ = this.update_in(cx, |this, window, cx| this.start(map, window, cx));
         })
         .detach();
-    }
-
-    fn render_regel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_none()
-            .h(px(t::H_RENDER))
-            .border_b(px(t::LIJN))
-            .border_color(rgb(th.line))
-            .child(div().flex_1().min_w_0())
-            .child(lijn(th))
-            .child(
-                div()
-                    .id("git")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .px(px(t::TAB_PAD))
-                    .pt(px(t::STREEP))
-                    .border_b(px(t::STREEP))
-                    .border_color(transparent_black())
-                    .text_color(rgb(th.mute))
-                    .when(self.git_open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))
-                    .when(!self.git_open, |d| d.hover(|d| d.text_color(rgb(th.ink))))
-                    .child("git")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.git_open = !this.git_open;
-                        cx.notify();
-                    })),
-            )
     }
 }
 

@@ -86,7 +86,7 @@ impl Jera {
         cx.notify();
     }
 
-    fn meld(kop: &str, fout: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn meld(kop: &str, fout: &str, window: &mut Window, cx: &mut Context<Self>) {
         drop(window.prompt(PromptLevel::Warning, kop, Some(fout), &["OK"], cx));
     }
 
