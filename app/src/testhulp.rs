@@ -6,11 +6,24 @@ use gpui_kit::*;
 
 use crate::venster::Jera;
 
+/// Een toets, neer en op: een knop doet zijn werk bij het loslaten van Enter of Spatie.
+pub fn druk(toets: Keystroke, window: &mut Window, cx: &mut App) {
+    // Van een Enter maakt `dispatch_keystroke` ook tekst in het veld; macOS doet dat niet.
+    if toets.key == "enter" {
+        let neer = KeyDownEvent { keystroke: toets.clone(), is_held: false, prefer_character_input: false };
+        window.dispatch_event(PlatformInput::KeyDown(neer), cx);
+    } else {
+        window.dispatch_keystroke(toets.clone(), cx);
+    }
+    window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: toets }), cx);
+}
+
 /// JERA_SHOT=pad bewaart elke seconde het venster als afbeelding.
 /// JERA_TYPE=stap|stap typt de stappen een voor een in de gekozen sessie, vanaf acht seconden.
 /// In een stap staat \\r voor Enter en \\e voor Escape. Een stap met @ ervoor gaat naar
 /// `Jera::test_stap`. "muis x y" zet de muis op die plek, "klik x y" klikt daar en "toets x"
-/// drukt die toets in zoals het toetsenbord. "code n" en "code n option" geven toets n van het
+/// drukt die toets in zoals het toetsenbord, "elders x" doet dat in het venster dat het laatst openging.
+/// "actie jera::Sneltoetsen" doet wat dat onderdeel van het menu doet. "code n" en "code n option" geven toets n van het
 /// toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen. "sleep x y x y" sleept van de ene plek naar de
 /// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
 /// daarheen zonder los te laten.
@@ -69,8 +82,24 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 }
                 Some(stap) if stap.starts_with("toets ") => {
                     if let Ok(toets) = Keystroke::parse(Box::leak(stap[6..].to_string().into_boxed_str())) {
-                        let _ = cx.update(|window, cx| window.dispatch_keystroke(toets, cx));
+                        let _ = cx.update(|window, cx| druk(toets, window, cx));
                     }
+                    None
+                }
+                Some(stap) if stap.starts_with("elders ") => {
+                    if let Ok(toets) = Keystroke::parse(Box::leak(stap[7..].to_string().into_boxed_str())) {
+                        let _ = cx.update(|window, cx| {
+                            let ander = cx.windows().into_iter().rfind(|ander| *ander != window.window_handle());
+                            ander.map(|ander| ander.update(cx, |_, window, cx| druk(toets, window, cx)))
+                        });
+                    }
+                    None
+                }
+                Some(stap) if stap.starts_with("actie ") => {
+                    let _ = cx.update(|window, cx| match cx.build_action(&stap[6..], None) {
+                        Ok(actie) => window.dispatch_action(actie, cx),
+                        Err(fout) => eprintln!("actie: {fout}"),
+                    });
                     None
                 }
                 Some(stap) if stap.starts_with("klik ") => {
