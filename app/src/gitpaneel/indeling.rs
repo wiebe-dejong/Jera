@@ -172,7 +172,7 @@ impl Indeling {
 
         // de rijen: de punten die ertoe doen, het moment van ophalen, en de middernacht van elke dag
         let commits: Vec<Vec<&Commit>> =
-            l.iter().map(|&b| if door[b] { br[b].eigen.iter().chain(&br[b].oud).collect() } else { br[b].eigen.iter().collect() }).collect();
+            l.iter().map(|&b| if door[b] { br[b].eigen.iter().chain(br[b].oud.iter()).collect() } else { br[b].eigen.iter().collect() }).collect();
         let mut rijen: Vec<Rij> = Vec::new();
         let mut gezien: HashSet<String> = HashSet::new();
         let mut pt = |h: &str, ts: i64, rijen: &mut Vec<Rij>| {
@@ -266,7 +266,7 @@ impl Indeling {
                         })
                         .collect(),
                     lees_verder: (b.meer && door[bi]).then(|| {
-                        let oudste = b.oud.iter().chain(&b.eigen).map(|c| c.ts).min().unwrap_or(b.ts);
+                        let oudste = b.oud.iter().chain(b.eigen.iter()).map(|c| c.ts).min().unwrap_or(b.ts);
                         // de rij net boven de oudste commit
                         rijen.iter().position(|r| r.ts >= oudste)
                     }),
