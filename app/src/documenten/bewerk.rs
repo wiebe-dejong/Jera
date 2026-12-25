@@ -33,7 +33,7 @@ pub(super) enum Vraag {
 impl Doc {
     /// Of de editor iets anders zegt dan het bestand.
     pub(super) fn gewijzigd(&self, cx: &App) -> bool {
-        self.bewerk.as_ref().is_some_and(|bewerk| bewerk.editor.read(cx).value() != self.tekst)
+        self.bewerk.as_ref().is_some_and(|bewerk| Some(bewerk.editor.read(cx).value()) != self.tekst)
     }
 }
 
@@ -88,7 +88,8 @@ impl Bewerk {
     }
 }
 
-fn stijl(th: &Thema) -> InputEditorStyle {
+/// De kleuren van een editor in Jera.
+pub fn stijl(th: &Thema) -> InputEditorStyle {
     let kleur = |c: u32| -> Hsla { rgb(c).into() };
     InputEditorStyle {
         foreground: kleur(th.ink),
@@ -106,10 +107,11 @@ impl Documenten {
     /// Wisselt de actieve tab tussen lezen en bewerken. Lezen toont wat in de editor staat, ook
     /// als het nog niet bewaard is.
     pub(super) fn wissel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = self.tabs.get_mut(self.actief) else { return };
+        let index = self.actief;
+        let Some(doc) = self.tabs.get_mut(index) else { return };
         let (id, soort) = (doc.id, doc.soort);
-        // Tekst heeft geen leesweergave.
-        if soort == Soort::Tekst && doc.bewerk.is_some() {
+        // Tekst heeft geen leesweergave. Wat niet gelezen is of alleen te lezen, heeft geen editor.
+        if soort == Soort::Tekst || doc.tekst.is_none() {
             return;
         }
         match &mut doc.bewerk {
@@ -123,21 +125,30 @@ impl Documenten {
                 bewerk.aan = true;
                 bewerk.editor.update(cx, |editor, cx| editor.focus(window, cx));
             }
-            None => {
-                let bewerk = Bewerk::nieuw(id, soort, doc.tekst.clone(), window, cx);
-                bewerk.editor.update(cx, |editor, cx| editor.focus(window, cx));
-                doc.bewerk = Some(bewerk);
-            }
+            None => self.begin(index, window, cx),
         }
         cx.notify();
     }
 
-    /// Bewaart de tab. Onwaar als dat niet lukte of eerst een vraag nodig is.
+    /// Zet de tekst van de tab in een nieuwe editor.
+    pub(super) fn begin(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get_mut(index) else { return };
+        let Some(tekst) = doc.tekst.clone() else { return };
+        let bewerk = Bewerk::nieuw(doc.id, doc.soort, tekst, window, cx);
+        if index == self.actief {
+            bewerk.editor.update(cx, |editor, cx| editor.focus(window, cx));
+        }
+        doc.bewerk = Some(bewerk);
+    }
+
+    /// Bewaart de tab. Onwaar als dat niet lukte of eerst een vraag nodig is. Vlak voor het schrijven
+    /// leest Jera wat er op schijf staat: veranderde dat, dan komt de vraag, ook als `kijk` het nog
+    /// niet zag. Een bestand dat ik kan bewerken is klein, dus dit mag op de main thread.
     pub(super) fn bewaar(&mut self, index: usize, overschrijf: bool, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.tabs.get_mut(index) else { return true };
         let Some(bewerk) = &mut doc.bewerk else { return true };
         let tekst = bewerk.editor.read(cx).value();
-        if tekst == doc.tekst {
+        if doc.tekst.as_ref() == Some(&tekst) {
             return true;
         }
         let gelezen = uit_tekst(doc.soort, &tekst);
@@ -146,19 +157,34 @@ impl Documenten {
             cx.notify();
             return false;
         }
+        let zelfde = match gewijzigd(&doc.pad) {
+            Some((_, lang)) if doc.tekst.as_ref().is_none_or(|oud| oud.len() as u64 != lang) => Ok(false),
+            _ => std::fs::read(&doc.pad).map(|nu| doc.tekst.as_ref().is_some_and(|oud| oud.as_bytes() == nu)),
+        };
+        bewerk.buiten = match zelfde {
+            Ok(zelfde) => !zelfde,
+            // Weg: dan is er niets om te overschrijven.
+            Err(fout) if fout.kind() == std::io::ErrorKind::NotFound => false,
+            Err(fout) => {
+                bewerk.fout = Some(crate::bewerk::reden(&fout).into());
+                cx.notify();
+                return false;
+            }
+        };
         if bewerk.buiten && !overschrijf {
             self.vraag = Some(Vraag::Buiten(doc.id));
             cx.notify();
             return false;
         }
-        if let Err(fout) = std::fs::write(&doc.pad, tekst.as_bytes()) {
-            bewerk.fout = Some(fout.to_string().into());
+        if let Err(fout) = crate::opslag::schrijf(&doc.pad, tekst.as_bytes()) {
+            crate::logboek::noteer("documenten", &format!("bewaren van {}: {fout}", doc.pad.display()));
+            bewerk.fout = Some(format!("{}: {}", crate::taal::t("niet bewaard", "not saved"), crate::bewerk::reden(&fout)).into());
             cx.notify();
             return false;
         }
         bewerk.buiten = false;
         bewerk.fout = None;
-        doc.tekst = tekst;
+        doc.tekst = Some(tekst);
         doc.gewijzigd = gewijzigd(&doc.pad);
         let id = doc.id;
         self.vul(id, gelezen, cx);
@@ -177,8 +203,8 @@ impl Documenten {
     /// Mijn wijzigingen weg; de tab leest het bestand opnieuw.
     fn gooi_weg(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(doc) = self.tabs.iter_mut().find(|doc| doc.id == id) {
-            if let Some(bewerk) = &mut doc.bewerk {
-                bewerk.neem_over(doc.tekst.clone(), window, cx);
+            if let (Some(bewerk), Some(tekst)) = (&mut doc.bewerk, &doc.tekst) {
+                bewerk.neem_over(tekst.clone(), window, cx);
             }
         }
         self.lees(id, window, cx);

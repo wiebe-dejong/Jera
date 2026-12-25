@@ -103,7 +103,10 @@ pub fn bestand(pad: &Path, th: &Thema) -> AnyElement {
     if instellingen::zed() {
         return zed_svg(zed_naam(gitlab, naam.rsplit_once('.').map_or("", |(_, e)| e)), th);
     }
-    img(BESTANDEN[gitlab].clone()).flex_none().size(px(t::ICOON)).into_any_element()
+    match BESTANDEN.get(gitlab) {
+        Some(beeld) => img(beeld.clone()).flex_none().size(px(t::ICOON)).into_any_element(),
+        None => zed_svg("file", th),
+    }
 }
 
 /// De naam van het GitLab-icoon voor een bestandsnaam in kleine letters.

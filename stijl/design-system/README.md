@@ -94,5 +94,9 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Voorstel: CommitView, wat er in het git-paneel staat zolang ik commit: de bestanden met een vinkje, het bericht en `commit` en `commit en push`. Al gebouwd in de app.
 - Voorstel: Eindregel, de rij onder een terminal waarvan het programma met een fout stopte of niet startte: `h-rij` hoog, met een lijn erboven. Links in `mute` `gestopt met code 1` of `niet gestart`, rechts de knoppen `opnieuw` en `sluiten`. Enter is `opnieuw`. De uitvoer blijft erboven staan. Al gebouwd in de app.
 - Voorstel: Zoekveld in de terminal (⌘F), rechtsboven over de terminal, in het vak van het Contextmenu: `zoek` in `mute`, het invoerveld, en `niets` in `mute` als er niets gevonden is. De vondst staat in de kleur van een selectie. Al gebouwd in de app.
+- Voorstel: Meldingregel, wat er misging en geen eigen plek in beeld heeft: onderaan over de hele breedte, `h-rij` hoog op `bar`, met een lijn erboven. Een punt in `bad` of `warn`, de tekst, rechts de Knoppen (`Toon in Finder`, `Melden`) en het kruis. Hooguit drie onder elkaar; hij blijft staan tot het kruis. Al gebouwd in de app.
+- Voorstel: Probleem melden, een eigen venster met de tekst die iemand kan delen, om te bewerken, en onderaan `Logboek openen`, `Logboek wissen`, `Kopiëren` en `Open GitHub`. Al gebouwd in de app.
+- Voorstel: Sneltoetsen, een eigen venster met per groep de actie links en de toetsen rechts in `mute`, in rijen van `h-rij`. Al gebouwd in de app.
+- Voorstel: alleen lezen in Documenten: regels zonder opmaak, met de reden in `mute` in de titelbalk (`alleen lezen, geen UTF-8`). Al gebouwd in de app.
 - Verander niets aan een onderdeel zonder nieuwe keuze.
 - Bouw een nieuw scherm uit bestaande onderdelen. Is er een nieuw onderdeel nodig, voeg het dan eerst hier toe als voorstel.

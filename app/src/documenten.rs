@@ -6,8 +6,10 @@ mod bewerk;
 mod json;
 mod markdown;
 mod pdf;
+mod regels;
 mod tabel;
 
+pub use bewerk::stijl as editor_stijl;
 pub use markdown::ontcijfer;
 
 use std::{
@@ -28,6 +30,10 @@ actions!(documenten, [SluitTab, VorigeTab, VolgendeTab, Bewaar]);
 
 /// Zo vaak kijkt het venster of een open bestand op schijf veranderde.
 const KIJK_ELKE: Duration = Duration::from_millis(500);
+/// Een groter bestand opent alleen-lezen: de editor en de opmaak van markdown worden daar traag van.
+const MAX_BEWERK: u64 = 2 << 20;
+/// Een groter bestand leest Jera niet in. Een pdf wel: die leest macOS per pagina.
+const MAX_LEES: u64 = 64 << 20;
 
 /// Wat het venster kan tonen.
 #[derive(Clone, Copy, PartialEq)]
@@ -132,7 +138,10 @@ pub fn open(pad: &Path, cx: &mut App) -> bool {
             cx.activate(true);
             true
         }
-        Err(_) => false,
+        Err(fout) => {
+            crate::logboek::noteer("documenten", &format!("venster: {fout}"));
+            false
+        }
     }
 }
 
@@ -148,11 +157,14 @@ struct Doc {
     id: usize,
     pad: PathBuf,
     soort: Soort,
-    /// Wanneer het bestand veranderde, bij het laatste lezen.
-    gewijzigd: Option<SystemTime>,
+    /// Wanneer het bestand veranderde en hoe groot het was, bij het laatste lezen.
+    gewijzigd: Option<(SystemTime, u64)>,
     inhoud: Inhoud,
-    /// De tekst op schijf, van markdown en json.
-    tekst: SharedString,
+    /// De tekst op schijf, van markdown, json en tekst. Leeg zolang die niet gelezen is, en als het
+    /// bestand alleen te lezen is: dan is er niets te bewerken.
+    tekst: Option<SharedString>,
+    /// Waarom ik het bestand niet kan bewerken.
+    alleen_lezen: Option<SharedString>,
     /// Bestaat zodra ik markdown of json voor het eerst bewerk.
     bewerk: Option<Bewerk>,
 }
@@ -165,6 +177,7 @@ enum Inhoud {
     Tabel(Entity<tabel::Tabel>),
     Json(Entity<json::Json>),
     Pdf(Entity<pdf::Pdf>),
+    Regels(Arc<Vec<SharedString>>),
 }
 
 /// Wat een achtergrondtaak uit een bestand las.
@@ -175,18 +188,49 @@ enum Gelezen {
     Tabel(Vec<tabel::Blad>),
     Json(serde_json::Value),
     Pdf(Vec<(f32, f32)>),
+    /// Alleen te lezen, met de reden.
+    Regels(Vec<SharedString>, SharedString),
 }
 
-/// Wat in het bestand staat, en van markdown, json en tekst ook de tekst.
+/// `lees_bestand`, en een staat als het bestand de lezer laat struikelen.
 fn lees(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
+    let (gelezen, tekst) = crate::crash::veilig(|| lees_bestand(pad, soort))
+        .unwrap_or_else(|| (Gelezen::Fout(t("Kan dit bestand niet lezen.", "Cannot read this file.").into()), None));
+    if let Gelezen::Fout(fout) = &gelezen {
+        crate::logboek::noteer("documenten", &format!("{}: {fout}", pad.display()));
+    }
+    (gelezen, tekst)
+}
+
+fn grootte(bytes: u64) -> String {
+    format!("{} MB", bytes.div_ceil(1 << 20))
+}
+
+/// Tekst om te bewerken, of alleen om te lezen als het geen UTF-8 is of te groot.
+fn uit_bytes(soort: Soort, bytes: Vec<u8>) -> (Gelezen, Option<SharedString>) {
+    let groot = bytes.len() as u64 > MAX_BEWERK;
+    match String::from_utf8(bytes) {
+        Ok(tekst) if !groot => (uit_tekst(soort, &tekst), Some(tekst.into())),
+        Ok(tekst) => (Gelezen::Regels(regels::lees(tekst.as_bytes()), grootte(tekst.len() as u64).into()), None),
+        Err(fout) => {
+            let reden = t("geen UTF-8", "not UTF-8");
+            (Gelezen::Regels(regels::lees(fout.as_bytes()), reden.into()), None)
+        }
+    }
+}
+
+/// Wat in het bestand staat, en van markdown, json en tekst die ik kan bewerken ook de tekst.
+fn lees_bestand(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
+    if let Ok(lang) = std::fs::metadata(pad).map(|m| m.len()) {
+        if lang > MAX_LEES && soort != Soort::Pdf {
+            return (Gelezen::Fout(format!("{} ({})", t("Te groot om te tonen", "Too large to show"), grootte(lang))), None);
+        }
+    }
     let fout = |f: String| Gelezen::Fout(f);
     let gelezen = match soort {
         Soort::Markdown | Soort::Json | Soort::Tekst => match std::fs::read(pad) {
-            Ok(bytes) => {
-                let tekst = String::from_utf8_lossy(&bytes).into_owned();
-                return (uit_tekst(soort, &tekst), Some(tekst.into()));
-            }
-            Err(f) => fout(f.to_string()),
+            Ok(bytes) => return uit_bytes(soort, bytes),
+            Err(f) => fout(lees_fout(&f)),
         },
         Soort::Beeld => {
             let ext = pad.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -199,7 +243,7 @@ fn lees(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
             };
             match std::fs::read(pad) {
                 Ok(bytes) => Gelezen::Beeld(Arc::new(Image::from_bytes(formaat, bytes))),
-                Err(f) => fout(f.to_string()),
+                Err(f) => fout(lees_fout(&f)),
             }
         }
         Soort::Tabel => tabel::lees(pad).map_or_else(fout, Gelezen::Tabel),
@@ -217,6 +261,10 @@ fn uit_tekst(soort: Soort, tekst: &str) -> Gelezen {
         },
         _ => Gelezen::Markdown(tekst.to_string()),
     }
+}
+
+fn lees_fout(f: &std::io::Error) -> String {
+    format!("{}: {}.", t("Kan dit bestand niet lezen", "Cannot read this file"), crate::bewerk::reden(f))
 }
 
 fn json_fout(f: &serde_json::Error) -> String {
@@ -258,11 +306,8 @@ impl Documenten {
         let id = self.volgende_id;
         self.volgende_id += 1;
         let gewijzigd = gewijzigd(&pad);
-        self.tabs.push(Doc { id, pad, soort, gewijzigd, inhoud: Inhoud::Laden, tekst: SharedString::default(), bewerk: None });
+        self.tabs.push(Doc { id, pad, soort, gewijzigd, inhoud: Inhoud::Laden, tekst: None, alleen_lezen: None, bewerk: None });
         self.actief = self.tabs.len() - 1;
-        if soort == Soort::Tekst {
-            self.wissel(window, cx);
-        }
         self.lees(id, window, cx);
         cx.notify();
     }
@@ -295,17 +340,31 @@ impl Documenten {
     /// Zet wat gelezen is in de tab. Heb ik wijzigingen die niet bewaard zijn, dan blijft de tab
     /// zoals hij is; anders krijgt ook de editor de nieuwe tekst.
     fn zet(&mut self, id: usize, gelezen: Gelezen, tekst: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = self.tabs.iter_mut().find(|doc| doc.id == id) else { return };
-        if let Some(tekst) = tekst {
-            let mijn = doc.gewijzigd(cx);
-            if let Some(bewerk) = &mut doc.bewerk {
-                if mijn {
-                    bewerk.buiten |= tekst != doc.tekst;
-                    return;
-                }
-                bewerk.neem_over(tekst.clone(), window, cx);
+        let Some(index) = self.tabs.iter().position(|doc| doc.id == id) else { return };
+        let doc = &mut self.tabs[index];
+        let mijn = doc.gewijzigd(cx);
+        if let Some(bewerk) = doc.bewerk.as_mut().filter(|_| mijn) {
+            bewerk.buiten |= tekst != doc.tekst;
+            return;
+        }
+        doc.alleen_lezen = match &gelezen {
+            Gelezen::Regels(_, reden) => Some(reden.clone()),
+            _ => None,
+        };
+        match (&tekst, &mut doc.bewerk) {
+            (Some(tekst), Some(bewerk)) => bewerk.neem_over(tekst.clone(), window, cx),
+            // Weg, onleesbaar of niet meer te bewerken: dan ook geen editor met de oude tekst.
+            (None, Some(_)) => {
+                doc.bewerk = None;
+                window.focus(&self.focus, cx);
             }
-            doc.tekst = tekst;
+            _ => {}
+        }
+        let doc = &mut self.tabs[index];
+        doc.tekst = tekst;
+        // Een .env heeft alleen de editor.
+        if doc.soort == Soort::Tekst && doc.tekst.is_some() && doc.bewerk.is_none() {
+            self.begin(index, window, cx);
         }
         self.vul(id, gelezen, cx);
     }
@@ -328,6 +387,7 @@ impl Documenten {
                 return;
             }
             (_, Gelezen::Fout(fout)) => Inhoud::Fout(fout.into()),
+            (_, Gelezen::Regels(regels, _)) => Inhoud::Regels(Arc::new(regels)),
             (_, Gelezen::Markdown(tekst)) => Inhoud::Markdown(tekst.into()),
             (_, Gelezen::Beeld(beeld)) => Inhoud::Beeld(beeld),
             (_, Gelezen::Tabel(bladen)) => Inhoud::Tabel(cx.new(|_| tabel::Tabel::new(bladen))),
@@ -423,8 +483,8 @@ impl Documenten {
         // Markdown en json bewerk ik hier; de rest kan naar de app die macOS ervoor heeft. Tekst staat
         // altijd in de editor.
         let rechts = match doc {
-            Some(doc) if doc.soort == Soort::Tekst => None,
-            Some(doc) if bewerkbaar(doc.soort) => {
+            Some(doc) if doc.soort == Soort::Tekst && doc.tekst.is_some() => None,
+            Some(doc) if doc.tekst.is_some() => {
                 let bewerkt = doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan);
                 Some(
                     tab_vak(th, false)
@@ -460,6 +520,8 @@ impl Documenten {
                 }))
         });
         let fout = doc.and_then(|doc| doc.bewerk.as_ref()).and_then(|bewerk| bewerk.fout.clone());
+        let alleen_lezen = doc.and_then(|doc| doc.alleen_lezen.as_ref());
+        let alleen_lezen = alleen_lezen.map(|reden| SharedString::from(format!("{}, {reden}", t("alleen lezen", "read-only"))));
         div()
             .flex()
             .flex_none()
@@ -478,7 +540,7 @@ impl Documenten {
                     .children(tabs.flat_map(|tab| [lijn(th).into_any_element(), tab.into_any_element()]))
                     .child(lijn(th)),
             )
-            .children(fout.map(|fout| {
+            .children(fout.or(alleen_lezen).map(|fout| {
                 div()
                     .flex()
                     .flex_shrink(1.0)
@@ -551,8 +613,9 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
     .detach();
 }
 
-fn gewijzigd(pad: &Path) -> Option<SystemTime> {
-    std::fs::metadata(pad).and_then(|m| m.modified()).ok()
+fn gewijzigd(pad: &Path) -> Option<(SystemTime, u64)> {
+    let m = std::fs::metadata(pad).ok()?;
+    Some((m.modified().ok()?, m.len()))
 }
 
 /// Eén korte regel midden in het venster, voor een fout of een leeg bestand.
@@ -584,11 +647,17 @@ impl Render for Documenten {
             (_, Inhoud::Beeld(beeld)) => div()
                 .size_full()
                 .p(px(24.0))
-                .child(img(beeld.clone()).size_full().object_fit(ObjectFit::ScaleDown))
+                .child(
+                    img(beeld.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::ScaleDown)
+                        .with_fallback(|| regel(th, t("Kan deze afbeelding niet lezen.", "Cannot read this image.").into())),
+                )
                 .into_any_element(),
             (_, Inhoud::Tabel(tabel)) => tabel.clone().into_any_element(),
             (_, Inhoud::Json(json)) => json.clone().into_any_element(),
             (_, Inhoud::Pdf(pdf)) => pdf.clone().into_any_element(),
+            (_, Inhoud::Regels(regels)) => regels::toon(doc.id, regels),
         });
         div()
             .key_context("Documenten")
@@ -617,5 +686,36 @@ impl Render for Documenten {
             .child(self.titelbalk(th, cx))
             .child(div().flex_1().min_h_0().children(inhoud))
             .children(self.dialoog(th, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn alleen_lezen_als_bewaren_schade_doet() {
+        // Latin-1, met een byte die geen UTF-8 is.
+        let (gelezen, tekst) = uit_bytes(Soort::Markdown, b"caf\xe9".to_vec());
+        assert!(matches!(gelezen, Gelezen::Regels(..)) && tekst.is_none());
+        let (gelezen, tekst) = uit_bytes(Soort::Json, vec![b'1'; MAX_BEWERK as usize + 1]);
+        assert!(matches!(gelezen, Gelezen::Regels(..)) && tekst.is_none());
+        // Kapotte json is wel te bewerken, anders is ze hier niet te maken.
+        let (gelezen, tekst) = uit_bytes(Soort::Json, b"{\r\n".to_vec());
+        assert!(matches!(gelezen, Gelezen::Fout(_)));
+        assert_eq!(tekst.as_deref(), Some("{\r\n"));
+    }
+
+    #[::core::prelude::v1::test]
+    fn kapotte_bestanden_geven_een_staat() {
+        let map = std::env::temp_dir().join(format!("jera-documenten-{}", std::process::id()));
+        std::fs::create_dir_all(&map).unwrap();
+        for naam in ["a.pdf", "a.xlsx", "a.xls", "a.ods", "a.json", "leeg.pdf", "leeg.xlsx"] {
+            let pad = map.join(naam);
+            std::fs::write(&pad, if naam.starts_with("leeg") { "" } else { "PK\u{3}\u{4} geen echt bestand" }).unwrap();
+            assert!(matches!(lees(&pad, soort(&pad).unwrap()).0, Gelezen::Fout(_)), "{naam}");
+        }
+        assert!(matches!(lees(&map.join("weg.md"), Soort::Markdown), (Gelezen::Fout(_), None)));
+        std::fs::remove_dir_all(map).unwrap();
     }
 }
