@@ -100,23 +100,29 @@ pub fn wis() -> std::io::Result<()> {
 /// Haalt weg wat niet in een logboek hoort: de thuismap wordt `~`, en een wachtwoord in een link, een
 /// token, een privésleutel en de waarde achter een naam als `api_key` worden `***`.
 pub fn schoon(tekst: &str) -> String {
-    static GEHEIM: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
+    /// Na elkaar, want een geheim kan in de waarde van een andere naam staan. Eerst wat zelf zegt waar
+    /// het ophoudt; wat tot de volgende spatie gaat, slokt anders alleen het begin op.
+    static RONDES: OnceLock<Result<[regex::Regex; 3], regex::Error>> = OnceLock::new();
     let thuis = crate::thuis().display().to_string();
     let tekst = if thuis.len() > 1 { tekst.replace(&thuis, "~") } else { tekst.to_string() };
-    let geheim = GEHEIM.get_or_init(|| {
-        regex::Regex::new(concat!(
-            r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z))",
-            r"|(?P<a>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@",
-            r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|rnd_|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_.\-]{8,}",
+    let rondes = RONDES.get_or_init(|| {
+        let sleutel = r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z))";
+        let tussen_tekens = concat!(
             // De naam, in TypeScript ook met een type erachter, en dan de waarde tot het sluitende teken.
-            r#"|(?i:(?P<b>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)[\w-]*\\?["'`]?\s*(?::\s*\w+\s*)?(?:[:!]?={1,3}>?|:)\s*))"#,
+            r#"(?i:(?P<a>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)[\w-]*\\?["'`]?\s*(?::\s*\w+\s*)?(?:[:!]?={1,3}>?|:)\s*))"#,
             r#"(?:\\"(?:[^"\\]|\\[^"])*(?:\\"|\z)|"(?:\\.|[^"\\\n])+"?|'(?:\\.|[^'\\\n])+'?|`(?:\\.|[^`\\])+`?)"#,
+        );
+        let los = concat!(
+            r"(?P<a>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@",
+            r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|rnd_|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_.\-]{8,}",
             // Zonder aanhalingstekens tot de volgende spatie.
-            r#"|(?i:(?P<c>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)(?:[_-][\w-]*)?["']?\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?[^\s"',]+)"#,
-        ))
+            r#"|(?i:(?P<b>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)(?:[_-][\w-]*)?["']?\s*(?::?={1,3}>?|:)\s*)(?:(?:bearer|basic|token)\s+)?[^\s"',]+)"#,
+        );
+        Ok([regex::Regex::new(sleutel)?, regex::Regex::new(tussen_tekens)?, regex::Regex::new(los)?])
     });
-    match geheim {
-        Ok(geheim) => geheim.replace_all(&tekst, "$a$b$c***").into_owned(),
+    match rondes {
+        // Een groep die een ronde niet heeft, is leeg.
+        Ok(rondes) => rondes.iter().fold(tekst, |tekst, ronde| ronde.replace_all(&tekst, "$a$b***").into_owned()),
         // Liever niets dan een geheim.
         Err(_) => "***".into(),
     }
@@ -142,7 +148,7 @@ mod tests {
             ("Authorization: token abcdef12".into(), "Authorization: ***"),
             ("stripe sk_live_abcdef12345 en AIzaabcdef12345".into(), "stripe *** en ***"),
             ("api_key: \"abc met een \\\" erin\", poort 1".into(), "api_key: ***, poort 1"),
-            ("const apiKey: string = 'abc';".into(), "const apiKey: string = ***;"),
+            ("const apiKey: string = 'abc';".into(), "const apiKey: *** = ***;"),
             ("secret => `abc`".into(), "secret => ***"),
             ("privateKey: \"abc".into(), "privateKey: ***"),
             (r#"{\"password\": \"abc\", \"a\": 1}"#.into(), r#"{\"password\": ***, \"a\": 1}"#),
@@ -171,6 +177,13 @@ mod tests {
             "+maps(\"AIzaGEHEIM12345\")",
             "+-----BEGIN RSA PRIVATE KEY-----\n+GEHEIM\n+GEHEIM\n+-----END RSA PRIVATE KEY-----",
             "+-----BEGIN PRIVATE KEY-----\n+GEHEIM",
+            "+private_key: -----BEGIN RSA PRIVATE KEY-----\n+GEHEIM",
+            "+export PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n+GEHEIM\n+-----END PRIVATE KEY-----",
+            "+PRIVATE_KEY=\"-----BEGIN PRIVATE KEY-----\n+GEHEIM\n+-----END PRIVATE KEY-----\"",
+            "+PRIVATE_KEY='-----BEGIN PRIVATE KEY-----\n+GEHEIM",
+            "+auth_token=SecretStr(secret_value=\"GEHEIM\")",
+            "+password=make_password(password=\"GEHEIM\")",
+            "+Authorization: Token token=\"GEHEIM\"",
         ] {
             assert!(!schoon(tekst).contains("GEHEIM"), "{tekst}: {}", schoon(tekst));
         }
