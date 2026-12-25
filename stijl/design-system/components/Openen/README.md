@@ -11,4 +11,5 @@ Geef de mappen die ik het laatst in Jera opende, en de repo's op GitHub.
 - `clone repository` toont onder het zoekveld mijn repo's op GitHub in plaats van de recente mappen, op dezelfde manier: de naam, en klein eronder eigenaar/naam. De regel `clone repository` is dan vet. Tijdens het klonen staat onder de naam `klonen`, bij een fout `bestaat al` of `mislukt`. Escape of nog een klik op `clone repository` gaat terug.
 - De gekozen regel heeft het vlak `sel` met de streep in `accent` links, zoals een sessieregel. Bij het openen is dat de eerste van de lijst. Pijltjes verplaatsen hem, ook naar de twee regels bovenaan. Enter of een klik kiest.
 - Nieuw project (⌘N) toont alleen het veld, voor de naam, met rechts wat er mis is: `geen naam`, `geen / in een naam`, `bestaat al`.
-- Kan Jera GitHub niet lezen, dan staat er één regel in `mute`: `GitHub niet bereikbaar. Log in met gh auth login.`
+- Een adres met https of ssh in het zoekveld geeft één regel om dat te klonen.
+- Kan Jera GitHub niet lezen, dan staat er één regel in `mute` met de knop die het oplost: `gh ontbreekt` met `Installeren`, `gh is niet ingelogd` met `Inloggen`, `geen internet` met `Opnieuw`.

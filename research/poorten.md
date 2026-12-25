@@ -1,6 +1,6 @@
 # Poorten, agent-browser en artifacts per sessie (2026-11-15, elke soort 2026-12-24)
 
-Hoe Jera ziet welke sessie een server of agent-browser startte. Gemeten op deze Mac met Claude Code 2.1.325 en agent-browser 0.27.0, met een proefbrowser die vanuit een sessie werd gestart en daarna gesloten.
+Hoe Jera ziet welke sessie een server of agent-browser startte. De metingen zijn gedaan met `lsof` en `ps`; de app vraagt hetzelfde zonder die programma's rechtstreeks aan macOS (`app/src/poorten.rs`). Gemeten op deze Mac met Claude Code 2.1.325 en agent-browser 0.27.0, met een proefbrowser die vanuit een sessie werd gestart en daarna gesloten.
 
 ## Van poort naar sessie
 
@@ -10,7 +10,7 @@ Hoe Jera ziet welke sessie een server of agent-browser startte. Gemeten op deze 
 - De keten: `lsof -nP -iTCP -sTCP:LISTEN` geeft poort en pid → de omgeving geeft `CLAUDE_CODE_SESSION_ID` → het sessiebestand in `~/.claude/sessions/` met dat `sessionId` is de sessie. Draait geen sessie met dat id, dan is het proces een wees.
 - Jera koppelt op het sessie-id, niet op `CLAUDE_PID`. Gemeten op 2026-11-15: `claude --resume <id>` houdt hetzelfde sessie-id, maar krijgt een nieuw pid. Na een herstart van Jera, of als ik een oude sessie hervat, horen de servers zo nog bij hun gesprek.
 - Gemeten: een proces dat zijn naam overschrijft (`process.title` in Node, zoals `next-server`) wist ook zijn omgeving; `ps -E` toont dan geen sessie-id. Jera kijkt daarom ook bij de ouders van het proces.
-- Gemeten: een app die vanuit een sessie is geopend erft het sessienummer ook. Raycast had het sessie-id van een sessie die niet meer draaide en zou dan een wees zijn. Jera telt een proces met een `.app/Contents/` in zijn keten niet als server van een sessie.
+- Gemeten: een app die vanuit een sessie is geopend erft het sessienummer ook. Zo'n app had het sessie-id van een sessie die niet meer draaide en zou dan een wees zijn. Jera telt een proces met een `.app/Contents/` in zijn keten niet als server van een sessie.
 - Niet gemeten, wel te verwachten: processen in Docker luisteren via `com.docker.backend` en hebben geen `CLAUDE_PID`. Een agent-browser die twee sessies delen, hoort bij de sessie die hem startte.
 
 ## Elke soort sessie (2026-12-24)
@@ -42,7 +42,7 @@ Gemeten met codex-cli 0.179.0 (`codex exec`), Gebo 2.6.6-fork.2 (`gebo run --sta
 ## agent-browser
 
 - Per draaiende browser staan in `~/.agent-browser/` de bestanden `<naam>.pid` (pid van de daemon), `<naam>.sock`, `<naam>.engine` (`chrome`), `<naam>.version` en `<naam>.stream`.
-- `<naam>.stream` bevat een poort. `agent-browser --session <naam> stream status` toont daar `ws://127.0.0.1:<poort>`, een WebSocket voor het beeld van de browser. Daarmee kan Jera een plaatje tonen. Het formaat van die stream is niet nagekeken.
+- `<naam>.stream` bevat een poort. `agent-browser --session <naam> stream status` toont daar `ws://127.0.0.1:<poort>`, een WebSocket voor het beeld van de browser. Het formaat van die stream is niet nagekeken; Jera maakt het plaatje met `agent-browser --session <naam> screenshot`.
 - Die stream-poort staat in `lsof` als luisterende poort van `agent-browser-darwin-arm64`. Die hoort niet in de lijst met poorten.
 - De daemon start Chrome for Testing uit `~/.agent-browser/browsers/` als kindproces, met `--remote-debugging-port=0`.
 - `agent-browser --session <naam> close` sluit de browser; daarna zijn de bestanden weg. `agent-browser session list` toont de draaiende sessies.
@@ -52,7 +52,7 @@ Gemeten met codex-cli 0.179.0 (`codex exec`), Gebo 2.6.6-fork.2 (`gebo run --sta
 
 - 3× Claude Code zelf (procesnaam `2.1.325`, op 127.0.0.1);
 - ControlCenter op 5000 en 7000 (AirPlay);
-- Raycast (`node`, 7265, werkmap `/`);
+- een app uit Applications (`node`, werkmap `/`);
 - rapportd.
 
 Geen van die processen had een sessie gestart.
