@@ -2,6 +2,7 @@
 //! plek, zodat er nooit een half bestand staat. Een kapot bestand gaat apart in plaats van weg.
 
 use std::{
+    collections::BTreeMap,
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{
@@ -34,6 +35,13 @@ static OP_SLOT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// Hiervan blijft de versie van de vorige start bewaard, in `sessies.vorige.json`.
 const MET_VORIGE: &str = "sessies.json";
 
+/// Dit bestand bewerk ik ook met de hand. Een tikfout is van even: het blijft dan staan, en de laatste
+/// goede stand geldt. Pas als Jera er zelf overheen schrijft, gaat het apart.
+const MET_DE_HAND: &str = "instellingen.json";
+
+/// De laatste goede stand van `MET_DE_HAND`, en of in beeld staat dat het nu kapot is.
+static GOED: Mutex<BTreeMap<PathBuf, (Value, bool)>> = Mutex::new(BTreeMap::new());
+
 /// Een slot dat ook na een panic in een andere thread nog open kan.
 pub fn slot<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -44,10 +52,20 @@ pub fn slot<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// het is. De map komt er als hij er nog niet is.
 pub fn schrijf(pad: &Path, inhoud: &[u8]) -> io::Result<()> {
     static TELLER: AtomicU32 = AtomicU32::new(0);
-    if slot(&OP_SLOT).iter().any(|dicht| dicht == pad) {
-        return Err(io::Error::other("het bestand dat er staat was niet te lezen en blijft staan"));
-    }
+    let op_slot = |pad: &Path| match slot(&OP_SLOT).iter().any(|dicht| dicht == pad) {
+        true => Err(io::Error::other("het bestand dat er staat was niet te lezen en blijft staan")),
+        false => Ok(()),
+    };
+    op_slot(pad)?;
+    let genoemd = pad;
     let pad = std::fs::canonicalize(pad).unwrap_or_else(|_| pad.to_path_buf());
+    if met_de_hand(genoemd) {
+        let kapot = std::fs::read(&pad).ok().and_then(|bytes| lijst(&bytes).err());
+        if let Some(fout) = kapot {
+            zet_apart(&pad, &fout);
+            op_slot(&pad)?;
+        }
+    }
     let map = pad.parent().ok_or(io::ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(map)?;
     let naam = pad.file_name().ok_or(io::ErrorKind::InvalidInput)?.to_string_lossy();
@@ -70,8 +88,50 @@ pub fn schrijf(pad: &Path, inhoud: &[u8]) -> io::Result<()> {
     })();
     if klaar.is_err() {
         let _ = std::fs::remove_file(&naast);
+    } else if met_de_hand(genoemd) {
+        if let Ok(json) = lijst(inhoud) {
+            slot(&GOED).insert(genoemd.to_path_buf(), (json, false));
+        }
     }
     klaar
+}
+
+fn met_de_hand(pad: &Path) -> bool {
+    pad.file_name().is_some_and(|naam| naam == MET_DE_HAND)
+}
+
+/// De inhoud als het een JSON-object is, anders waarom niet.
+fn lijst(bytes: &[u8]) -> Result<Value, String> {
+    let json: Value = serde_json::from_slice(bytes).map_err(|fout| fout.to_string())?;
+    if json.is_object() { Ok(json) } else { Err("geen object".into()) }
+}
+
+/// Schrijven op de achtergrond, met alleen de laatste stand. Wie schrijft, pakt de stand pas als de
+/// vorige klaar is: een oude komt zo nooit over een nieuwe heen.
+pub struct Straks<T> {
+    wacht: Mutex<Option<T>>,
+    schrijft: Mutex<()>,
+}
+
+impl<T> Straks<T> {
+    pub const fn new() -> Self {
+        Self { wacht: Mutex::new(None), schrijft: Mutex::new(()) }
+    }
+
+    /// Zet `stand` klaar. Waar als er nog iemand `schrijf` moet aanroepen; anders gaat ze mee met de
+    /// stand die al klaarstond.
+    pub fn zet(&self, stand: T) -> bool {
+        slot(&self.wacht).replace(stand).is_none()
+    }
+
+    /// Schrijft wat er klaarstaat. Loopt er al een, dan wacht dit tot die klaar is.
+    pub fn schrijf(&self, doe: impl FnOnce(T)) {
+        let _een = slot(&self.schrijft);
+        let stand = slot(&self.wacht).take();
+        if let Some(stand) = stand {
+            doe(stand);
+        }
+    }
 }
 
 /// De labels van Finder en andere kenmerken naast de inhoud. Lukt het niet, dan is er niets kwijt
@@ -87,7 +147,7 @@ fn neem_kenmerken_over(van: &Path, naar: &std::fs::File) {
 
 /// Leest een JSON-bestand van Jera. Zonder bestand is het leeg. Een kapot bestand krijgt een andere
 /// naam, zodat de volgende keer bewaren het niet overschrijft; van `sessies.json` komt dan de vorige
-/// versie terug.
+/// versie terug. `instellingen.json` blijft staan, zie `MET_DE_HAND`.
 pub fn lees_json(pad: &Path) -> Value {
     let met_vorige = pad.file_name().is_some_and(|naam| naam == MET_VORIGE);
     let bytes = match std::fs::read(pad) {
@@ -100,6 +160,9 @@ pub fn lees_json(pad: &Path) -> Value {
         }
     };
     slot(&OP_SLOT).retain(|dicht| dicht != pad);
+    if met_de_hand(pad) {
+        return lees_met_de_hand(pad, &bytes);
+    }
     let fout = match serde_json::from_slice::<Value>(&bytes) {
         Ok(json) if !met_vorige || json.is_object() => {
             if met_vorige && json["tabs"].as_array().is_some_and(|tabs| !tabs.is_empty()) {
@@ -115,10 +178,25 @@ pub fn lees_json(pad: &Path) -> Value {
     zet_apart(pad, &fout);
     let terug = std::fs::read(vorige(pad)).ok().filter(|_| met_vorige);
     let Some(json) = terug.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else { return Value::Null };
-    if let Some(kapot) = slot(&KAPOT).last_mut() {
+    if let Some(kapot) = slot(&KAPOT).iter_mut().rfind(|kapot| kapot.pad.parent() == pad.parent()) {
         kapot.vorige_terug = true;
     }
     json
+}
+
+fn lees_met_de_hand(pad: &Path, bytes: &[u8]) -> Value {
+    let mut goed = slot(&GOED);
+    let (goed, gemeld) = goed.entry(pad.to_path_buf()).or_default();
+    match lijst(bytes) {
+        Ok(json) => (*goed, *gemeld) = (json, false),
+        Err(fout) => {
+            if !std::mem::replace(gemeld, true) {
+                logboek::noteer("opslag", &format!("{} is kapot en blijft staan: {fout}", naam(pad)));
+                slot(&KAPOT).push(Kapot { naam: naam(pad), pad: pad.to_path_buf(), vorige_terug: false });
+            }
+        }
+    }
+    goed.clone()
 }
 
 /// `sessies.vorige.json` naast `sessies.json`.
@@ -190,15 +268,75 @@ mod tests {
     #[test]
     fn kapot_bestand_blijft_bewaard() {
         let map = proefmap("kapot");
-        let pad = map.join("instellingen.json");
+        let pad = map.join("laptop.json");
         assert_eq!(lees_json(&pad), Value::Null);
         std::fs::write(&pad, "{\"taal\": \"n").unwrap();
         assert_eq!(lees_json(&pad), Value::Null);
         assert!(!pad.exists());
         let apart = kapot().into_iter().find(|k| k.pad.starts_with(&map)).unwrap();
-        assert_eq!((apart.naam.as_str(), apart.vorige_terug), ("instellingen.json", false));
+        assert_eq!((apart.naam.as_str(), apart.vorige_terug), ("laptop.json", false));
         assert_eq!(std::fs::read_to_string(apart.pad).unwrap(), "{\"taal\": \"n");
         std::fs::remove_dir_all(map).unwrap();
+    }
+
+    /// Een tikfout in een editor: het bestand blijft staan tot Jera er zelf overheen schrijft.
+    #[test]
+    fn instellingen_met_een_tikfout() {
+        let map = proefmap("hand");
+        let echt = map.join("dotfiles.json");
+        let pad = map.join("instellingen.json");
+        symlink(&echt, &pad).unwrap();
+        let apart = || {
+            let namen = std::fs::read_dir(&map).unwrap().map(|b| b.unwrap().file_name().into_string().unwrap());
+            namen.filter(|naam| naam.contains(".kapot-")).collect::<Vec<_>>()
+        };
+        std::fs::write(&echt, r#"{"taal":"nl"}"#).unwrap();
+        let goed = lees_json(&pad);
+        for tikfout in [r#"{"taal":"nl","laptop":"x",}"#, "", "[]"] {
+            std::fs::write(&echt, tikfout).unwrap();
+            assert_eq!(lees_json(&pad), goed, "{tikfout}");
+            assert_eq!(std::fs::read_to_string(&pad).unwrap(), tikfout);
+        }
+        assert!(apart().is_empty());
+        assert_eq!(kapot().iter().filter(|k| k.pad.starts_with(&map)).count(), 1, "een melding, niet bij elke lezing");
+        // Weer goed: dan telt wat er nu staat.
+        std::fs::write(&echt, r#"{"taal":"en"}"#).unwrap();
+        assert_eq!(lees_json(&pad)["taal"], "en");
+        std::fs::write(&echt, "{\"taal\":").unwrap();
+        let mut json = lees_json(&pad);
+        json["iconen"] = "zed".into();
+        schrijf(&pad, json.to_string().as_bytes()).unwrap();
+        assert_eq!(std::fs::read_to_string(&echt).unwrap(), r#"{"taal":"en","iconen":"zed"}"#);
+        assert!(pad.is_symlink());
+        assert_eq!(std::fs::read_to_string(map.join(&apart()[0])).unwrap(), "{\"taal\":");
+        std::fs::remove_dir_all(map).unwrap();
+    }
+
+    /// Veel wijzigingen terwijl de schijf traag is: niet elke stand komt op schijf, wel de laatste, en
+    /// nooit een oude na een nieuwe. Wie direct schrijft, wacht op wat er nog loopt.
+    #[test]
+    fn alleen_de_laatste_stand() {
+        let (straks, op_schijf) = (Straks::new(), Mutex::new(Vec::new()));
+        let schrijf = || {
+            straks.schrijf(|stand: u32| {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                slot(&op_schijf).push(stand);
+            })
+        };
+        std::thread::scope(|scope| {
+            for stand in 1..=100 {
+                if straks.zet(stand) {
+                    scope.spawn(schrijf);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            straks.zet(101);
+            schrijf();
+            assert_eq!(slot(&op_schijf).last(), Some(&101));
+        });
+        let op_schijf = slot(&op_schijf);
+        assert!(op_schijf.is_sorted() && op_schijf.last() == Some(&101), "{op_schijf:?}");
+        assert!(op_schijf.len() < 50, "{}", op_schijf.len());
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod crash;
 mod bewerk;
 mod buiten;
 mod documenten;
+mod enkel;
 mod gebo;
 mod git;
 mod gitpaneel;
@@ -102,12 +103,6 @@ fn main() {
         }
     }
 
-    crash::vang();
-    update::bij_start();
-    let gestopt = crash::begin();
-    logboek::noteer("start", &format!("Jera {}, macOS {}", update::VERSIE, crash::sysctl("kern.osproductversion").unwrap_or_default()));
-    std::thread::spawn(programma::lees_path);
-
     let mappen: Vec<PathBuf> = std::env::args()
         .skip(1)
         .map(|map| std::path::absolute(&map).unwrap_or(map.into()))
@@ -122,9 +117,26 @@ fn main() {
             Some(Ok(())) => {}
             uitkomst => eprintln!("JERA_SVG: {uitkomst:?}"),
         }
-        crash::einde();
         return;
     }
+
+    crash::vang();
+    // Voor de updater: die telt een start en plaatst een versie, en dat doet een tweede Jera niet.
+    let enkel = match enkel::neem(&gegevens(), &mappen) {
+        enkel::Start::Eerste(enkel) => enkel,
+        enkel::Start::Overgenomen => return,
+        enkel::Start::GeenAntwoord => {
+            logboek::noteer("start", "er draait al een Jera met deze gegevens, en die antwoordt niet");
+            eprintln!("Jera is already open.");
+            std::process::exit(1);
+        }
+    };
+    // Het slot blijft van deze Jera tot hij stopt.
+    let (_slot, luister) = (enkel.slot, enkel.luister);
+    update::bij_start();
+    let gestopt = crash::begin();
+    logboek::noteer("start", &format!("Jera {}, macOS {}", update::VERSIE, crash::sysctl("kern.osproductversion").unwrap_or_default()));
+    std::thread::spawn(programma::lees_path);
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
@@ -181,6 +193,7 @@ fn main() {
                 jera.open_mappen(mappen, window, cx);
                 Jera::volg_wijzigingen(cx);
                 Jera::volg(window, cx);
+                Jera::volg_tweede(luister, window, cx);
                 #[cfg(feature = "schermafdruk")]
                 testhulp::start(window, cx);
                 // JERA_DOC=pad|pad opent die bestanden bij de start in Documenten.
@@ -214,11 +227,15 @@ fn main() {
             }
         })
         .detach();
-        // Een proef die beelden maakt, haalt niemand uit zijn werk.
-        if !cfg!(feature = "schermafdruk") || std::env::var_os("JERA_SHOT").is_none() {
-            cx.activate(true);
-        }
+        naar_voren(cx);
     });
+}
+
+/// Haalt Jera naar voren. Een proef die beelden maakt, haalt niemand uit zijn werk.
+pub fn naar_voren(cx: &App) {
+    if !cfg!(feature = "schermafdruk") || std::env::var_os("JERA_SHOT").is_none() {
+        cx.activate(true);
+    }
 }
 
 /// Het icoon in het Dock, donker of licht zoals macOS.
