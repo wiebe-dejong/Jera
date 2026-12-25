@@ -98,5 +98,8 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Voorstel: Probleem melden, een eigen venster met de tekst die iemand kan delen, om te bewerken, en onderaan `Logboek openen`, `Logboek wissen`, `Kopiëren` en `Open GitHub`. Al gebouwd in de app.
 - Voorstel: Sneltoetsen, een eigen venster met per groep de actie links en de toetsen rechts in `mute`, in rijen van `h-rij`. Al gebouwd in de app.
 - Voorstel: alleen lezen in Documenten: regels zonder opmaak, met de reden in `mute` in de titelbalk (`alleen lezen, geen UTF-8`). Al gebouwd in de app.
+- Voorstel: RenderRegel, aanvulling: het boogje in `ok` zolang een deploy bezig is, en een streepje in `mute` voor een gepauzeerde service of een status die niet zeker is. Onder de muis de status, met in `mute` de commit die live staat. Al gebouwd in de app.
+- Voorstel: Dialoog met een veld, voor de API-sleutel van Render: de kop `Render`, het label `API-sleutel` boven een veld met bolletjes, een fout in `bad` eronder. Links `Sleutel maken bij Render`, of `Verwijderen` in `bad` als er een sleutel is; rechts `Annuleren` en `Bewaren`. Al gebouwd in de app.
+- Voorstel: Sessieregel van buiten Jera: het statusicoon, de titel en rechts de knop `Overnemen`; geen vlak onder de muis, want er is geen terminal te kiezen. Zonder knop als de sessie in een andere Jera of zonder terminal draait. Al gebouwd in de app.
 - Verander niets aan een onderdeel zonder nieuwe keuze.
 - Bouw een nieuw scherm uit bestaande onderdelen. Is er een nieuw onderdeel nodig, voeg het dan eerst hier toe als voorstel.
