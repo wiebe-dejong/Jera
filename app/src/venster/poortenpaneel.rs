@@ -14,7 +14,7 @@ use volgen::wek;
 /// De breedte van de lade binnen haar rand.
 const B_PANEEL: f32 = 460.0;
 const H_PLAATJE: f32 = 180.0;
-/// Zo breed wordt hoogstens de sessie achter een commando of titel.
+/// Zo breed is een lange sessienaam achter een titel hoogstens, en achter een commando minstens.
 const B_WIE: f32 = 120.0;
 /// Van een langer commando staat het begin in het kaartje.
 const MAX_TIP: usize = 600;
@@ -335,6 +335,7 @@ impl Jera {
                     .into_any_element()
             }
         };
+        let lang = map.chars().count() > 15;
         div()
             .id(SharedString::from(format!("poort-{nummer}-{pid}")))
             .role(Role::ListItem)
@@ -353,7 +354,8 @@ impl Jera {
                     .min_w_0()
                     .gap(px(8.0))
                     .child(div().min_w_0().truncate().child(kort))
-                    .child(div().flex_none().max_w(px(B_WIE)).truncate().text_color(rgb(th.mute)).child(map))
+                    // Een korte naam past altijd; een lange krijgt wat er over is, en minstens `B_WIE`.
+                    .child(div().map(|d| if lang { d.min_w(px(B_WIE)) } else { d.flex_none() }).truncate().text_color(rgb(th.mute)).child(map))
                     .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
             )
             .child(

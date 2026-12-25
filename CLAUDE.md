@@ -23,6 +23,7 @@ GPUI met GPUI Kit (Rust), en `alacritty_terminal` als kern van een zelfgetekende
 - `maak.sh <lege map>` maakt een thuismap met verzonnen projecten en een nagespeelde `claude` en `gh` (`--kaal`: zonder), `start.sh <map>` start daarin een debug-build.
 - `lege-mac.sh <lege map>` loopt elke staat van de eerste start na, `test-sessies.sh <lege map>` het afsluiten, omvallen en terugkomen van sessies, en waar de toetsen heen gaan als er iets over de terminal ligt. Allebei met een echt venster en een build met `schermafdruk`.
 - `meet.sh` meet Jera zelf (starten, typen, tekenen, geheugen, wat een oude git-repo kost), met een release-build met `schermafdruk`.
+- `film/maak.sh <lege werkmap> <map voor de film>` maakt de demofilm opnieuw. Tekst, camera en tijden staan in `film/regie.py`, muis en toetsen in `film/ochtend.txt`. Verandert het hoofdvenster zichtbaar, dan ook de film en de beelden in `docs/`.
 - `test-installeren.sh` en `test-updaten.sh` beproeven installeren, verwijderen en de updater met een nagemaakte release (vragen `zipsign`). `test-updaten.sh --venster` doet het ook met een venster.
 
 Met `--features schermafdruk`:

@@ -106,7 +106,7 @@ pub fn schoon(tekst: &str) -> String {
     let thuis = crate::thuis().display().to_string();
     let tekst = if thuis.len() > 1 { tekst.replace(&thuis, "~") } else { tekst.to_string() };
     let rondes = RONDES.get_or_init(|| {
-        let sleutel = r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z))";
+        let sleutel = r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\z))";
         let tussen_tekens = concat!(
             // De naam, in TypeScript ook met een type erachter, en dan de waarde tot het sluitende teken.
             r#"(?i:(?P<a>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)[\w-]*\\?["'`]?\s*(?::\s*\w+\s*)?(?:[:!]?={1,3}>?|:)\s*))"#,
@@ -154,6 +154,7 @@ mod tests {
             (r#"{\"password\": \"abc\", \"a\": 1}"#.into(), r#"{\"password\": ***, \"a\": 1}"#),
             ("a\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nb".into(), "a\n***\nb"),
             ("-----BEGIN PRIVATE KEY-----\nabc".into(), "***"),
+            ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nabc\n-----END PGP PRIVATE KEY BLOCK-----\nb".into(), "***\nb"),
             ("naam: \"blijft\", password = \"\"".into(), "naam: \"blijft\", password = \"\""),
             ("could not read Password for 'https://github.com': prompts disabled".into(), "could not read Password for 'https://github.com': prompts disabled"),
             ("te veel tokens: 12".into(), "te veel tokens: 12"),

@@ -372,7 +372,9 @@ impl Documenten {
             // Weg, onleesbaar of niet meer te bewerken: dan ook geen editor met de oude tekst.
             (None, Some(_)) => {
                 doc.bewerk = None;
-                self.naar_inhoud(window, cx);
+                if index == self.actief {
+                    self.naar_inhoud(window, cx);
+                }
             }
             _ => {}
         }
