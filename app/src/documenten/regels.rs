@@ -21,11 +21,12 @@ pub fn lees(bytes: &[u8]) -> Vec<SharedString> {
         .collect()
 }
 
-pub(super) fn toon(id: usize, regels: &Arc<Vec<SharedString>>) -> AnyElement {
+pub(super) fn toon(id: usize, regels: &Arc<Vec<SharedString>>, greep: &UniformListScrollHandle) -> AnyElement {
     let regels = regels.clone();
     uniform_list(("regels", id), regels.len(), move |bereik, _, _| {
-        bereik.map(|i| div().h(px(t::TEKST * t::TERMINAL_REGEL)).px(px(t::PAD)).child(regels[i].clone())).collect()
+        bereik.map(|i| div().id(i).role(Role::Paragraph).aria_label(regels[i].clone()).h(px(t::TEKST * t::TERMINAL_REGEL)).px(px(t::PAD)).child(regels[i].clone())).collect()
     })
+    .track_scroll(greep)
     .size_full()
     .py(px(8.0))
     .into_any_element()

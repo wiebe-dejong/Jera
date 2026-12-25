@@ -8,6 +8,7 @@ use gpui_kit::{prelude::FluentBuilder, *};
 
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
+use crate::toegankelijk::{Bedien, andere_tab};
 use crate::venster::{lijn, tab_vak};
 
 /// De breedte van één teken in JetBrains Mono: 600 van de 1000 eenheden.
@@ -42,7 +43,7 @@ pub fn lees(pad: &Path) -> Result<Vec<Blad>, String> {
 }
 
 fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
-    let bytes = std::fs::read(pad).map_err(|f| f.to_string())?;
+    let bytes = std::fs::read(pad).map_err(|f| super::lees_fout(&f))?;
     let tekst = String::from_utf8_lossy(&bytes);
     // Een Nederlandse Excel schrijft csv met puntkomma's.
     let eerste = tekst.lines().next().unwrap_or_default();
@@ -56,24 +57,28 @@ fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
         csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(scheiding).from_reader(tekst.as_bytes());
     let mut rijen: Vec<Vec<SharedString>> = Vec::new();
     for rij in lezer.records() {
-        let rij = rij.map_err(|f| f.to_string())?;
+        let rij = rij.map_err(|f| fout(&f.to_string()))?;
         rijen.push(rij.iter().map(cel).collect());
     }
     let kop = (!rijen.is_empty()).then(|| rijen.remove(0));
     Ok(vec![Blad { naam: String::new(), kop, rijen, begin: (0, 0) }])
 }
 
+/// Voor in beeld; wat de lezer zelf zegt staat in het logboek.
+fn fout(reden: &str) -> String {
+    crate::logboek::noteer("documenten", &format!("tabel: {reden}"));
+    t("Kan deze tabel niet lezen.", "Cannot read this table.").into()
+}
+
 fn lees_werkboek(pad: &Path) -> Result<Vec<Blad>, String> {
-    let fout = |f: calamine::Error| format!("{} ({f})", t("Kan deze tabel niet lezen", "Cannot read this table"));
-    let mut boek = calamine::open_workbook_auto(pad).map_err(fout)?;
+    let mut boek = calamine::open_workbook_auto(pad).map_err(|f| fout(&f.to_string()))?;
     let mut bladen = Vec::new();
     let mut mislukt = None;
     for naam in boek.sheet_names() {
         let bereik = match boek.worksheet_range(&naam) {
             Ok(bereik) => bereik,
             Err(f) => {
-                crate::logboek::noteer("documenten", &format!("blad: {f}"));
-                mislukt = Some(fout(f));
+                mislukt = Some(fout(&f.to_string()));
                 continue;
             }
         };
@@ -220,17 +225,24 @@ pub struct Tabel {
     bladen: Vec<Arc<Gemeten>>,
     gekozen: usize,
     scroll: UniformListScrollHandle,
+    pub(super) opzij: ScrollHandle,
+    bladen_rol: ScrollHandle,
+    /// De rij met bladen.
+    focus: FocusHandle,
     /// De breedtes die ik sleepte, per bladnaam en kolom. Alleen zolang de tab open is.
     eigen: HashMap<(String, usize), f32>,
     slepen: Option<Slepen>,
 }
 
 impl Tabel {
-    pub fn new(bladen: Vec<Blad>) -> Self {
+    pub fn new(bladen: Vec<Blad>, focus: FocusHandle) -> Self {
         Self {
             bladen: bladen.into_iter().map(|b| Arc::new(Gemeten::new(b))).collect(),
             gekozen: 0,
             scroll: UniformListScrollHandle::new(),
+            opzij: ScrollHandle::new(),
+            bladen_rol: ScrollHandle::new(),
+            focus,
             eigen: HashMap::new(),
             slepen: None,
         }
@@ -245,20 +257,38 @@ impl Tabel {
         cx.notify();
     }
 
+    pub fn greep(&self) -> ScrollHandle {
+        self.scroll.0.borrow().base_handle.clone()
+    }
+
+    fn kies(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.gekozen = index;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        // Een blad en een lijn wisselen elkaar af.
+        self.bladen_rol.scroll_to_item(2 * index);
+        cx.notify();
+    }
+
     fn bladen_balk(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let bladen = self.bladen.iter().enumerate().map(|(index, gemeten)| {
             tab_vak(th, index == self.gekozen)
                 .id(("blad", index))
                 .h_full()
                 .child(gemeten.blad.naam.clone())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.gekozen = index;
-                    this.scroll.scroll_to_item(0, ScrollStrategy::Top);
-                    cx.notify();
-                }))
+                .tab(index == self.gekozen, &self.focus, gemeten.blad.naam.clone(), th)
+                .on_click(cx.listener(move |this, _, _, cx| this.kies(index, cx)))
         });
         div()
             .id("bladen")
+            .role(Role::TabList)
+            .aria_label(t("Bladen", "Sheets"))
+            .track_scroll(&self.bladen_rol)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if let Some(index) = andere_tab(&e.keystroke, this.gekozen, this.bladen.len()) {
+                    this.kies(index, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex()
             .flex_none()
             .h(px(t::H_RIJ + t::STREEP))
@@ -271,7 +301,7 @@ impl Tabel {
 }
 
 /// Een rij: het nummer en de cellen.
-fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[SharedString], kop: bool, th: &Thema) -> Div {
+fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[SharedString], kop: bool, th: &Thema) -> Stateful<Div> {
     let cel = |breed: f32| {
         div()
             .flex()
@@ -284,6 +314,9 @@ fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[Shar
             .border_color(rgb(th.line))
     };
     div()
+        .id(if kop { "kop".into() } else { nummer.clone() })
+        .role(Role::Row)
+        .aria_label(std::iter::once(&nummer).chain(cellen).filter(|cel| !cel.is_empty()).map(|cel| cel.as_ref()).collect::<Vec<_>>().join(", "))
         .flex()
         .flex_none()
         .w(px(gemeten.nummers + breedtes.iter().sum::<f32>()))
@@ -353,7 +386,7 @@ impl Render for Tabel {
             .flex()
             .flex_col()
             .child(
-                div().id("tabel").flex_1().min_h_0().overflow_x_scroll().child(
+                div().id("tabel").role(Role::Table).aria_row_count(rijen).flex_1().min_h_0().overflow_x_scroll().track_scroll(&self.opzij).child(
                     div()
                         .flex()
                         .flex_col()

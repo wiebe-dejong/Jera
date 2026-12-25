@@ -28,6 +28,8 @@ pub struct Json {
     waarde: Value,
     open: HashSet<String>,
     regels: Arc<Vec<Regel>>,
+    /// De regel van het toetsenbord, te zien zolang ik dat gebruik.
+    gekozen: usize,
     scroll: UniformListScrollHandle,
 }
 
@@ -38,7 +40,7 @@ impl Json {
         if kinderen.len() <= OPEN_BIJ_START {
             open.extend(kinderen.into_iter().filter(|(_, w)| w.is_object() || w.is_array()).map(|(p, _)| p));
         }
-        let mut json = Self { waarde, open, regels: Arc::default(), scroll: UniformListScrollHandle::new() };
+        let mut json = Self { waarde, open, regels: Arc::default(), gekozen: 0, scroll: UniformListScrollHandle::new() };
         json.bouw();
         json
     }
@@ -56,7 +58,42 @@ impl Json {
             w @ (Value::Object(_) | Value::Array(_)) => voeg_toe(w, "", 0, &self.open, &mut regels),
             w => regels.push(Regel { diepte: 0, sleutel: None, index: false, waarde: blad(w), tak: None }),
         }
+        self.gekozen = self.gekozen.min(regels.len().saturating_sub(1));
         self.regels = Arc::new(regels);
+    }
+
+    pub fn greep(&self) -> ScrollHandle {
+        self.scroll.0.borrow().base_handle.clone()
+    }
+
+    /// De pijlen lopen door de boom: rechts opent een tak of gaat erin, links sluit hem of gaat eruit.
+    pub fn toets(&mut self, toets: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let Some(regel) = self.regels.get(self.gekozen) else { return false };
+        let (diepte, tak, alles) = (regel.diepte, regel.tak.clone(), toets.modifiers.alt);
+        if toets.modifiers.platform || toets.modifiers.control {
+            return false;
+        }
+        let laatste = self.regels.len() - 1;
+        self.gekozen = match (toets.key.as_str(), tak) {
+            ("up", _) => self.gekozen.saturating_sub(1),
+            ("down", _) => (self.gekozen + 1).min(laatste),
+            ("home", _) => 0,
+            ("end", _) => laatste,
+            ("right", Some((pad, false))) => return self.klapt(pad, true, alles, cx),
+            ("right", Some((_, true))) => (self.gekozen + 1).min(laatste),
+            ("left", Some((pad, true))) => return self.klapt(pad, false, alles, cx),
+            ("left", _) => (0..self.gekozen).rev().find(|&i| self.regels[i].diepte < diepte).unwrap_or(self.gekozen),
+            ("enter", Some((pad, open))) => return self.klapt(pad, !open, alles, cx),
+            _ => return false,
+        };
+        self.scroll.scroll_to_item(self.gekozen, ScrollStrategy::Nearest);
+        cx.notify();
+        true
+    }
+
+    fn klapt(&mut self, pad: String, open: bool, alles: bool, cx: &mut Context<Self>) -> bool {
+        self.klap(pad, open, alles, cx);
+        true
     }
 
     /// Klapt de tak open of dicht. Met ⌥ ook alles eronder.
@@ -85,22 +122,31 @@ impl Json {
     fn regels(&mut self, bereik: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let th = t::thema(window);
         let regels = self.regels.clone();
-        bereik.map(|i| self.regel(&regels[i], i, th, cx)).collect()
+        let toetsen = window.last_input_was_keyboard();
+        bereik.map(|i| self.regel(&regels[i], i, toetsen && i == self.gekozen, th, cx)).collect()
     }
 
-    fn regel(&self, regel: &Regel, i: usize, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
+    fn regel(&self, regel: &Regel, i: usize, gekozen: bool, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let pijl_of_ruimte = match &regel.tak {
             Some((_, open)) => pijl(if *open { PIJL_OPEN } else { PIJL_DICHT }, th).into_any_element(),
             None => div().flex_none().w(px(t::ICOON)).into_any_element(),
         };
         div()
             .id(i)
+            .role(Role::TreeItem)
+            .aria_label(regel.sleutel.iter().fold(regel.waarde.to_string(), |waarde, sleutel| format!("{sleutel}: {waarde}")))
+            .aria_level(regel.diepte + 1)
+            .aria_selected(gekozen)
+            .when(gekozen, |d| d.aria_active_descendant().bg(rgb(th.sel)).border_color(rgb(th.accent)))
+            .when_some(regel.tak.as_ref(), |d, (_, open)| d.aria_expanded(*open))
+            .border_l(px(t::STREEP))
+            .when(!gekozen, |d| d.border_color(transparent_black()))
             .w_full()
             .flex()
             .items_center()
             .gap(px(6.0))
             .h(px(t::H_RIJ))
-            .pl(px(t::PAD + regel.diepte as f32 * t::INSPRING))
+            .pl(px(t::PAD - t::STREEP + regel.diepte as f32 * t::INSPRING))
             .pr(px(t::PAD))
             .child(pijl_of_ruimte)
             .children(regel.sleutel.clone().map(|sleutel| {
@@ -120,6 +166,7 @@ impl Json {
             )
             .when_some(regel.tak.clone(), |d, (pad, open)| {
                 d.hover(|d| d.bg(rgb(th.sel))).on_click(cx.listener(move |this, klik: &ClickEvent, _, cx| {
+                    this.gekozen = i;
                     this.klap(pad.clone(), !open, klik.modifiers().alt, cx)
                 }))
             })

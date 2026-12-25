@@ -21,8 +21,11 @@ use crate::crash::{self, Gestopt};
 use crate::opslag::{self, Kapot};
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
-use crate::venster::{Jera, knop_uit, knop_vak};
-use crate::{logboek, programma, update::VERSIE};
+use crate::instellingen::{self, LettersGewoon, LettersGroter, LettersKleiner, NaarTerminal, WatIsNieuw, ZoekTerminal};
+use crate::toegankelijk::{knop, kruis, veld_naam};
+use crate::update::{VERSIE, regel as update};
+use crate::venster::{Jera, knop_uit};
+use crate::{logboek, programma};
 
 /// Hier komt een melding binnen; de tekst gaat niet mee in het adres.
 const ISSUE: &str = "https://github.com/wiebe-dejong/Jera/issues/new";
@@ -74,7 +77,43 @@ impl Hoofd {
         .detach();
         // macOS zegt het niet als ik Verminder beweging omzet; terug in Jera leest ze het opnieuw.
         cx.observe_window_activation(window, |_, _, cx| base::apply_system_reduce_motion(cx)).detach();
+        let venster = window.window_handle();
+        App::on_action(cx, move |_: &WatIsNieuw, cx| {
+            // Het venster zelf kan nog bezig zijn met de actie.
+            cx.defer(move |cx| {
+                update::toon_notities(cx);
+                let _ = venster.update(cx, |_, window, _| window.activate_window());
+            });
+        });
+        if window.focused(cx).is_none() {
+            window.focus(&jera.read(cx).rust(cx), cx);
+        }
+        // Ook als wat de focus had nog bestaat maar niet meer in beeld is, zoals het zoekveld van Openen.
+        cx.on_focus_lost(window, |this, window, cx| this.naar_terminal(window, cx)).detach();
+        #[cfg(feature = "schermafdruk")]
+        crate::toegankelijk::bewaar_boom("JERA_SHOT_BOOM", window, cx);
         Self { jera, meldingen: gestopt.map(Melding::Gestopt).into_iter().collect(), kapot: 0 }
+    }
+
+    /// Geeft de gekozen sessie de focus, of zonder sessie het venster.
+    fn naar_terminal(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let jera = self.jera.read(cx);
+        let focus = jera.gekozen_terminal().map_or_else(|| jera.rust(cx), |terminal| terminal.read(cx).focus.clone());
+        window.focus(&focus, cx);
+    }
+
+    fn in_terminal(&self, window: &Window, cx: &App) -> bool {
+        self.jera.read(cx).gekozen_terminal().is_some_and(|terminal| terminal.read(cx).focus.contains_focused(window, cx))
+    }
+
+    /// Van de sessie naar de rest van het venster, of terug.
+    fn wissel_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_terminal(window, cx) {
+            window.focus(&self.jera.read(cx).rust(cx), cx);
+            window.focus_next(cx);
+        } else {
+            self.naar_terminal(window, cx);
+        }
     }
 
     fn haal_op(&mut self, cx: &mut Context<Self>) {
@@ -103,7 +142,8 @@ impl Hoofd {
             ),
             Melding::Fout(tekst) => (tekst.clone(), None),
         };
-        let knop = |id: &'static str, woord: &'static str| knop_vak(th).id((id, index)).child(woord);
+        let knop = |id: &'static str, woord: &'static str| knop(th, (id, index), woord);
+        let geheel = [Some(tekst.as_str()), naast].into_iter().flatten().collect::<Vec<_>>().join(", ");
         let knoppen: Vec<AnyElement> = match melding {
             Melding::Gestopt(gestopt) => {
                 let verslag = gestopt.verslag.clone();
@@ -127,6 +167,8 @@ impl Hoofd {
         };
         div()
             .id(("melding", index))
+            .role(Role::Alert)
+            .aria_label(geheel)
             .flex()
             .flex_none()
             .items_center()
@@ -141,25 +183,12 @@ impl Hoofd {
             .children(naast.map(|naast| div().flex_none().text_color(rgb(th.mute)).child(naast)))
             .child(div().flex_1())
             .children(knoppen)
-            .child(
-                div()
-                    .id(("melding-weg", index))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .w(px(32.0))
-                    .h_full()
-                    .text_color(rgb(th.mute))
-                    .hover(|d| d.text_color(rgb(th.ink)))
-                    .child("×")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if index < this.meldingen.len() {
-                            this.meldingen.remove(index);
-                        }
-                        cx.notify();
-                    })),
-            )
+            .child(kruis(th, ("melding-weg", index)).on_click(cx.listener(move |this, _, _, cx| {
+                if index < this.meldingen.len() {
+                    this.meldingen.remove(index);
+                }
+                cx.notify();
+            })))
     }
 }
 
@@ -175,12 +204,29 @@ impl Render for Hoofd {
             .size_full()
             .flex()
             .flex_col()
+            .on_action(cx.listener(|this, _: &NaarTerminal, window, cx| this.wissel_focus(window, cx)))
+            .on_action(cx.listener(|this, _: &ZoekTerminal, window, cx| {
+                if !this.in_terminal(window, cx) {
+                    this.naar_terminal(window, cx);
+                }
+                als_toets("cmd-f", window, cx)
+            }))
+            .on_action(|_: &LettersGroter, _, cx| instellingen::zet_lettergrootte(Some(1.0), cx))
+            .on_action(|_: &LettersKleiner, _, cx| instellingen::zet_lettergrootte(Some(-1.0), cx))
+            .on_action(|_: &LettersGewoon, _, cx| instellingen::zet_lettergrootte(None, cx))
+            // Een Escape die niemand gebruikte: terug naar de sessie.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" && !this.in_terminal(window, cx) {
+                    this.naar_terminal(window, cx);
+                }
+            }))
             // Uit de menubalk komt een actie, en de terminal luistert naar toetsen.
             .on_action(|_: &Copy, window, cx| als_toets("cmd-c", window, cx))
             .on_action(|_: &Paste, window, cx| als_toets("cmd-v", window, cx))
             .on_action(|_: &SelectAll, window, cx| als_toets("cmd-a", window, cx))
             .child(div().flex_1().min_h_0().child(self.jera.clone()))
             .children(regels)
+            .child(update::Notities)
     }
 }
 
@@ -256,10 +302,16 @@ pub fn venster_kop(titel: &'static str, th: &Thema) -> Div {
         .child(titel)
 }
 
-actions!(melden, [Sluit]);
+actions!(melden, [Sluit, Escape, Verder, Terug]);
 
 pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("cmd-w", Sluit, Some("Los"))]);
+    cx.bind_keys([
+        KeyBinding::new("cmd-w", Sluit, Some("Los")),
+        KeyBinding::new("escape", Escape, Some("Los")),
+        // In een gewone editor springt Tab in; hier gaat hij naar de knoppen.
+        KeyBinding::new("tab", Verder, Some("Los > Input")),
+        KeyBinding::new("shift-tab", Terug, Some("Los > Input")),
+    ]);
 }
 
 struct Melden {
@@ -276,7 +328,11 @@ struct Melden {
 impl Melden {
     fn new(verslag: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
-        let editor = cx.new(|cx| EditorState::new(window, cx).folding(false).line_number(false).soft_wrap(true));
+        let editor = cx.new(|cx| {
+            let mut editor = EditorState::new(window, cx).folding(false).line_number(false).soft_wrap(true);
+            editor.set_accessibility(veld_naam(t("Tekst van de melding", "Report text")));
+            editor
+        });
         cx.observe(&editor, |this, _, cx| {
             this.gekopieerd = false;
             cx.notify();
@@ -287,7 +343,10 @@ impl Melden {
         let mut melden = Self { editor, focus, gemaakt: None, verslag, gekopieerd: false, gewist: false, fout: None };
         melden.maak(window, cx);
         #[cfg(feature = "schermafdruk")]
-        schiet("JERA_SHOT_MELDEN", window, cx);
+        {
+            schiet("JERA_SHOT_MELDEN", window, cx);
+            crate::toegankelijk::bewaar_boom("JERA_SHOT_BOOM_MELDEN", window, cx);
+        }
         melden
     }
 
@@ -298,8 +357,7 @@ impl Melden {
             let tekst = cx.background_executor().spawn(async move { crash::veilig(|| maak_tekst(verslag)) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let tekst: SharedString = tekst.unwrap_or_default().into();
-                let onveranderd = this.gemaakt.as_ref().is_none_or(|oud| this.editor.read(cx).value() == *oud);
-                if onveranderd {
+                if this.onveranderd(cx) {
                     this.editor.update(cx, |editor, cx| {
                         editor.set_value(tekst.clone(), window, cx);
                         editor.focus(window, cx);
@@ -310,6 +368,11 @@ impl Melden {
             });
         })
         .detach();
+    }
+
+    /// Of er nog staat wat Jera maakte.
+    fn onveranderd(&self, cx: &App) -> bool {
+        self.gemaakt.as_ref().is_none_or(|oud| self.editor.read(cx).value() == *oud)
     }
 
     fn wis(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -336,7 +399,7 @@ impl Render for Melden {
         let kopieer = match (klaar, self.gekopieerd) {
             (false, _) => knop_uit(th).id("kopieren").child(t("Kopiëren", "Copy")),
             (true, true) => knop_uit(th).id("kopieren").child(t("Gekopieerd", "Copied")),
-            (true, false) => knop_vak(th).id("kopieren").child(t("Kopiëren", "Copy")).on_click(cx.listener(|this, _, _, cx| {
+            (true, false) => knop(th, "kopieren", t("Kopiëren", "Copy")).on_click(cx.listener(|this, _, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(this.editor.read(cx).value().to_string()));
                 this.gekopieerd = true;
                 cx.notify();
@@ -344,15 +407,21 @@ impl Render for Melden {
         };
         let wissen = match self.gewist {
             true => knop_uit(th).id("wissen").child(t("Logboek gewist", "Log cleared")),
-            false => knop_vak(th)
-                .id("wissen")
-                .child(t("Logboek wissen", "Clear log"))
+            false => knop(th, "wissen", t("Logboek wissen", "Clear log"))
                 .on_click(cx.listener(|this, _, window, cx| this.wis(window, cx))),
         };
         t::vlak(div(), th)
             .key_context("Los")
             .track_focus(&self.focus)
             .on_action(|_: &Sluit, window, _| window.remove_window())
+            // Wat ik zelf typte gaat niet met een Escape weg.
+            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.onveranderd(cx) {
+                    window.remove_window();
+                }
+            }))
+            .on_action(|_: &Verder, window, cx| window.focus_next(cx))
+            .on_action(|_: &Terug, window, cx| window.focus_prev(cx))
             .size_full()
             .flex()
             .flex_col()
@@ -367,11 +436,11 @@ impl Render for Melden {
                     .p(px(t::PAD))
                     .border_t(px(t::LIJN))
                     .border_color(rgb(th.line))
-                    .child(knop_vak(th).id("logboek").child(t("Logboek openen", "Open log")).on_click(|_, _, cx| toon_logboek(cx)))
+                    .child(knop(th, "logboek", t("Logboek openen", "Open log")).on_click(|_, _, cx| toon_logboek(cx)))
                     .child(wissen)
                     .child(div().flex_1().min_w_0().truncate().text_color(rgb(th.bad)).children(self.fout.clone()))
                     .child(kopieer)
-                    .child(knop_vak(th).id("github").child(t("Open GitHub", "Open GitHub")).on_click(|_, _, cx| cx.open_url(ISSUE))),
+                    .child(knop(th, "github", "Open GitHub").on_click(|_, _, cx| cx.open_url(ISSUE))),
             )
     }
 }
@@ -539,6 +608,8 @@ impl Namen {
             let mut namen: Vec<&str> = namen
                 .iter()
                 .map(|naam| naam.trim())
+                // Een map "2026" is geen naam; anders verdwijnt het jaar uit elke regel van het logboek.
+                .filter(|naam| !(naam.len() == 4 && naam.parse().is_ok_and(|jaar: u16| (1990..2100).contains(&jaar))))
                 .filter(|naam| naam.chars().count() > 1 && !GEWOON.contains(&naam.to_lowercase().as_str()) && *naam != "github.com")
                 .collect();
             if namen.is_empty() {
@@ -590,7 +661,11 @@ pub fn schiet<T: 'static>(naam: &str, window: &mut Window, cx: &mut Context<T>) 
     cx.spawn_in(window, async move |this, cx| {
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            let gedaan = this.update_in(cx, |_, window, _| {
+            if this.update(cx, |_, _| ()).is_err() {
+                break;
+            }
+            let gedaan = cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
                 if let Ok(beeld) = window.render_to_image() {
                     let tijdelijk = format!("{pad}.tmp.png");
                     if beeld.save(&tijdelijk).is_ok() {

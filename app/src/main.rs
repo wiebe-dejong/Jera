@@ -12,6 +12,7 @@ mod bestandsicoon;
 mod claude;
 mod codex;
 mod crash;
+mod dialoog;
 mod bewerk;
 mod buiten;
 mod documenten;
@@ -41,6 +42,7 @@ mod terminal;
 #[cfg(feature = "schermafdruk")]
 mod testhulp;
 mod thema;
+mod toegankelijk;
 mod update;
 mod venster;
 
@@ -142,8 +144,9 @@ fn main() {
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
-        instellingen::init(cx);
+        // Eerst de toetsen: het menu toont ze.
         documenten::init(cx);
+        instellingen::init(cx);
         // Zonder deze letter tekent macOS met een andere.
         if let Err(fout) = cx.text_system().add_fonts(LETTERS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect()) {
             logboek::noteer("start", &format!("letters: {fout}"));
