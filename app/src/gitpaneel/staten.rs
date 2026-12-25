@@ -63,8 +63,16 @@ impl GitPaneel {
                 rijen.push(match (tussen, hier) {
                     (Tussen::Merge, Some(naam)) => vak.child(knop("rond-af", "commit").on_click(cx.listener(move |p, _, window, cx| p.open_commit(naam.clone(), window, cx)))),
                     (Tussen::Rebase, _) => {
+                        const VERDER: &str = "git rebase --continue";
                         let knop = knop("rebase-verder", taal::t("Kopieer", "Copy"));
-                        vak.child(knop.on_click(cx.listener(|_, _, _, cx| cx.write_to_clipboard(ClipboardItem::new_string("git rebase --continue".into())))))
+                        rij(th)
+                            .flex_col()
+                            .items_start()
+                            .gap(px(8.0))
+                            .py(px(8.0))
+                            .child(woord)
+                            .child(div().w_full().min_w_0().truncate().text_color(rgb(th.mute)).child(VERDER))
+                            .child(knop.on_click(cx.listener(|_, _, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(VERDER.into())))))
                     }
                     _ => vak,
                 }.into_any_element());
@@ -116,7 +124,18 @@ impl GitPaneel {
         let met_knoppen = melding.opnieuw.is_some() || !kopie.is_empty();
         let mut knoppen = div().flex().flex_wrap().gap(px(8.0));
         if let Some((actie, naam)) = melding.opnieuw.clone() {
-            knoppen = knoppen.child(knop("opnieuw", taal::t("Opnieuw", "Retry")).on_click(cx.listener(move |p, _, window, cx| p.doe(actie, naam.clone(), window, cx))));
+            knoppen = knoppen.child(if self.kan(actie) {
+                knop("opnieuw", taal::t("Opnieuw", "Retry")).on_click(cx.listener(move |p, _, window, cx| p.doe(actie, naam.clone(), window, cx)))
+            } else {
+                crate::venster::knop_uit(th).id("opnieuw").child(taal::t("Claude bezig", "Claude working"))
+            });
+        }
+        if fout.soort == Soort::NietVertrouwd {
+            knoppen = knoppen.child(knop("vertrouw", taal::t("Vertrouw", "Trust")).on_click(cx.listener(|p, _, _, cx| {
+                p.vertrouwd = true;
+                p.gelezen = None;
+                p.ververs(cx);
+            })));
         }
         if !fout.melding.is_empty() {
             let woord = if melding.open { taal::t("Verberg", "Hide") } else { taal::t("Melding", "Details") };
@@ -215,7 +234,7 @@ impl GitPaneel {
         }
         self.gh_leest = true;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let gelezen = cx.background_executor().spawn(async move { git::gh_klaar().map(|_| GitHub::eigenaars()) }).await;
+            let gelezen = cx.background_executor().spawn(async move { veilig(|| git::gh_klaar().map(|_| GitHub::eigenaars())) }).await;
             let _ = this.update(cx, |p, cx| {
                 p.gh_leest = false;
                 match gelezen {

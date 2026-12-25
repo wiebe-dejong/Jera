@@ -206,6 +206,14 @@ fn honderden_branches_met_lange_namen() {
     let _ = std::fs::remove_dir_all(&map);
 }
 
+/// Steeds verder lezen houdt een keer op, en telt nooit terug naar nul.
+#[test]
+fn dieper_lezen_houdt_op() {
+    let stappen: Vec<usize> = std::iter::successors(Some(git::DIEP), |d| super::dieper(*d)).take(50).collect();
+    assert!(stappen.len() < 10 && stappen.is_sorted());
+    assert_eq!(stappen.last(), Some(&git::MEEST));
+}
+
 /// Hoe lang uitrekenen en tekenen duurt, voor een repo in `MEET`.
 #[test]
 #[ignore = "meting"]

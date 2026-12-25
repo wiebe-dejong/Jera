@@ -589,7 +589,11 @@ pub fn wijzigingen(map: &Path) -> Result<Vec<Wijziging>, Fout> {
             oud: was.filter(|_| xy.contains('R')),
             nieuw: xy == "??",
             klaargezet: !xy.starts_with([' ', '?']),
+            uit_index: soort == 'D' && xy.starts_with('D'),
         });
     }
+    // uit de index en nog op schijf noemt git twee keer: verwijderd en nieuw. De verwijdering gaat voor
+    let weg: HashSet<String> = lijst.iter().filter_map(|w| if w.uit_index { Some(w.pad.clone()) } else { w.oud.clone() }).collect();
+    lijst.retain(|w| !(w.nieuw && weg.contains(&w.pad)));
     Ok(lijst)
 }

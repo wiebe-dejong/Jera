@@ -37,23 +37,26 @@ fn markering() -> PathBuf {
 /// Vangt elke panic op, in elke thread.
 pub fn vang() {
     std::panic::set_hook(Box::new(|info| {
-        let verslag = verslag(info);
+        let (kop, spoor) = verslag(info);
+        let verslag = format!("{kop}, {}\n{spoor}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
         eprintln!("{verslag}");
         if let Ok(mut bestand) = logboek::open_eigen(&bestand(), false) {
             let _ = bestand.write_all(verslag.as_bytes());
         }
-        logboek::noteer("panic", &verslag);
+        // zonder de tijd: die staat al voor de regel, en anders telt een panic die steeds terugkomt elke keer als nieuw
+        logboek::noteer("panic", &format!("{kop}\n{spoor}"));
     }));
 }
 
-fn verslag(info: &PanicHookInfo) -> String {
+/// Wat er gebeurde en waar, en de functies die liepen.
+fn verslag(info: &PanicHookInfo) -> (String, String) {
     let wat = info.payload();
     let wat = wat.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| wat.downcast_ref::<String>().cloned());
     let plek = info.location().map(|p| format!("{}:{}", kort(p.file()), p.line())).unwrap_or_default();
     let draad = std::thread::current().name().unwrap_or("?").to_string();
     let spoor = functies(&std::backtrace::Backtrace::force_capture().to_string());
-    let tijd = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-    logboek::schoon(&format!("{} op {plek}, thread {draad}, versie {VERSIE}, {tijd}\n{spoor}\n", zonder_inhoud(&wat.unwrap_or_default())))
+    let kop = format!("{} op {plek}, thread {draad}, versie {VERSIE}", zonder_inhoud(&wat.unwrap_or_default()));
+    (logboek::schoon(&kop), logboek::schoon(&spoor))
 }
 
 /// De plek in de code zonder de mappen van de Mac waarop gebouwd is.
