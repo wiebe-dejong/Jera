@@ -31,7 +31,7 @@ use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
-pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
+pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, boog, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use onderdelen::*;
 use sessielijst::titel;
 pub(crate) use soort::Soort;
