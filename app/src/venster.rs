@@ -40,7 +40,7 @@ pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, boog, knop_uit, knop_va
 use onderdelen::*;
 use sessielijst::titel;
 pub(crate) use render_regel::RenderSleutel;
-pub(crate) use soort::Soort;
+pub(crate) use soort::{Soort, is_id};
 use soort::STARTCOMMANDO;
 
 use crate::agents::{self, Agent};

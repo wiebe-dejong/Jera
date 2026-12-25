@@ -276,7 +276,8 @@ impl Volger {
                 }
             };
             kijk.status = z.status;
-            kijk.opgestart |= z.opgestart;
+            // Begint een sessie opnieuw, dan telt ook haar opstarten weer niet als werk.
+            kijk.opgestart = z.opgestart;
             kijk.hersteld &= !z.opgestart;
             if reden != kijk.reden {
                 kijk.reden = reden;

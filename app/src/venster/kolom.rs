@@ -183,7 +183,7 @@ impl Jera {
                 .gap(px(t::GAP))
                 .h(px(t::H_RIJ))
                 .px(px(t::PAD))
-                .child(icoon(sessie.status, ("vraagdraai", sessie.id), th))
+                .child(icoon(if sessie.loopt { Status::Bezig } else { sessie.status }, ("vraagdraai", sessie.id), th))
                 .child(div().flex_1().min_w_0().truncate().child(titel(sessie, cx)))
                 .when(project, |d| {
                     d.child(div().flex_none().max_w(px(140.0)).truncate().text_color(rgb(th.mute)).child(naam(&repo_root(&sessie.map))))

@@ -9,7 +9,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::opslag;
-use crate::venster::Soort;
+use crate::venster::{Soort, is_id};
 
 /// De tabs, en op welke plek de actieve staat.
 #[derive(Clone, PartialEq, Default, Debug)]
@@ -132,11 +132,6 @@ fn over<T>(lijst: &Value, gekozen: &Value, lees: impl Fn(&Value) -> Option<T>) -
 
 fn map(json: &Value) -> Option<PathBuf> {
     json.as_str().map(PathBuf::from).filter(|map| map.is_dir())
-}
-
-/// Of dit het id van een gesprek kan zijn: alleen tekens die in de shell niets betekenen.
-fn is_id(id: &str) -> bool {
-    id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
 }
 
 #[cfg(test)]
