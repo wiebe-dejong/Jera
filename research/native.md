@@ -130,7 +130,7 @@ Niets hiervan is gebouwd of getest met Claude Code.
 
 ## Proef: Claude Code in een zelfgetekende terminal (2026-11-14)
 
-De proef was één bestand van ongeveer 550 regels, met `gpui-kit` 0.9.1 en `alacritty_terminal` 0.26.0. Ze is overgenomen in `app/src/terminal.rs` en daarna verwijderd.
+De proef was één bestand van ongeveer 550 regels, met `gpui-kit` 0.9.1 en `alacritty_terminal` 0.26.0. Ze is overgenomen in `app/src/terminal.rs` en daarna verwijderd. Sindsdien is de terminal opgedeeld in `app/src/terminal/`.
 
 Gemeten op deze Mac (✓):
 
@@ -143,7 +143,7 @@ Gemeten op deze Mac (✓):
 
 Door mij in het venster geprobeerd op 2026-11-14: het werken in het venster is goed bevonden, en selecteren met de muis en kopiëren met Cmd+C werken. Welke andere onderdelen precies geprobeerd zijn (scrollen, plakken, het venster groter of kleiner maken), is niet vastgelegd.
 
-Niet gebouwd: een pad aanklikken, letters met een accent via een dode toets, en de muis doorgeven aan het programma.
+Toen nog niet gebouwd, nu wel: een pad aanklikken, letters met een accent via een dode toets, en de muis doorgeven aan het programma. De naad is weg: Jera tekent lijnen en blokken zelf (`app/src/terminal/tekens.rs`).
 
 Het venster bewaart zichzelf als afbeelding met `cargo run --features schermafdruk` en `JERA_SHOT=<pad>`. Zo zijn de opnamen gemaakt.
 

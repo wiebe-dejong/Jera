@@ -1,10 +1,10 @@
 # PR en kolom: keuzes
 
-Bron: `keuzebord.html`. Gaat over `pijl()` en `teken_branch()` in `app/src/gitpaneel.rs` (het teken op de merge) en over `kolom()` in `app/src/venster.rs` (de linkerkolom).
+Bron: `keuzebord.html`. Gaat over `pijl()` en `teken_branch()` in `app/src/gitpaneel/tekening.rs` (het teken op de merge) en over `app/src/venster/kolom.rs` (de linkerkolom).
 
 ## Stand na ronde 2 (2026-11-20)
 
-Open 0 · deels 0 · later 0 · vast 2. Gebouwd in `app/src/gitpaneel.rs` en `app/src/venster.rs`.
+Open 0 · deels 0 · later 0 · vast 2. Gebouwd; de ruit is daarna 8 px geworden, ook op de lijn.
 
 ## 01 Teken op de merge · C: Ruit
 

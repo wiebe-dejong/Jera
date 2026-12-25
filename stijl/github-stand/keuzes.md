@@ -1,10 +1,10 @@
 # Stijl GitHub-stand
 
-Bron: `keuzebord.html` hiernaast. Gaat over `Vorm::Wolk` en `teken_branch()` in `app/src/gitpaneel.rs`.
+Bron: `keuzebord.html` hiernaast. Gaat over `Vorm::Wolk` en `teken_branch()` in `app/src/gitpaneel/tekening.rs`.
 
 ## Stand na ronde 3
 
-Open 0 · deels 0 · later 0 · vast 2. Gebouwd in `app/src/gitpaneel.rs`.
+Open 0 · deels 0 · later 0 · vast 2. Gebouwd in `app/src/gitpaneel/tekening.rs`; de strepen zijn daarna veranderd, zie Git, stand op GitHub in `SPEC.md`.
 
 ## 01 Teken voor GitHub · A: wolkje
 

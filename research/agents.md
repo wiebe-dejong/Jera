@@ -12,7 +12,7 @@ Hoe Jera kan zien welke agents een sessie heeft en wat ze doen.
 | Soort | Ontstaat door | Gezien |
 |---|---|---|
 | Subagent | De Agent-tool, met of zonder naam | 219 in een week, in 24 sessies (g) |
-| Teamlid | De Agent-tool met een naam, in een team | 17 in één sessie van een webproject (g) |
+| Teamlid | De Agent-tool met een naam, in een team | 17 in één sessie (g) |
 | Achtergrondtaak | `jobs/`, een sessie zonder terminal | 3, de laatste uit juli (g). Niet gemeten |
 
 Een naam maakt nog geen teamlid (2026-11-15, (g)): drie agents in een sessie van Jera hebben `name` maar geen `teamName` en geen `color`, wel `finished: true`, en ontbreken in elk `config.json`. Herken een teamlid daarom aan `teamName` (en `taskKind: in_process_teammate`), niet aan `name`.
