@@ -531,10 +531,10 @@ impl Jera {
                 let map = pad.clone();
                 d.child(
                     tekenknop(
+                        th,
                         SharedString::from(format!("boom-plus-{}", pad.display())),
                         "+",
                         format!("{} {label}", t("nieuwe sessie in", "new session in")),
-                        th,
                     )
                         .when(halte, |d| d.bereikbaar(th))
                         .on_click(cx.listener(move |this, _, window, cx| {

@@ -35,6 +35,14 @@ impl Status {
             Status::Idle => "idle",
         }
     }
+
+    /// Het woord dat een schermlezer zegt. "Idle" in een Nederlandse zin is niet te verstaan.
+    pub fn gezegd(self) -> &'static str {
+        match self {
+            Status::Idle => t("klaar", "idle"),
+            _ => self.woord(),
+        }
+    }
 }
 
 /// Wat het sessiebestand zegt. Of ik een klare sessie al gezien heb, weet alleen Jera.

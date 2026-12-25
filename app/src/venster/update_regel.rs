@@ -7,11 +7,11 @@ use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::{Regel, Staat, Waarom};
 use crate::{
-    dialoog::{self, Dialoog},
+    dialoog::{self, Begin, Dialoog},
     opslag,
     taal::{engels, t},
     thema::{self as t, Thema},
-    toegankelijk::{Bedien, knop, rol, schuif, zichtbaar},
+    toegankelijk::{knop, kruis},
     venster::knop_uit,
 };
 
@@ -80,17 +80,7 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
         ),
     };
     let weg = matches!(staat, Staat::Rust | Staat::Mislukt(..)).then(|| {
-        div()
-            .id("update-weg")
-            .flex()
-            .flex_none()
-            .items_center()
-            .h_full()
-            .px(px(t::GAP))
-            .text_color(rgb(th.mute))
-            .hover(|d| d.text_color(rgb(th.ink)))
-            .child("×")
-            .bedien(Role::Button, t("Sluiten", "Close"), th)
+        kruis(th, "update-weg")
             .on_click(|_, _, cx| {
                 match super::staat() {
                     Staat::Rust => super::nieuws_gezien(),
@@ -148,18 +138,19 @@ fn klik_herstart(bezig: usize, cx: &mut App) {
 /// De vraag of Jera nu mag herstarten, met het aantal sessies dat dan stopt.
 fn vraag(bezig: usize, th: &Thema) -> Dialoog {
     let aantal = match (engels(), bezig) {
-        (false, 1) => "1 sessie is nog niet klaar".into(),
+        (false, 1) => "1 sessie is nog niet klaar".to_string(),
         (false, n) => format!("{n} sessies zijn nog niet klaar"),
         (true, 1) => "1 session is not done yet".into(),
         (true, n) => format!("{n} sessions are not done yet"),
     };
     Dialoog::new(t("Jera herstarten?", "Restart Jera?"), |_, _, cx| open(DICHT, cx))
-        .inhoud(div().when(bezig > 0, |d| d.p(px(t::PAD)).child(aantal)))
+        .inhoud(div().when(bezig > 0, |d| d.child(div().id("update-bezig").role(Role::Label).aria_label(aantal.clone()).p(px(t::PAD)).child(aantal))))
         .knop(knop(th, "update-annuleren", t("Annuleren", "Cancel")).on_click(|_, _, cx| open(DICHT, cx)))
         .knop(dialoog::hoofd(th, "update-toch", t("Toch herstarten", "Restart anyway")).on_click(|_, _, cx| {
             open(DICHT, cx);
             super::herstart(cx);
         }))
+        .begin(Begin::Laatste)
 }
 
 /// Toont de notities, ook als er niets klaarstaat.
@@ -173,12 +164,12 @@ pub fn toon_notities(cx: &mut App) {
 pub struct Notities;
 
 impl RenderOnce for Notities {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        div().when(OPEN.load(Ordering::Relaxed) == NOTITIES, |d| d.child(notities(window, cx)))
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        div().when(OPEN.load(Ordering::Relaxed) == NOTITIES, |d| d.child(notities(window)))
     }
 }
 
-fn notities(window: &mut Window, cx: &mut App) -> Dialoog {
+fn notities(window: &Window) -> Dialoog {
     let th = t::thema(window);
     let mut nieuws = opslag::slot(&super::BEELD).nieuws.clone();
     if nieuws.is_empty() {
@@ -200,33 +191,18 @@ fn notities(window: &mut Window, cx: &mut App) -> Dialoog {
                     .child(div().flex_1().min_w_0().child(punt)),
             }))
     });
-    let greep = window.use_keyed_state("notities-rol", cx, |_, cx| (ScrollHandle::new(), cx.focus_handle().tab_stop(true)));
-    let (greep, focus) = greep.read(cx).clone();
-    let (schuift, hoog) = (greep.clone(), window.viewport_size().height * 0.6);
     let tekst = div()
         .id("update-notities")
         .role(Role::Document)
         .aria_label(t("Wat is er nieuw", "What's new"))
-        .track_focus(&focus)
-        .when(zichtbaar(&focus, window), |d| crate::toegankelijk::ring(d, th))
-        .on_key_down(move |e, window, cx| {
-            if let Some(rol) = rol(&e.keystroke, hoog) {
-                schuif(&schuift, rol);
-                cx.stop_propagation();
-                window.refresh();
-            }
-        })
         .flex()
         .flex_col()
         .gap(px(t::PAD))
-        .max_h(hoog)
-        .overflow_y_scroll()
-        .track_scroll(&greep)
         .p(px(t::PAD))
         .whitespace_normal()
         .children(versies);
     Dialoog::new(format!("{} Jera {}", t("Nieuw in", "New in"), super::versie()), |_, _, cx| sluit_notities(cx))
-        .inhoud(tekst)
+        .lang(window.viewport_size().height * 0.6, tekst)
         .knop(knop(th, "update-sluit", t("Sluiten", "Close")).on_click(|_, _, cx| sluit_notities(cx)))
 }
 

@@ -9,8 +9,9 @@ use std::{
 };
 
 use super::*;
-
-actions!(jera, [WisselTerminal]);
+use crate::dialoog;
+use crate::instellingen::NaarTerminal;
+use crate::toegankelijk::stap_in;
 
 /// Zoveel verschuift een pijl de lijn naast een paneel.
 const STAP: f32 = 16.0;
@@ -53,7 +54,6 @@ pub(super) enum Rij {
 /// Wat er over het venster ligt en de toetsen krijgt.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Boven {
-    Vraag,
     Menu,
     Lade,
 }
@@ -75,7 +75,7 @@ pub(super) struct Toetsen {
     toon: Cell<bool>,
     plek: Rc<Cell<Bounds<Pixels>>>,
     pub(super) kolom_rol: ScrollHandle,
-    /// Wat er in een vraag of in de lade scrolt.
+    /// Wat er in de lade scrolt.
     pub(super) boven_rol: ScrollHandle,
     pub(super) oud_rol: UniformListScrollHandle,
     boven: Option<Boven>,
@@ -83,26 +83,31 @@ pub(super) struct Toetsen {
     terug: Option<FocusHandle>,
     /// Het venster zelf, voor als er geen terminal is. Zonder focus komt er geen toets aan.
     pub(super) venster: FocusHandle,
-    /// Het vak dat erover ligt, en de twee knoppen van een vraag.
+    /// De rij met sessies en bestanden.
+    pub(super) schakelaar: FocusHandle,
+    /// Het menu of de lade die erover ligt.
     pub(super) vak: FocusHandle,
-    pub(super) nee: FocusHandle,
-    pub(super) ja: FocusHandle,
 }
 
 impl Toetsen {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Jera>) -> Self {
-        cx.bind_keys([KeyBinding::new("cmd-j", WisselTerminal, None)]);
-        // Verdwijnt wat de focus had, dan gaat die terug naar de terminal.
+        // Verdwijnt wat de focus had, dan gaat die naar de dialoog die openstaat, terug naar waar hij voor de
+        // dialoog was, of naar de terminal.
         cx.on_focus_lost(window, |this, window, cx| {
+            let dialoog = dialoog::open(window, cx).and_then(|open| {
+                // Alleen in dit venster is deze actie te vinden.
+                [Some(open.focus), open.terug].into_iter().flatten().find(|focus| window.is_action_available_in(&NaarTerminal, focus))
+            });
+            if let Some(focus) = dialoog {
+                window.focus(&focus, cx);
             // Of er stopte iets in de lade: die houdt de toetsen.
-            if this.boven().is_some() {
+            } else if this.boven().is_some() {
                 window.focus(&this.toetsen.vak, cx);
             } else if !this.openen_open {
                 this.focus(window, cx);
             }
         })
         .detach();
-        let knop = || cx.focus_handle().tab_index(0).tab_stop(true);
         Self {
             handvatten: RefCell::default(),
             lijsten: RefCell::default(),
@@ -116,9 +121,8 @@ impl Toetsen {
             boven: None,
             terug: None,
             venster: cx.focus_handle(),
+            schakelaar: cx.focus_handle(),
             vak: cx.focus_handle(),
-            nee: knop(),
-            ja: knop(),
         }
     }
 
@@ -237,11 +241,44 @@ fn stap(toets: &str, staand: bool, plek: Option<usize>, aantal: usize) -> Option
     }
 }
 
+/// De sneltoetsen van het hele venster, ook als de focus op een melding eronder staat. Het vak van een
+/// dialoog ligt over alles heen: dan doen ze niets.
+pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window) -> Div {
+    fn doe<A: Action>(vak: Div, jera: &Entity<Jera>, window: &Window, werk: impl Fn(&mut Jera, &mut Window, &mut Context<Jera>) + 'static) -> Div {
+        vak.on_action(window.listener_for(jera, move |jera, _: &A, window, cx| {
+            if dialoog::open(window, cx).is_none() {
+                werk(jera, window, cx);
+            }
+        }))
+    }
+    let vak = vak.on_key_down(window.listener_for(jera, Jera::losse_toets));
+    let vak = doe::<NaarTerminal>(vak, jera, window, Jera::wissel_terminal);
+    let vak = doe::<OpenProject>(vak, jera, window, |jera, window, cx| jera.toon_openen(false, window, cx));
+    let vak = doe::<NieuwProject>(vak, jera, window, |jera, window, cx| jera.toon_openen(true, window, cx));
+    let vak = doe::<ToonGit>(vak, jera, window, |jera, _, cx| {
+        jera.git_open = !jera.git_open;
+        cx.notify();
+    });
+    let vak = doe::<ToonBestanden>(vak, jera, window, |jera, _, cx| {
+        jera.zet_stand(if jera.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden }, cx);
+    });
+    doe::<ToonPoorten>(vak, jera, window, |jera, _, cx| {
+        jera.poorten_open = !jera.poorten_open;
+        cx.notify();
+    })
+}
+
 impl Jera {
+    /// Geeft de terminal de focus, als hij die niet al heeft.
+    pub(crate) fn naar_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let terminal = self.hulp_terminal().or(self.gekozen_terminal());
+        if !self.openen_open && !terminal.is_some_and(|terminal| terminal.read(cx).focus.contains_focused(window, cx)) {
+            self.focus(window, cx);
+        }
+    }
+
     pub(super) fn boven(&self) -> Option<Boven> {
-        if self.stoppen || self.sluiten.is_some() || self.buiten.vraagt() {
-            Some(Boven::Vraag)
-        } else if self.menu.is_some() || self.sessie_menu.is_some() || self.plus_menu.is_some() {
+        if self.menu.is_some() || self.sessie_menu.is_some() || self.plus_menu.is_some() {
             Some(Boven::Menu)
         } else {
             self.poorten_open.then_some(Boven::Lade)
@@ -255,11 +292,10 @@ impl Jera {
         if nu == voor {
             return;
         }
-        let Some(nu) = nu else {
+        if nu.is_none() {
             let terug = self.toetsen.terug.take();
             // Koos ik iets, dan staat de focus al waar ze hoort.
-            let toetsen = &self.toetsen;
-            let nog = [&toetsen.vak, &toetsen.nee, &toetsen.ja].iter().any(|h| h.contains_focused(window, cx));
+            let nog = self.toetsen.vak.contains_focused(window, cx);
             match terug.filter(|_| nog) {
                 Some(terug) => window.focus(&terug, cx),
                 None if nog => self.focus(window, cx),
@@ -270,23 +306,20 @@ impl Jera {
         if voor.is_none() {
             self.toetsen.terug = window.focused(cx);
         }
-        if nu == Boven::Vraag {
-            return window.focus(&self.toetsen.ja, cx);
-        }
         window.focus(&self.toetsen.vak, cx);
         if window.last_input_was_keyboard() {
             // Na dit beeld, want nu staan de regels er nog niet.
             cx.defer_in(window, |this, window, cx| match this.toetsen.halte(Lijst::Menu).filter(|_| this.boven() == Some(Boven::Menu)) {
                 Some(rij) => this.toetsen.geef(Lijst::Menu, &rij, window, cx),
-                None => window.focus_next(cx),
+                // in een lege lade is er niets
+                None => _ = stap_in(&this.toetsen.vak, false, window, cx),
             });
         }
     }
 
     /// Sluit wat er over het venster ligt.
-    fn sluit_boven(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn sluit_boven(&mut self, cx: &mut Context<Self>) {
         match self.boven() {
-            Some(Boven::Vraag) => self.antwoord(false, window, cx),
             Some(Boven::Menu) => (self.menu, self.sessie_menu, self.plus_menu) = (None, None, None),
             Some(Boven::Lade) => self.poorten_open = false,
             None => {}
@@ -294,21 +327,7 @@ impl Jera {
         cx.notify();
     }
 
-    /// De toetsen van een vraag: Escape is nee, Enter de knop met de ring. Alle andere blijven hier, zodat
-    /// de sessie erachter ze niet krijgt.
-    pub(super) fn vraag_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let nee = self.toetsen.nee.is_focused(window);
-        match e.keystroke.key.as_str() {
-            "escape" => self.antwoord(false, window, cx),
-            "enter" | "space" => self.antwoord(!nee, window, cx),
-            "left" => window.focus(&self.toetsen.nee, cx),
-            "right" => window.focus(&self.toetsen.ja, cx),
-            toets => _ = self.rol_boven(toets, cx),
-        }
-        cx.stop_propagation();
-    }
-
-    /// De pijlen omhoog en omlaag scrollen een vraag of de lade een regel. Geeft of dat zo'n pijl was.
+    /// De pijlen omhoog en omlaag scrollen de lade een regel. Geeft of dat zo'n pijl was.
     fn rol_boven(&self, toets: &str, cx: &mut Context<Self>) -> bool {
         let stap = match toets {
             "up" => px(t::H_RIJ),
@@ -322,7 +341,7 @@ impl Jera {
     }
 
     /// Escape die niemand gebruikte: sluit wat erboven ligt, of gaat terug naar de terminal.
-    pub(super) fn losse_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn losse_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.boven() == Some(Boven::Lade) && self.rol_boven(&e.keystroke.key, cx) {
             return cx.stop_propagation();
         }
@@ -331,7 +350,7 @@ impl Jera {
         }
         let in_veld = window.context_stack().iter().any(|c| c.contains("Terminal") || c.contains("Input"));
         if self.boven().is_some() {
-            self.sluit_boven(window, cx);
+            self.sluit_boven(cx);
         } else if !in_veld && !self.openen_open {
             self.focus(window, cx);
         } else {
@@ -341,11 +360,11 @@ impl Jera {
     }
 
     /// ⌘J: uit de terminal naar de linkerkolom, en van overal terug.
-    pub(super) fn wissel_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.boven() == Some(Boven::Vraag) || self.openen_open {
+    fn wissel_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.openen_open {
             return;
         }
-        self.sluit_boven(window, cx);
+        self.sluit_boven(cx);
         let terminal = self.hulp_terminal().or(self.gekozen_terminal()).map(|terminal| terminal.read(cx).focus.clone());
         if terminal.is_some_and(|focus| !focus.is_focused(window)) {
             return self.focus(window, cx);

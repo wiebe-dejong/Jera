@@ -10,8 +10,9 @@ use crate::venster::Jera;
 /// JERA_TYPE=stap|stap typt de stappen een voor een in de gekozen sessie, vanaf acht seconden.
 /// In een stap staat \\r voor Enter en \\e voor Escape. Een stap met @ ervoor gaat naar
 /// `Jera::test_stap`. "muis x y" zet de muis op die plek, "klik x y" klikt daar en "toets x"
-/// drukt die toets in zoals het toetsenbord en laat hem los. "rechts x y" opent daar het menu en "boom pad" bewaart
-/// wat een schermlezer van het venster ziet. "code n" en "code n option" geven toets n van het
+/// drukt die toets in zoals het toetsenbord en laat hem los. "elders x" doet dat in het andere venster
+/// dat het laatst openging, en "actie jera::Sneltoetsen" doet wat dat onderdeel van het menu doet.
+/// "rechts x y" opent daar het menu en "boom pad" bewaart wat een schermlezer van het venster ziet. "code n" en "code n option" geven toets n van het
 /// toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen. "sleep x y x y" sleept van de ene plek naar de
 /// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
 /// daarheen zonder los te laten.
@@ -70,11 +71,24 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 }
                 Some(stap) if stap.starts_with("toets ") => {
                     if let Ok(toets) = Keystroke::parse(Box::leak(stap[6..].to_string().into_boxed_str())) {
+                        let _ = cx.update(|window, cx| druk(toets, window, cx));
+                    }
+                    None
+                }
+                Some(stap) if stap.starts_with("elders ") => {
+                    if let Ok(toets) = Keystroke::parse(Box::leak(stap[7..].to_string().into_boxed_str())) {
                         let _ = cx.update(|window, cx| {
-                            window.dispatch_keystroke(toets.clone(), cx);
-                            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: toets }), cx);
+                            let ander = cx.windows().into_iter().rfind(|ander| *ander != window.window_handle());
+                            ander.map(|ander| ander.update(cx, |_, window, cx| druk(toets, window, cx)))
                         });
                     }
+                    None
+                }
+                Some(stap) if stap.starts_with("actie ") => {
+                    let _ = cx.update(|window, cx| match cx.build_action(&stap[6..], None) {
+                        Ok(actie) => window.dispatch_action(actie, cx),
+                        Err(fout) => eprintln!("actie: {fout}"),
+                    });
                     None
                 }
                 Some(stap) if stap.starts_with("rechts ") => {
@@ -114,17 +128,22 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 Some(stap) if stap.starts_with("sleep ") => {
                     let p: Vec<f32> = stap[6..].split(' ').filter_map(|n| n.parse().ok()).collect();
                     if let [x1, y1, x2, y2] = p[..] {
-                        let _ = cx.update(|window, cx| {
-                            let (van, naar) = (point(px(x1), px(y1)), point(px(x2), px(y2)));
-                            let neer = MouseDownEvent { button: MouseButton::Left, position: van, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
-                            window.dispatch_event(PlatformInput::MouseDown(neer), cx);
-                            for position in [van + point(px(10.0), px(10.0)), naar] {
-                                let event = MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() };
-                                window.dispatch_event(PlatformInput::MouseMove(event), cx);
-                            }
-                            let op = MouseUpEvent { button: MouseButton::Left, position: naar, modifiers: Modifiers::default(), click_count: 1 };
-                            window.dispatch_event(PlatformInput::MouseUp(op), cx);
-                        });
+                        let (van, naar) = (point(px(x1), px(y1)), point(px(x2), px(y2)));
+                        let beweeg = |position| PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() });
+                        let stappen = [
+                            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: van, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
+                            beweeg(van + point(px(10.0), px(10.0))),
+                            beweeg(naar),
+                            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: naar, modifiers: Modifiers::default(), click_count: 1 }),
+                        ];
+                        // Na elke stap een beeld: wat het indrukken of bewegen verandert, geldt pas dan.
+                        for stap in stappen {
+                            let _ = cx.update(|window, cx| {
+                                window.dispatch_event(stap, cx);
+                                window.draw(cx).clear(cx);
+                            });
+                            cx.background_executor().timer(Duration::from_millis(30)).await;
+                        }
                     }
                     None
                 }
@@ -181,6 +200,18 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
         }
     })
     .detach();
+}
+
+/// Een toets, neer en op: een knop doet zijn werk bij het loslaten van Enter of spatie.
+pub fn druk(toets: Keystroke, window: &mut Window, cx: &mut App) {
+    // Van een Enter maakt `dispatch_keystroke` ook tekst in het veld; macOS doet dat niet.
+    if toets.key == "enter" {
+        let neer = KeyDownEvent { keystroke: toets.clone(), is_held: false, prefer_character_input: false };
+        window.dispatch_event(PlatformInput::KeyDown(neer), cx);
+    } else {
+        window.dispatch_keystroke(toets.clone(), cx);
+    }
+    window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: toets }), cx);
 }
 
 /// Geeft een toets aan het venster zoals macOS dat doet, zonder hem naar andere apps te sturen.

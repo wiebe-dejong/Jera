@@ -37,10 +37,12 @@ use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
-pub(crate) use onderdelen::{Bereikbaar, PIJL_DICHT, PIJL_OPEN, VINK, boog, knop, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak, tekenknop};
+pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, boog, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
+use crate::toegankelijk::{Bedien, knop, kruis, tekenknop};
 use onderdelen::*;
 use sessielijst::titel;
-use toetsenbord::{IN_KOLOM, Lijst, Rij, Toetsen, WisselTerminal};
+pub(crate) use toetsenbord::toetsen_van_venster;
+use toetsenbord::{IN_KOLOM, Lijst, Rij, Toetsen};
 pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::{Soort, is_id};
 use soort::STARTCOMMANDO;
@@ -67,7 +69,7 @@ use crate::thema::{self as t, Thema};
 /// Tussen een pijl, icoon of woord en wat ernaast staat: krapper dan `GAP`.
 const GAP_KLEIN: f32 = 6.0;
 /// De breedte van de + rechts in een regel. Het pijltje van een dag in oud staat eronder.
-const B_PLUS: f32 = 32.0;
+pub(crate) const B_PLUS: f32 = 32.0;
 
 /// Smaller kan de linkerkolom niet.
 const MIN_KOLOM: f32 = 200.0;
@@ -382,7 +384,7 @@ impl Jera {
         }
         // De branches staan klaar voordat ik het git-paneel open.
         let git = cx.new(|cx| {
-            let mut git = GitPaneel::new(root.clone());
+            let mut git = GitPaneel::new(root.clone(), cx);
             git.ververs(cx);
             git
         });
@@ -589,7 +591,7 @@ impl Render for Jera {
                 Some(lege_staat(
                     th,
                     t("Geen sessies.", "No sessions."),
-                    knop("leeg-sessie", t("Sessie starten", "Start session"), th)
+                    knop(th, "leeg-sessie", t("Sessie starten", "Start session"))
                         .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx))),
                 ))
             }
@@ -614,30 +616,9 @@ impl Render for Jera {
             // Samen horen deze twee het loslaten overal, ook buiten het venster.
             .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.bewaar_breedtes(cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.bewaar_breedtes(cx)))
-            // Zolang er een vraag openstaat gaan de toetsen daarheen, niet naar de sessie.
-            .when(self.boven() == Some(toetsenbord::Boven::Vraag), |d| d.capture_key_down(cx.listener(Self::vraag_toets)))
             .track_focus(&self.toetsen.venster)
             // Een klik ernaast laat de focus waar ze is.
             .on_any_mouse_down(|_, window, _| window.prevent_default())
-            .on_key_down(cx.listener(Self::losse_toets))
-            .on_action(cx.listener(|this, _: &WisselTerminal, window, cx| this.wissel_terminal(window, cx)))
-            .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
-            .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
-            .on_action(cx.listener(|this, _: &ToonGit, _, cx| {
-                this.git_open = !this.git_open;
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &ToonBestanden, _, cx| {
-                this.stand = if this.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden };
-                if let Some(tab) = this.tabs.get_mut(this.actief).filter(|_| this.stand == Stand::Bestanden) {
-                    tab.ververs();
-                }
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &ToonPoorten, _, cx| {
-                this.poorten_open = !this.poorten_open;
-                cx.notify();
-            }))
             .text_color(rgb(th.ink))
             .font_family(t::LETTER)
             .text_size(px(t::TEKST))

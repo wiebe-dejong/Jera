@@ -21,11 +21,11 @@ use crate::crash::{self, Gestopt};
 use crate::opslag::{self, Kapot};
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
-use crate::instellingen::{self, LettersGewoon, LettersGroter, LettersKleiner, NaarTerminal, WatIsNieuw, ZoekTerminal};
-use crate::toegankelijk::{knop, kruis, veld_naam};
+use crate::instellingen::{self, LettersGewoon, LettersGroter, LettersKleiner, WatIsNieuw, ZoekTerminal};
+use crate::toegankelijk::{TAB_ERUIT, knop, kruis, tab_eruit, veld_naam};
 use crate::update::{VERSIE, regel as update};
-use crate::venster::{Jera, knop_uit};
-use crate::{logboek, programma};
+use crate::venster::{Jera, knop_uit, toetsen_van_venster};
+use crate::{dialoog, logboek, programma};
 
 /// Hier komt een melding binnen; de tekst gaat niet mee in het adres.
 const ISSUE: &str = "https://github.com/wiebe-dejong/Jera/issues/new";
@@ -86,34 +86,11 @@ impl Hoofd {
             });
         });
         if window.focused(cx).is_none() {
-            window.focus(&jera.read(cx).rust(cx), cx);
+            jera.update(cx, |jera, cx| jera.naar_terminal(window, cx));
         }
-        // Ook als wat de focus had nog bestaat maar niet meer in beeld is, zoals het zoekveld van Openen.
-        cx.on_focus_lost(window, |this, window, cx| this.naar_terminal(window, cx)).detach();
         #[cfg(feature = "schermafdruk")]
         crate::toegankelijk::bewaar_boom("JERA_SHOT_BOOM", window, cx);
         Self { jera, meldingen: gestopt.map(Melding::Gestopt).into_iter().collect(), kapot: 0 }
-    }
-
-    /// Geeft de gekozen sessie de focus, of zonder sessie het venster.
-    fn naar_terminal(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let jera = self.jera.read(cx);
-        let focus = jera.gekozen_terminal().map_or_else(|| jera.rust(cx), |terminal| terminal.read(cx).focus.clone());
-        window.focus(&focus, cx);
-    }
-
-    fn in_terminal(&self, window: &Window, cx: &App) -> bool {
-        self.jera.read(cx).gekozen_terminal().is_some_and(|terminal| terminal.read(cx).focus.contains_focused(window, cx))
-    }
-
-    /// Van de sessie naar de rest van het venster, of terug.
-    fn wissel_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.in_terminal(window, cx) {
-            window.focus(&self.jera.read(cx).rust(cx), cx);
-            window.focus_next(cx);
-        } else {
-            self.naar_terminal(window, cx);
-        }
     }
 
     fn haal_op(&mut self, cx: &mut Context<Self>) {
@@ -200,26 +177,19 @@ impl Render for Hoofd {
             .take(MAX_IN_BEELD)
             .map(|index| self.regel(index, &self.meldingen[index], th, cx).into_any_element())
             .collect();
-        t::vlak(div(), th)
+        toetsen_van_venster(t::vlak(div(), th), &self.jera, window)
             .size_full()
             .flex()
             .flex_col()
-            .on_action(cx.listener(|this, _: &NaarTerminal, window, cx| this.wissel_focus(window, cx)))
             .on_action(cx.listener(|this, _: &ZoekTerminal, window, cx| {
-                if !this.in_terminal(window, cx) {
-                    this.naar_terminal(window, cx);
+                if dialoog::open(window, cx).is_none() {
+                    this.jera.update(cx, |jera, cx| jera.naar_terminal(window, cx));
+                    als_toets("cmd-f", window, cx)
                 }
-                als_toets("cmd-f", window, cx)
             }))
             .on_action(|_: &LettersGroter, _, cx| instellingen::zet_lettergrootte(Some(1.0), cx))
             .on_action(|_: &LettersKleiner, _, cx| instellingen::zet_lettergrootte(Some(-1.0), cx))
             .on_action(|_: &LettersGewoon, _, cx| instellingen::zet_lettergrootte(None, cx))
-            // Een Escape die niemand gebruikte: terug naar de sessie.
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" && !this.in_terminal(window, cx) {
-                    this.naar_terminal(window, cx);
-                }
-            }))
             // Uit de menubalk komt een actie, en de terminal luistert naar toetsen.
             .on_action(|_: &Copy, window, cx| als_toets("cmd-c", window, cx))
             .on_action(|_: &Paste, window, cx| als_toets("cmd-v", window, cx))
@@ -302,15 +272,12 @@ pub fn venster_kop(titel: &'static str, th: &Thema) -> Div {
         .child(titel)
 }
 
-actions!(melden, [Sluit, Escape, Verder, Terug]);
+actions!(melden, [Sluit, Escape]);
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-w", Sluit, Some("Los")),
         KeyBinding::new("escape", Escape, Some("Los")),
-        // In een gewone editor springt Tab in; hier gaat hij naar de knoppen.
-        KeyBinding::new("tab", Verder, Some("Los > Input")),
-        KeyBinding::new("shift-tab", Terug, Some("Los > Input")),
     ]);
 }
 
@@ -420,13 +387,11 @@ impl Render for Melden {
                     window.remove_window();
                 }
             }))
-            .on_action(|_: &Verder, window, cx| window.focus_next(cx))
-            .on_action(|_: &Terug, window, cx| window.focus_prev(cx))
             .size_full()
             .flex()
             .flex_col()
             .child(venster_kop(t("Probleem melden", "Report a Problem"), th))
-            .child(div().flex_1().min_h_0().when(klaar, |d| d.child(Editor::new(&self.editor))))
+            .child(tab_eruit(div()).key_context(TAB_ERUIT).flex_1().min_h_0().when(klaar, |d| d.child(Editor::new(&self.editor))))
             .child(
                 div()
                     .flex()

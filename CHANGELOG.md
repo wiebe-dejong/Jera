@@ -13,6 +13,8 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 - Two sessions side by side: "open beside" in the menu of a session.
 - Report a Problem, in the Help menu: names, paths and addresses are replaced, and you read and edit the text before you post it yourself.
 - Keyboard Shortcuts, in the Help menu.
+- Everything works from the keyboard: Tab and the arrow keys reach every tab, session, file, menu, port and branch. ⌘J goes from the terminal to the sessions and back.
+- VoiceOver: buttons, tabs, rows, fields and terminals have a name, and a session says its status.
 - Terminal: find text with ⌘F.
 - Terminal: change the size of the letters with ⌘+ and ⌘-, and back with ⌘0.
 - Clone from any https or ssh address, also without `gh`.
@@ -26,6 +28,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 - Terminal: lines, blocks, braille and Powerline symbols are drawn by Jera, so they join without gaps.
 - Terminal: a program that stops with an error stays in view, with a button to start it again.
+- Faster with many sessions open.
 - Quitting asks first when sessions are not done.
 - A click on a file never runs it: scripts and apps are shown in Finder. Links in Markdown open only websites, mail and files.
 - Jera finds `claude`, `git` and other tools through your own shell, also when you open it from Finder.

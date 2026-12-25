@@ -22,11 +22,12 @@ GPUI met GPUI Kit (Rust), en `alacritty_terminal` als kern van een zelfgetekende
 
 - `maak.sh <lege map>` maakt een thuismap met verzonnen projecten en een nagespeelde `claude` en `gh` (`--kaal`: zonder), `start.sh <map>` start daarin een debug-build.
 - `lege-mac.sh <lege map>` loopt elke staat van de eerste start na, `test-sessies.sh <lege map>` het afsluiten, omvallen en terugkomen van sessies. Allebei met een echt venster en een build met `schermafdruk`.
+- `meet.sh` meet Jera zelf (starten, typen, tekenen, geheugen, wat een oude git-repo kost), met een release-build met `schermafdruk`.
 - `test-installeren.sh` en `test-updaten.sh` beproeven installeren, verwijderen en de updater met een nagemaakte release (vragen `zipsign`). `test-updaten.sh --venster` doet het ook met een venster.
 
 Met `--features schermafdruk`:
 
-- `JERA_SHOT=<pad>` bewaart het venster elke seconde als afbeelding, `JERA_THEMA=donker|licht` kiest het thema, `JERA_TYPE='stap|stap'` speelt invoer na. De stappen staan in `src/testhulp.rs` en `src/venster/teststappen.rs`.
+- `JERA_SHOT=<pad>` bewaart het venster elke seconde als afbeelding, `JERA_THEMA=donker|licht` kiest het thema, `JERA_TYPE='stap|stap'` speelt invoer na, ook toetsen en in een ander venster; `boom <pad>` bewaart wat een schermlezer ziet. De stappen staan in `src/testhulp.rs` en `src/venster/teststappen.rs`.
 - `JERA_SVG=<pad>` schrijft het git-paneel van de eerste map als SVG, zonder venster.
 - `JERA_DOC=pad|pad` opent bestanden in Documenten, `JERA_DOC_SHOT` bewaart dat venster; `JERA_DOC_TAB`, `_SCROLL`, `_TYP` en `_BEWAAR` doen er iets in.
 
@@ -46,6 +47,8 @@ Alles staat in `app/src/`.
 - `main.rs`: de start, de gegevensmap en het Dock-icoon. `enkel.rs`: één Jera per gegevensmap.
 - `venster.rs` en `venster/`: `titelbalk` (de tabs), `kolom` (de linkerkolom), `sessielijst`, `bestandsboom`, `naamveld`, `naast` (de tweede terminal), `render_regel`, `poortenpaneel` (de teller en de lade), `update_regel`, `eerste_start`, `naar_laptop`, `afsluiten` (de vraag bij het stoppen), `herstel` (tabs en sessies terugzetten en bewaren), `volgen` (wat Jera steeds opnieuw leest) en `onderdelen`.
 - De vaste eerste tab (het teken, met de tooltip `kernel`) is de Jera-sessie: Claude in de thuismap. `open_thuis` in `venster.rs` start haar.
+- `venster/toetsenbord.rs`: ⌘J, de pijlen door de lijsten en de menu's, en waar de focus heen gaat als er iets opengaat of verdwijnt.
+- `toegankelijk.rs`, voor elk venster: met `Bedien` krijgt wat te klikken is een rol, een naam, Tab en de ring van de focus; `knop`, `tekenknop` en `kruis` hebben dat al. `dialoog.rs`: elke vraag midden in een venster.
 - `thema.rs`: kleuren en maten, overgenomen uit `stijl/design-system/tokens.json`.
 - `taal.rs`: elke tekst in beeld gaat door `taal::t("nl", "en")`.
 - `instellingen.rs`: de menubalk, de sneltoetsen en `instellingen.json`; het venster Sneltoetsen staat in `instellingen/`.

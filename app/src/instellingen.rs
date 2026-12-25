@@ -63,7 +63,7 @@ fn met_venster(cx: &mut App, doe: impl FnOnce(&Window)) {
     }
 }
 
-/// De always on laptop, met zijn naam in ssh. Alleen met de hand in het bestand te zetten.
+/// De tweede Mac van Naar laptop, met zijn naam in ssh. Alleen met de hand in het bestand te zetten.
 pub fn laptop() -> Option<String> {
     lees()["laptop"].as_str().map(String::from)
 }
@@ -150,6 +150,7 @@ pub fn init(cx: &mut App) {
     straks::<Sneltoetsen>(cx, sneltoetsen::open);
     straks::<Website>(cx, |cx| cx.open_url(WEBSITE));
     melden::init(cx);
+    crate::toegankelijk::init(cx);
     cx.bind_keys([
         KeyBinding::new("cmd-q", Stop, None),
         KeyBinding::new("cmd-h", Verberg, None),

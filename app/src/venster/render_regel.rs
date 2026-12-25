@@ -3,9 +3,8 @@
 
 use super::*;
 use crate::crash;
-use crate::dialoog;
-pub(super) use crate::dialoog::{Dialoog, hoofdknop};
-use crate::toegankelijk::{Bedien, knop, veld_naam};
+use crate::dialoog::{self, Dialoog};
+use crate::toegankelijk::veld_naam;
 use crate::render::{self, Fout, Regel, Render as Api, Service, Sleutel};
 
 actions!(jera, [RenderSleutel]);
@@ -46,15 +45,11 @@ pub(crate) struct RenderRegel {
     /// Per service de focus, en welke daarvoor het laatst in beeld schoof.
     focus: HashMap<String, FocusHandle>,
     in_beeld: Option<usize>,
-    /// Heeft de focus als niets anders hem heeft: zonder focus komt geen sneltoets bij Jera aan.
-    rust: FocusHandle,
     greep: ScrollHandle,
 }
 
 /// Het venster voor de sleutel.
 struct Vraag {
-    /// Wat de focus had en die terugkrijgt.
-    terug: Option<FocusHandle>,
     invoer: Entity<InputState>,
     fout: Option<String>,
     /// Render of de sleutelhanger is nu bezig met de sleutel.
@@ -111,7 +106,6 @@ impl RenderRegel {
             vraag: None,
             focus: HashMap::new(),
             in_beeld: None,
-            rust: cx.focus_handle(),
             greep: ScrollHandle::new(),
         }
     }
@@ -209,26 +203,22 @@ impl RenderRegel {
         if self.vraag.is_some() {
             return;
         }
-        let terug = window.focused(cx);
         let invoer = cx.new(|cx| {
             let mut invoer = InputState::new(window, cx).masked(true);
             invoer.set_accessibility(veld_naam(t("API-sleutel", "API key")).with_value_exposed(false));
             invoer
         });
-        invoer.update(cx, |invoer, cx| invoer.focus(window, cx));
         let volg = cx.subscribe_in(&invoer, window, |this, _, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 this.bewaar(window, cx);
             }
         });
-        self.vraag = Some(Vraag { terug, invoer, fout: None, bezig: false, _volg: volg });
+        self.vraag = Some(Vraag { invoer, fout: None, bezig: false, _volg: volg });
         cx.notify();
     }
 
-    fn sluit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(terug) = self.vraag.take().and_then(|vraag| vraag.terug) {
-            window.focus(&terug, cx);
-        }
+    fn sluit(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.vraag = None;
         cx.notify();
     }
 
@@ -418,7 +408,6 @@ impl Render for RenderRegel {
             .id("services")
             .role(Role::Group)
             .aria_label("Render")
-            .track_focus(&self.rust)
             .track_scroll(&self.greep)
             .flex()
             .size_full()
@@ -429,11 +418,6 @@ impl Render for RenderRegel {
 }
 
 impl Jera {
-    /// Waar de focus rust als er geen sessie is. Binnen Jera, want haar sneltoetsen lopen omhoog.
-    pub fn rust(&self, cx: &App) -> FocusHandle {
-        self.render.read(cx).rust.clone()
-    }
-
     pub(super) fn render_regel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let root = self.tabs.get(self.actief).map(|tab| tab.root.clone());
         self.render.update(cx, |render, _| render.root = root);

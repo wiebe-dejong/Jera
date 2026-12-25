@@ -208,6 +208,29 @@ fn honderden_branches_met_lange_namen() {
 
 /// Steeds verder lezen houdt een keer op, en telt nooit terug naar nul.
 #[test]
+fn pijlen_door_de_graaf() {
+    use super::{Doel, Klik, stap, volgorde};
+    let doel = |x: f32, y: f32, punt: bool, lijn: Option<usize>, klik: Klik| Doel { x, y, rx: 9.0, ry: 9.0, punt, lijn, klik };
+    let branch = |naam: &str| Klik::Branch(naam.into());
+    let doelen = [
+        doel(22.0, 90.0, true, Some(0), branch("main")),
+        doel(65.0, 70.0, true, Some(1), Klik::Groep("b".into())),
+        doel(65.0, 50.0, true, Some(1), Klik::Commit("b".into())),
+        doel(40.0, 8.0, false, Some(0), branch("main")),
+        doel(80.0, 26.0, false, Some(1), branch("b")),
+        doel(200.0, 16.0, false, None, Klik::Agents),
+        doel(150.0, 16.0, false, None, Klik::Meer),
+    ];
+    // de knoppen van links naar rechts, dan per lijn de naam en wat eronder staat; main staat er één keer in
+    let rij = volgorde(&doelen);
+    assert_eq!(rij, [6, 5, 3, 4, 2, 1]);
+    let naar = |nu, toets| stap(&doelen, &rij, nu, toets);
+    assert_eq!(["up", "down", "left", "right"].map(|toets| naar(3, toets)), [Some(2), Some(4), Some(2), Some(3)]);
+    assert_eq!([naar(0, "right"), naar(2, "right"), naar(5, "left"), naar(5, "down"), naar(0, "up")], [Some(1), Some(3), Some(3), Some(5), Some(0)]);
+    assert_eq!((naar(4, "x"), stap(&[], &[], 0, "down")), (None, None));
+}
+
+#[test]
 fn dieper_lezen_houdt_op() {
     let stappen: Vec<usize> = std::iter::successors(Some(git::DIEP), |d| super::dieper(*d)).take(50).collect();
     assert!(stappen.len() < 10 && stappen.is_sorted());

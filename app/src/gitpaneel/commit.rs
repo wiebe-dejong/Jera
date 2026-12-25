@@ -12,6 +12,7 @@ use super::menu::Taak;
 use super::staten::kruis;
 use super::*;
 use crate::git::Wijziging;
+use crate::toegankelijk::{TAB_ERUIT, tab_eruit, veld_naam};
 
 /// Zo lang na het openen of het laatste vinkje schrijft Claude een voorstel. Zo is er tijd om het niet te doen.
 const WACHT: Duration = Duration::from_millis(800);
@@ -43,6 +44,10 @@ pub(super) struct CommitView {
     claude: Claude,
     /// Telt op bij elk voorstel: een ouder voorstel dat later binnenkomt telt niet meer.
     ronde: u32,
+    /// De lijst met bestanden is voor Tab één halte: de pijlen kiezen een regel, spatie zet het vinkje.
+    focus: FocusHandle,
+    regel: usize,
+    greep: UniformListScrollHandle,
     /// Wat de focus had voordat de commit view openging.
     terug: Option<FocusHandle>,
     _volg: Vec<Subscription>,
@@ -91,8 +96,11 @@ impl GitPaneel {
             // het veld groeit mee met het bericht; Enter en ⌘Enter commit, Shift+Enter is een nieuwe regel
             let mut veld = TextareaState::new(window, cx).auto_grow(1, 5).submit_on_enter(true);
             veld.set_placeholder(taal::t("bericht", "message"), window, cx);
+            veld.set_accessibility(veld_naam(taal::t("bericht", "message")));
             veld
         });
+        // eerst het menu dicht: wat daarvoor de focus had krijgt hem na de commit terug
+        self.sluit_menu(window, cx);
         let terug = window.focused(cx);
         invoer.update(cx, |veld, cx| veld.focus(window, cx));
         let volg = cx.subscribe_in(&invoer, window, move |this, _, event, window, cx| {
@@ -104,7 +112,6 @@ impl GitPaneel {
             }
         });
         let claude = if crate::programma::vind("claude").is_none() { Claude::Ontbreekt } else { Claude::Uit };
-        self.menu = None;
         self.fout = None;
         self.commit = Some(CommitView {
             branch: naam,
@@ -117,6 +124,9 @@ impl GitPaneel {
             voorstel: String::new(),
             claude,
             ronde: 0,
+            focus: cx.focus_handle().tab_stop(true),
+            regel: 0,
+            greep: UniformListScrollHandle::new(),
             terug,
             _volg: vec![volg],
         });
@@ -136,6 +146,7 @@ impl GitPaneel {
                     cx.new(|cx| {
                         let mut veld = InputState::new(window, cx);
                         veld.set_placeholder(plaats, window, cx);
+                        veld.set_accessibility(veld_naam(plaats));
                         veld.set_value(waarde.unwrap_or_default(), window, cx);
                         veld
                     })
@@ -290,7 +301,7 @@ impl GitPaneel {
     /// Boven het veld: wat Claude met het bericht doet.
     fn claude_rij(&self, view: &CommitView, th: &Thema, cx: &mut Context<Self>) -> Option<Div> {
         let rij = div().flex().items_center().gap(px(t::GAP)).h(px(t::H_KNOP)).text_color(rgb(th.mute));
-        let kruis = |cx: &mut Context<Self>| kruis("zonder-claude", th).on_click(cx.listener(|p, _, window, cx| p.zonder_claude(window, cx)));
+        let kruis = |cx: &mut Context<Self>| kruis(th, "zonder-claude").aria_label(taal::t("zonder Claude", "without Claude")).on_click(cx.listener(|p, _, window, cx| p.zonder_claude(window, cx)));
         let woord = |s: &'static str| div().flex_1().min_w_0().truncate().child(s);
         let eigen = view.invoer.read(cx).value() != view.voorstel;
         match &view.claude {
@@ -300,7 +311,7 @@ impl GitPaneel {
             }
             Claude::Klaar if !eigen => Some(rij.child(woord(taal::t("bericht van Claude", "message by Claude"))).child(kruis(cx))),
             _ => {
-                let knop = crate::venster::knop_vak(th).id("met-claude").child(taal::t("Bericht van Claude", "Ask Claude"));
+                let knop = knop(th, "met-claude", taal::t("Bericht van Claude", "Ask Claude"));
                 Some(rij.child(knop.on_click(cx.listener(|p, _, window, cx| p.met_claude(window, cx)))))
             }
         }
@@ -327,15 +338,26 @@ impl GitPaneel {
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::BOLD).child(view.branch.clone()))
-            .child(div().flex_none().text_color(rgb(th.mute)).child(teller))
-            .child(kruis("commit-sluit", th).on_click(cx.listener(|p, _, window, cx| p.sluit_commit(window, cx))));
+            .child(div().flex_none().text_color(rgb(th.mute)).child(teller.clone()))
+            .child(kruis(th, "commit-sluit").on_click(cx.listener(|p, _, window, cx| p.sluit_commit(window, cx))));
 
         // alleen de regels die in beeld zijn: een nieuw project kan duizenden bestanden hebben
-        let lijst = uniform_list("commit-lijst", totaal, cx.processor(Self::bestand_regels)).flex_1().min_h_0();
+        let lijst = div()
+            .id("commit-bestanden")
+            .role(Role::ListBox)
+            .aria_label(teller)
+            .track_focus(&view.focus)
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_key_down(cx.listener(Self::bestand_toets))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(uniform_list("commit-lijst", totaal, cx.processor(Self::bestand_regels)).track_scroll(&view.greep).flex_1().min_h_0());
 
         let knop = |id: &'static str, woord: &'static str, push: bool| {
-            let vak = if kan { crate::venster::knop_vak(th) } else { crate::venster::knop_uit(th) };
-            vak.id(id).child(woord).when(kan, |d| d.on_click(cx.listener(move |p, _, window, cx| p.bevestig(push, window, cx))))
+            let vak = if kan { knop(th, id, woord) } else { crate::venster::knop_uit(th).id(id).child(woord) };
+            vak.when(kan, |d| d.on_click(cx.listener(move |p, _, window, cx| p.bevestig(push, window, cx))))
         };
         let (ok, en_push) = (knop("commit-ok", "commit", false), knop("commit-push", taal::t("commit en push", "commit and push"), true));
         let veld = || div().px(px(4.0)).border(px(t::LIJN)).border_color(rgb(th.line_strong));
@@ -353,7 +375,8 @@ impl GitPaneel {
             .child(div().flex().justify_end().gap(px(t::GAP)).child(ok).when(push, |d| d.child(en_push)));
 
         Some(
-            div()
+            tab_eruit(div())
+                .key_context(TAB_ERUIT)
                 .flex()
                 .flex_col()
                 .w_full()
@@ -372,9 +395,31 @@ impl GitPaneel {
         )
     }
 
+    fn bestand_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.commit.as_mut().filter(|v| !v.bestanden.is_empty() && !e.keystroke.modifiers.modified()) else { return };
+        let laatste = view.bestanden.len() - 1;
+        view.regel = view.regel.min(laatste);
+        match e.keystroke.key.as_str() {
+            "up" => view.regel = view.regel.saturating_sub(1),
+            "down" => view.regel = (view.regel + 1).min(laatste),
+            "home" => view.regel = 0,
+            "end" => view.regel = laatste,
+            "space" | "enter" => {
+                let pad = view.bestanden[view.regel].pad.clone();
+                self.wissel(&pad, window, cx);
+                return cx.stop_propagation();
+            }
+            _ => return,
+        }
+        view.greep.scroll_to_item(view.regel, ScrollStrategy::Nearest);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn bestand_regels(&mut self, bereik: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let th = t::thema(window);
         let Some(view) = &self.commit else { return Vec::new() };
+        let (nu, ring_om) = (view.regel.min(view.bestanden.len().saturating_sub(1)), zichtbaar(&view.focus, window));
         let regel = |i: usize| {
             let w = view.bestanden.get(i)?;
             let aan = !view.uit.contains(&w.pad);
@@ -384,6 +429,11 @@ impl GitPaneel {
             let plat = |s: &str| s.replace(['\n', '\r'], "⏎");
             let rij = div()
                 .id(("bestand", i))
+                .role(Role::CheckBox)
+                .aria_label(format!("{}, {}", plat(&w.pad), w.soort))
+                .aria_toggled(if aan { Toggled::True } else { Toggled::False })
+                .when(i == nu, |d| d.aria_active_descendant())
+                .when(i == nu && ring_om, |d| ring(d, th))
                 .flex()
                 .w_full()
                 .items_center()
@@ -417,7 +467,7 @@ impl GitPaneel {
         let (wat, rest) = stap.split_once(' ').unwrap_or((stap, ""));
         let rechts = window.viewport_size().width - px(260.0);
         match wat {
-            "menu" => self.menu = Some((rest.to_string(), point(rechts, px(120.0)))),
+            "menu" => self.open_menu(rest.to_string(), point(rechts, px(120.0)), window, cx),
             "teken" => {
                 let maat = window.viewport_size();
                 window.resize(size(maat.width, if maat.height > px(800.0) { px(800.0) } else { px(801.0) }));

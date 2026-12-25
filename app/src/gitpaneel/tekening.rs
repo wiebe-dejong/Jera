@@ -3,7 +3,7 @@
 use super::indeling::{Indeling, Item, Staat, agent, straal, x};
 use super::*;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Klik {
     Groep(String),
     Agents,
@@ -24,7 +24,43 @@ pub(super) struct Doel {
     pub(super) ry: f32,
     /// Een punt op een lijn. Een knop telt alleen als de muis erin staat.
     pub(super) punt: bool,
+    /// De lijn waar het bij hoort; een knop rechtsboven heeft er geen.
+    pub(super) lijn: Option<usize>,
     pub(super) klik: Klik,
+}
+
+/// De doelen in de volgorde van de pijlen: de knoppen rechtsboven, dan per branch zijn naam en wat er van boven naar
+/// beneden op zijn lijn staat. Wat twee keer hetzelfde doet staat er één keer in.
+pub(super) fn volgorde(doelen: &[Doel]) -> Vec<usize> {
+    let mut uit: Vec<usize> = (0..doelen.len()).collect();
+    uit.sort_by(|&a, &b| {
+        let (a, b) = (&doelen[a], &doelen[b]);
+        (a.lijn, a.punt).cmp(&(b.lijn, b.punt)).then(if a.lijn.is_none() { a.x.total_cmp(&b.x) } else { a.y.total_cmp(&b.y) })
+    });
+    let mut gehad: Vec<&Klik> = Vec::new();
+    uit.retain(|&i| {
+        let nieuw = !gehad.contains(&&doelen[i].klik);
+        gehad.extend(nieuw.then_some(&doelen[i].klik));
+        nieuw
+    });
+    uit
+}
+
+/// Waar een pijl vanaf plek `nu` in die volgorde heen gaat: omhoog en omlaag een plek, opzij naar de volgende branch.
+pub(super) fn stap(doelen: &[Doel], volgorde: &[usize], nu: usize, toets: &str) -> Option<usize> {
+    let laatste = volgorde.len().checked_sub(1)?;
+    let lijn = |plek: usize| doelen[volgorde[plek]].lijn;
+    // de knoppen staan naast elkaar
+    let begin = |plek: usize| plek == 0 || lijn(plek).is_none() || lijn(plek - 1) != lijn(plek);
+    Some(match toets {
+        "up" => nu.saturating_sub(1),
+        "down" => (nu + 1).min(laatste),
+        "left" => (0..nu).rev().find(|&plek| begin(plek)).unwrap_or(0),
+        "right" => (nu + 1..=laatste).find(|&plek| begin(plek)).unwrap_or(nu),
+        "home" => 0,
+        "end" => laatste,
+        _ => return None,
+    })
 }
 
 pub(super) enum Vorm {
@@ -114,8 +150,8 @@ fn lijn(punten: Vec<(f32, f32)>, dik: f32, kleur: Hsla, streep: Option<[f32; 2]>
     Vorm::Lijn { punten, dik, kleur, streep }
 }
 
-fn doel(x: f32, y: f32, r: f32, klik: Klik) -> Doel {
-    Doel { x, y, rx: r, ry: r, punt: true, klik }
+fn doel(i: usize, y: f32, r: f32, klik: Klik) -> Doel {
+    Doel { x: x(i), y, rx: r, ry: r, punt: true, lijn: Some(i), klik }
 }
 
 /// Een merge: haaks van de branch af en met een bocht de lijn in waar hij in ging, precies op de merge.
@@ -332,7 +368,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
     if hoogste > hh - 6.0 {
         onder.push(lijn(vec![(xi, hh), (xi, hh - 18.0)], LIJN, kleur(k, 1.0), None));
         boven.push(Vorm::Hol { x: xi, y: hh - 18.0, z: KOP * 0.9, rand: KOP_LIJN, kleur: kleur(k, 1.0), vul: if b.hier { kleur(k, 1.0) } else { bg } });
-        doelen.push(doel(xi, hh - 18.0, 9.0, Klik::Branch(b.naam.clone())));
+        doelen.push(doel(i, hh - 18.0, 9.0, Klik::Branch(b.naam.clone())));
         return Naam { i, xi, tot: hh - 18.0 - KOP, oud: Some(geleden(b.ts, repo.nu)), leeg: leeg(b) };
     }
     let soort = if b.alleen_origin {
@@ -397,7 +433,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         Item::Groep { n, key, vaag } => {
             bolletje(boven, yy, *vaag);
             boven.push(tekst(xi + PUNT + 6.0, yy - 9.0, n.to_string(), t::KLEIN, true, kleur(k, 1.0), false));
-            doelen.push(doel(xi, yy, 11.0, Klik::Groep(key.clone())));
+            doelen.push(doel(i, yy, 11.0, Klik::Groep(key.clone())));
         }
         Item::Los { vaag, key, bron, .. } => {
             match *bron {
@@ -409,7 +445,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
             }
             // een klik op een losse commit uit een uitgeklapte groep klapt hem weer in
             if let Some(key) = key {
-                doelen.push(doel(xi, yy, 6.0, Klik::Groep(key.clone())));
+                doelen.push(doel(i, yy, 6.0, Klik::Groep(key.clone())));
             }
         }
     };
@@ -441,7 +477,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
     let rk = KOP;
     let ka = if b.alleen_origin { VAAG } else { 1.0 };
     boven.push(Vorm::Hol { x: xi, y: yt, z: rk * 0.9, rand: KOP_LIJN, kleur: kleur(k, ka), vul: if b.hier { kleur(k, 1.0) } else { bg } });
-    doelen.push(doel(xi, yt, 9.0, Klik::Branch(b.naam.clone())));
+    doelen.push(doel(i, yt, 9.0, Klik::Branch(b.naam.clone())));
     // is het eindpunt zelf een merge, dan staat de ruit in het vierkant: van de branch die erin ging, of van de basis
     let erin = (0..ind.l.len()).map(|o| ind.branch(o)).position(|o| o.basis.as_ref() == Some(&b.naam) && o.merged_into.as_ref().is_some_and(|m| m.h == b.h));
     let basis = b.basis.as_deref().filter(|_| uit_basis).and_then(|n| ind.lane.get(n)).copied();
@@ -457,7 +493,7 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         boven.push(tekst(xi + PUNT + 6.0, yw - 9.0, open.to_string(), t::KLEIN, true, kleur(k, 1.0), false));
         // geparkeerd: eerst een checkout, dus het menu
         let klik = if b.wijzigingen > 0 { Klik::Commit(b.naam.clone()) } else { Klik::Branch(b.naam.clone()) };
-        doelen.push(doel(xi, yw, 9.0, klik));
+        doelen.push(doel(i, yw, 9.0, klik));
         return Naam { i, xi, tot: yw - PUNT - 2.0, oud: None, leeg: leeg(b) };
     }
     Naam { i, xi, tot: yt - rk - 1.0, oud: None, leeg: leeg(b) }
@@ -484,7 +520,7 @@ fn teken_namen(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, namen: Vec<Naa
         let naam = kort(volledig);
         let breed = naam.chars().count() as f32 * 12.0 * TEKEN;
         tek.kop.push(tekst(xi + 7.0, rn, naam, 12.0, true, kleur(k, if leeg { 0.45 } else { 1.0 }), false));
-        tek.doelen.push(Doel { x: xi + 7.0 + breed / 2.0, y: rn + RN / 2.0, rx: breed / 2.0 + 4.0, ry: RN / 2.0, punt: false, klik: Klik::Branch(volledig.clone()) });
+        tek.doelen.push(Doel { x: xi + 7.0 + breed / 2.0, y: rn + RN / 2.0, rx: breed / 2.0 + 4.0, ry: RN / 2.0, punt: false, lijn: Some(i), klik: Klik::Branch(volledig.clone()) });
         if let Some(oud) = oud {
             tek.kop.push(tekst(xi + 7.0 + breed + 7.0, rn + 1.0, oud, t::KLEIN, false, kleur(th.mute, 1.0), false));
         }
@@ -520,7 +556,7 @@ fn teken_knoppen(tek: &mut Tekening, ind: &Indeling, staat: &Staat, rand: f32, t
         let (cx_, cy) = (rechts - 8.0 - w / 2.0, 6.0 + 10.0);
         tek.kop.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: t::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
         tek.kop.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, t::KLEIN, false, kleur(th.ink, 1.0), false));
-        tek.doelen.push(Doel { x: cx_, y: cy, rx: w / 2.0, ry: 10.0, punt: false, klik });
+        tek.doelen.push(Doel { x: cx_, y: cy, rx: w / 2.0, ry: 10.0, punt: false, lijn: None, klik });
         rechts = cx_ - w / 2.0;
     }
 }

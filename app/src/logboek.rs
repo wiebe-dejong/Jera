@@ -157,4 +157,23 @@ mod tests {
             assert_eq!(schoon(&zin), verwacht);
         }
     }
+
+    #[test]
+    fn zonder_sleutels_uit_code() {
+        for tekst in [
+            "+const apiKey = \"GEHEIM-1\";",
+            "+const apiKey: string = 'GEHEIM-1';",
+            "+  \"password\": \"GEHEIM met een \\\" erin\",",
+            "+  secret => `GEHEIM`",
+            "+if password == \"GEHEIM\" || token := 'GEHEIM'",
+            "+  privateKey: \"GEHEIM",
+            "+stripe(\"sk_live_GEHEIM12345\")",
+            "+maps(\"AIzaGEHEIM12345\")",
+            "+-----BEGIN RSA PRIVATE KEY-----\n+GEHEIM\n+GEHEIM\n+-----END RSA PRIVATE KEY-----",
+            "+-----BEGIN PRIVATE KEY-----\n+GEHEIM",
+        ] {
+            assert!(!schoon(tekst).contains("GEHEIM"), "{tekst}: {}", schoon(tekst));
+        }
+        assert_eq!(schoon("+ token: \"x1\",\n+ naam: \"blijft\""), "+ token: ***,\n+ naam: \"blijft\"");
+    }
 }

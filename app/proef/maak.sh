@@ -13,6 +13,9 @@ thuis="$map/thuis"
 mkdir -p "$thuis/.proef/scenario" "$thuis/.local/bin" "$thuis/.claude/sessions" "$thuis/.claude/projects"
 printf 'export PATH="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"\nPROMPT="%%1~ $ "\n' > "$thuis/.zshrc"
 printf '[user]\n\tname = Sam Example\n\temail = sam@example.com\n[init]\n\tdefaultBranch = main\n' > "$thuis/.gitconfig"
+# De knop Installeren draait `curl … | bash`: die haalt in een proef nooit iets op.
+printf '#!/bin/sh\necho "curl: een proef haalt niets op" >&2\nexit 6\n' > "$thuis/.local/bin/curl"
+chmod +x "$thuis/.local/bin/curl"
 [ "$2" != --kaal ] || { echo "$map"; exit 0; }
 cp "$hier/bin/claude" "$hier/bin/gh" "$thuis/.local/bin/"
 

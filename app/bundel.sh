@@ -42,7 +42,8 @@ trap 'rm -rf "$tmp"' EXIT
 app="$tmp/Jera.app"
 iconset="$tmp/Jera.iconset"
 mkdir -p "$iconset"
-# Een vol vierkant: macOS geeft het zelf de hoeken en de rand. Een png in RGB: een met een kleurenpalet komt in een grijs kader. Met eigen hoeken komt het in een grijs kader.
+# Een vol vierkant: macOS geeft het zelf de hoeken en de rand. Met een
+# kleurenpalet of eigen hoeken komt het in een grijs kader, dus een png in RGB.
 for m in 16 32 128 256 512; do
   sips -z $m $m iconen/dock-vol.png --out "$iconset/icon_${m}x${m}.png" >/dev/null
   sips -z $((m * 2)) $((m * 2)) iconen/dock-vol.png --out "$iconset/icon_${m}x${m}@2x.png" >/dev/null

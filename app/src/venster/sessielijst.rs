@@ -8,6 +8,7 @@ use super::naast::NAAST;
 use super::*;
 use crate::buiten::{self, Buiten, Niet};
 use crate::crash;
+use crate::dialoog::Dialoog;
 use crate::taal;
 
 /// Zo vaak kijkt Jera naar de sessies van buiten.
@@ -51,11 +52,6 @@ impl VanBuiten {
         })
         .detach();
         Self::default()
-    }
-
-    /// Of er een vraag over een sessie van buiten openstaat.
-    pub(super) fn vraagt(&self) -> bool {
-        self.vraag.is_some()
     }
 
     /// De sessie van die vraag. De vraag is daarna weg.
@@ -145,7 +141,7 @@ pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, toetsen: &Toetsen, th: &
         .map(|(index, agent)| {
             let mut tip: Vec<SharedString> = vec![agent.opdracht.clone().into()];
             tip.extend(agent.bezig_met.clone().filter(|_| agent.stand == agents::Stand::Bezig).map(Into::into));
-            let woord = agent_status(agent.stand).woord();
+            let woord = agent_status(agent.stand).gezegd();
             let rij = div()
                 .id(SharedString::from(format!("agent-{id}-{index}")))
                 .role(Role::ListItem)
@@ -348,12 +344,13 @@ impl Jera {
     /// De regel van een sessie van buiten. Er is geen terminal van, dus een klik kiest haar niet.
     fn buiten_rij(&self, sessie: &Buiten, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (status, woord) = buiten_status(sessie);
-        let knop = t("Overnemen", "Take over");
+        let gezegd = if sessie.stand.is_some() { status.gezegd() } else { woord };
+        let neem = t("Overnemen", "Take over");
         let doel = sessie.clone();
         div()
             .id(("buiten", sessie.pid))
             .role(Role::ListItem)
-            .aria_label(format!("{}, {woord}", sessie.titel))
+            .aria_label(format!("{}, {gezegd}", sessie.titel))
             .flex()
             .items_center()
             .gap(px(t::GAP))
@@ -370,10 +367,10 @@ impl Jera {
             .child(div().flex_1().min_w_0().truncate().child(sessie.titel.clone()))
             .when(sessie.over, |d| {
                 d.child(match self.buiten.onderweg {
-                    Some(_) => knop_uit(th).child(knop).into_any_element(),
+                    Some(_) => knop_uit(th).child(neem).into_any_element(),
                     None => {
-                        let vak = self::knop(("overnemen", sessie.pid), knop, th)
-                            .aria_label(format!("{knop}: {}", sessie.titel))
+                        let vak = knop(th, ("overnemen", sessie.pid), neem)
+                            .aria_label(format!("{neem}: {}", sessie.titel))
                             .on_click(cx.listener(move |this, _, window, cx| this.neem_over(doel.clone(), false, window, cx)));
                         self.toetsen.rij(Lijst::Sessies, Rij::Overnemen(sessie.pid), vak, window, th, cx).into_any_element()
                     }
@@ -382,7 +379,7 @@ impl Jera {
     }
 
     /// De vraag of een sessie die bezig is mag stoppen op haar oude plek.
-    pub(super) fn neem_over_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn neem_over_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<Dialoog> {
         // Hooguit één vraag tegelijk.
         let sessie = self.buiten.vraag.as_ref().filter(|_| !self.stoppen && self.sluiten.is_none())?;
         let rij = VraagRij { status: buiten_status(sessie).0, titel: sessie.titel.clone(), project: None };
@@ -405,10 +402,10 @@ impl Jera {
             let label = map_label(map, &tab.root);
             let (map_buf, map_menu) = (map.to_path_buf(), map.to_path_buf());
             let plus = tekenknop(
+                th,
                 SharedString::from(format!("plus-{}", map.display())),
                 "+",
                 format!("{} {label}", t("nieuwe sessie in", "new session in")),
-                th,
             )
             .on_click(cx.listener(move |this, _, window, cx| this.start(map_buf.clone(), window, cx)))
             .on_mouse_down(
@@ -437,7 +434,7 @@ impl Jera {
                     let regel = div()
                         .id(("sessie", sessie.id))
                         .role(Role::ListItem)
-                        .aria_label(format!("{}, {}", titel(sessie, cx), sessie.status.woord()))
+                        .aria_label(format!("{}, {}", titel(sessie, cx), sessie.status.gezegd()))
                         .aria_selected(gekozen)
                         .when(!sessie.agents.is_empty(), |d| d.aria_expanded(open))
                         .flex()

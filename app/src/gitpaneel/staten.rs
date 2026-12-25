@@ -48,7 +48,7 @@ impl GitPaneel {
         let Some(repo) = self.repo() else { return Vec::new() };
         let mut rijen: Vec<AnyElement> = Vec::new();
         let vrij = self.bezig.is_none();
-        let knop = |id: &'static str, woord: &'static str| if vrij { crate::venster::knop_vak(th).id(id).child(woord) } else { crate::venster::knop_uit(th).id(id).child(woord) };
+        let knop = |id: &'static str, woord: &'static str| if vrij { knop(th, id, woord) } else { crate::venster::knop_uit(th).id(id).child(woord) };
         let tekst = |s: String| div().flex_1().min_w_0().truncate().child(s);
         match (repo.tussen, &repo.los) {
             (Some(tussen), _) => {
@@ -120,7 +120,7 @@ impl GitPaneel {
         let fout = &melding.fout;
         let commando = fout.commando();
         let kopie = commando.clone().unwrap_or_else(|| fout.melding.clone());
-        let knop = |id: &'static str, woord: &'static str| crate::venster::knop_vak(th).id(id).child(woord);
+        let knop = |id: &'static str, woord: &'static str| knop(th, id, woord);
         let met_knoppen = melding.opnieuw.is_some() || !kopie.is_empty();
         let mut knoppen = div().flex().flex_wrap().gap(px(8.0));
         if let Some((actie, naam)) = melding.opnieuw.clone() {
@@ -152,6 +152,9 @@ impl GitPaneel {
             );
         }
         rij(th)
+            .id("git-fout")
+            .role(Role::Alert)
+            .aria_label(fout.kort())
             .flex_col()
             .items_start()
             .gap(px(8.0))
@@ -163,7 +166,7 @@ impl GitPaneel {
                     .gap(px(t::GAP))
                     .child(div().flex_1().min_w_0().whitespace_normal().line_clamp(3).child(fout.kort()))
                     .when(welke != Welke::Gh && self.map != Map::Fout, |d| {
-                        d.child(kruis("fout-weg", th).on_click(cx.listener(move |p, _, _, cx| {
+                        d.child(kruis(th, "fout-weg").on_click(cx.listener(move |p, _, _, cx| {
                             *p.melding(welke) = None;
                             cx.notify();
                         })))
@@ -195,7 +198,8 @@ impl GitPaneel {
         }
         let eigenaar = self.eigenaars.get(self.eigenaar).cloned()?;
         let vrij = self.bezig.is_none();
-        let knop = if vrij { crate::venster::knop_vak(th) } else { crate::venster::knop_uit(th) };
+        let woord = taal::t("Op GitHub", "To GitHub");
+        let knop = if vrij { knop(th, "op-github", woord) } else { crate::venster::knop_uit(th).id("op-github").child(woord) };
         Some(
             rij(th)
                 .child(
@@ -210,17 +214,16 @@ impl GitPaneel {
                         .px(px(8.0))
                         .ml(px(-8.0))
                         .when(self.eigenaars.len() > 1 && vrij, |d| {
-                            d.hover(|d| d.bg(rgb(th.sel))).on_click(cx.listener(|p, _, _, cx| {
+                            let naam = format!("{} {eigenaar}", taal::t("eigenaar", "owner"));
+                            d.hover(|d| d.bg(rgb(th.sel))).bedien(Role::Button, naam, th).on_click(cx.listener(|p, _, _, cx| {
                                 p.eigenaar = (p.eigenaar + 1) % p.eigenaars.len().max(1);
                                 cx.notify();
                             }))
                         })
-                        .child(div().flex_1().min_w_0().truncate().child(eigenaar)),
+                        .child(div().flex_1().min_w_0().truncate().child(eigenaar.clone())),
                 )
                 .child(
-                    knop.id("op-github")
-                        .child(taal::t("Op GitHub", "To GitHub"))
-                        .when(vrij, |d| d.on_click(cx.listener(|p, _, window, cx| p.doe(Actie::OpGithub, String::new(), window, cx)))),
+                    knop.when(vrij, |d| d.on_click(cx.listener(|p, _, window, cx| p.doe(Actie::OpGithub, String::new(), window, cx)))),
                 )
                 .into_any_element(),
         )
@@ -256,7 +259,7 @@ impl GitPaneel {
         let vak = || div().flex().flex_col().items_start().w_full().flex_1().min_h_0().gap(px(t::GAP)).p(px(t::PAD));
         let regel = |s: &'static str| div().text_color(rgb(th.mute)).child(s);
         let vrij = self.bezig.is_none();
-        let knop = |id: &'static str, woord: String| if vrij { crate::venster::knop_vak(th).id(id).child(woord) } else { crate::venster::knop_uit(th).id(id).child(woord) };
+        let knop = |id: &'static str, woord: String| if vrij { knop(th, id, woord) } else { crate::venster::knop_uit(th).id(id).child(woord) };
         let vak = match (self.map, self.repo()) {
             (Map::Onbekend, _) => vak(),
             (Map::GeenGit, _) => vak().child(regel(taal::t("Git ontbreekt", "Git is missing"))).child(
@@ -283,8 +286,7 @@ impl GitPaneel {
     }
 }
 
-/// Een kruisje dat iets sluit.
-pub(super) fn kruis(id: &'static str, th: &Thema) -> Stateful<Div> {
-    let ink = th.ink;
-    div().id(id).flex().flex_none().justify_center().w(px(t::ICOON)).text_color(rgb(th.mute)).hover(move |d| d.text_color(rgb(ink))).child("×")
+/// Het kruisje van het paneel, zo breed als een icoon.
+pub(super) fn kruis(th: &Thema, id: &'static str) -> Stateful<Div> {
+    crate::toegankelijk::kruis(th, id).w(px(t::ICOON))
 }

@@ -37,7 +37,8 @@ use crate::opslag::slot;
 use crate::status::Gelezen;
 use crate::taal::t;
 use crate::thema::{self, Thema};
-use crate::venster::{knop_vak, menuvak};
+use crate::toegankelijk::{knop, veld_naam};
+use crate::venster::menuvak;
 use invoer::{Toets, muis_bytes, plak_bytes, sleep_bytes, tekst_bytes, toets, vraagt_muis, vraagt_slepen, wiel_bytes};
 use link::{Link, link_at};
 use shell::Proxy;
@@ -151,6 +152,8 @@ pub struct TerminalView {
     /// Leeg als de terminal niet is gestart.
     pty: Option<EventLoopSender>,
     pub focus: FocusHandle,
+    /// Hoe deze terminal heet voor een schermlezer. Dat weet het venster: de titel en de status.
+    pub naam: SharedString,
     /// De titel die het programma zet, leeg tot het dat doet.
     pub title: String,
     /// Het pid van de shell die het programma start. Leeg als de terminal niet is gestart.
@@ -202,6 +205,7 @@ impl TerminalView {
             term: Arc::new(FairMutex::new(Term::new(config(), &Grid { cols: 100, rows: 30 }, Proxy::new(flume::unbounded().0)))),
             pty: None,
             focus: cx.focus_handle(),
+            naam: "terminal".into(),
             title: String::new(),
             pid: None,
             kenmerk,
@@ -484,7 +488,11 @@ impl TerminalView {
     /// Opent het zoekveld, of zet de cursor er weer in.
     fn open_zoek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.zoek.is_none() {
-            let invoer = cx.new(|cx| InputState::new(window, cx));
+            let invoer = cx.new(|cx| {
+                let mut invoer = InputState::new(window, cx);
+                invoer.set_accessibility(veld_naam(t("zoek in terminal", "find in terminal")));
+                invoer
+            });
             let volg = cx.subscribe_in(&invoer, window, |view, _, event, _, cx| match event {
                 InputEvent::Change => view.zoek_verder(None, cx),
                 // Enter gaat omhoog, naar wat er eerder stond; Shift-Enter weer omlaag.
@@ -713,7 +721,13 @@ impl Render for TerminalView {
         let in_wording = self.in_wording.clone();
         let slepen = self.slepen.then(|| cx.weak_entity());
         let (view, focus) = (cx.entity(), self.focus.clone());
+        // De tekst in beeld, alleen als er een schermlezer meekijkt: elk beeld opnieuw lezen kost tijd.
+        let tekst = window.is_a11y_active().then(|| zichtbare_tekst(&self.term.lock()));
         let vlak = div()
+            .id("terminal")
+            .role(Role::Terminal)
+            .aria_label(self.naam.clone())
+            .when_some(tekst, |d, tekst| d.aria_value(tekst))
             .flex_1()
             .min_h_0()
             .w_full()
@@ -768,7 +782,7 @@ impl Render for TerminalView {
 fn eindregel(einde: &Einde, th: &Thema, cx: &mut Context<TerminalView>) -> impl IntoElement {
     let staat = match einde.code {
         Some(code) => format!("{} {code}", t("gestopt met code", "stopped with code")),
-        None => t("niet gestart", "not started").into(),
+        None => t("niet gestart", "not started").to_string(),
     };
     div()
         .flex()
@@ -779,15 +793,13 @@ fn eindregel(einde: &Einde, th: &Thema, cx: &mut Context<TerminalView>) -> impl 
         .px(px(thema::TAB_PAD))
         .border_t(px(thema::LIJN))
         .border_color(rgb(th.line))
-        .child(div().flex_1().text_color(rgb(th.mute)).child(staat))
-        .child(knop_vak(th).id("opnieuw").child(t("opnieuw", "restart")).on_click(cx.listener(|view, _, window, cx| {
+        .child(div().id("einde").role(Role::Status).aria_label(staat.clone()).flex_1().text_color(rgb(th.mute)).child(staat))
+        .child(knop(th, "opnieuw", t("opnieuw", "restart")).on_click(cx.listener(|view, _, window, cx| {
             view.opnieuw(cx);
             window.focus(&view.focus, cx);
         })))
         .child(
-            knop_vak(th)
-                .id("sluiten")
-                .child(t("sluiten", "close"))
+            knop(th, "sluiten", t("sluiten", "close"))
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalEvent::Gestopt))),
         )
 }
@@ -894,6 +906,13 @@ fn blijft_staan(commando: &str, code: i32, duur: Duration, getypt: bool) -> bool
     const ZELF: [i32; 4] = [0, 128 + libc::SIGHUP, 128 + libc::SIGINT, 128 + libc::SIGTERM];
     let meteen = duur < METEEN && !getypt;
     meteen || (!commando.is_empty() && !ZELF.contains(&code))
+}
+
+/// De regels die in beeld zijn, zonder de lege onderaan.
+fn zichtbare_tekst<T: EventListener>(term: &Term<T>) -> String {
+    let boven = -(term.grid().display_offset() as i32);
+    let eind = CellPoint::new(Line(boven + term.screen_lines() as i32 - 1), term.last_column());
+    term.bounds_to_string(CellPoint::new(Line(boven), Column(0)), eind).trim_end().to_string()
 }
 
 /// Zoekt `tekst` en kiest wat er gevonden is: zonder `kant` het laatste, anders het volgende vanaf wat

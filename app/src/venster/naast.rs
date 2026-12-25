@@ -77,14 +77,10 @@ impl Jera {
     pub(super) fn panelen(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let gekozen = tab.sessies.get(tab.gekozen)?;
         let vak = || div().relative().flex_1().min_w_0().h_full();
-        // De terminal zelf heeft geen naam: die weet alleen het venster.
-        let terminal = |sessie: &Sessie| {
-            div()
-                .id(("terminal", sessie.id))
-                .role(Role::Group)
-                .aria_label(format!("terminal, {}, {}", titel(sessie, cx), sessie.status.woord()))
-                .size_full()
-                .child(sessie.terminal.clone())
+        let mut terminal = |sessie: &Sessie| {
+            let naam = format!("terminal, {}, {}", titel(sessie, cx), sessie.status.gezegd());
+            sessie.terminal.update(cx, |terminal, _| terminal.naam = naam.into());
+            div().size_full().child(sessie.terminal.clone())
         };
         let Some(naast) = tab.naast_sessie() else {
             let id = gekozen.id;
@@ -96,7 +92,7 @@ impl Jera {
         };
         let (l, r) = if tab.naast_links { (naast, gekozen) } else { (gekozen, naast) };
         let (terminal_l, terminal_r) = (terminal(l), terminal(r));
-        let mut paneel = |sessie: &Sessie, terminal: Stateful<Div>, links: bool| {
+        let mut paneel = |sessie: &Sessie, terminal: Div, links: bool| {
             let id = sessie.id;
             let actief = id == gekozen.id;
             div()
@@ -152,7 +148,7 @@ impl Jera {
             .child(icoon(sessie.status, ("paneeldraai", id), th))
             .child(div().flex_1().min_w_0().truncate().child(titel(sessie, cx)))
             .child(
-                tekenknop(("paneel-sluit", id), "×", format!("{} {}", titel(sessie, cx), t("uit beeld", "hide")), th)
+                tekenknop(th, ("paneel-sluit", id), "×", format!("{} {}", titel(sessie, cx), t("uit beeld", "hide")))
                     .bereikbaar(th)
                     .on_click(cx.listener(move |this, _, window, cx| this.sluit_paneel(id, window, cx))),
             )

@@ -1,7 +1,10 @@
 //! Wat het paneel kan doen, en het menu van een branch.
 
+use gpui_kit::base::FocusTrapElement;
+
 use super::*;
 use crate::git::Weg;
+use crate::instellingen::NaarTerminal;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Actie {
@@ -62,7 +65,7 @@ impl Actie {
     }
 }
 
-fn bestanden(n: u32) -> String {
+pub(super) fn bestanden(n: u32) -> String {
     format!("{n} {}", if n == 1 { taal::t("bestand", "file") } else { taal::t("bestanden", "files") })
 }
 
@@ -114,9 +117,36 @@ fn weg(b: &Branch) -> Weg {
 }
 
 impl GitPaneel {
-    fn sluit_menu(&mut self, cx: &mut Context<Self>) {
+    /// Opent het menu van een branch en geeft het de focus; na een toets staat die op de eerste regel.
+    pub(super) fn open_menu(&mut self, naam: String, plek: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_terug = window.focused(cx);
+        self.menu = Some((naam, plek));
+        window.focus(&self.menu_focus, cx);
+        if window.last_input_was_keyboard() {
+            // na dit beeld, want nu staan de regels er nog niet
+            cx.defer_in(window, |p, window, cx| _ = stap_in(&p.menu_focus, false, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Sluit het menu. De focus gaat terug naar wat hem had, tenzij iets anders hem al pakte.
+    pub(super) fn sluit_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(terug) = self.menu_terug.take().filter(|_| self.menu_focus.contains_focused(window, cx)) {
+            window.focus(&terug, cx);
+        }
         self.menu = None;
         cx.notify();
+    }
+
+    fn menu_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match e.keystroke.key.as_str() {
+            "escape" => self.sluit_menu(window, cx),
+            "up" => _ = stap_in(&self.menu_focus, true, window, cx),
+            "down" => _ = stap_in(&self.menu_focus, false, window, cx),
+            toets @ ("home" | "end") => while stap_in(&self.menu_focus, toets == "home", window, cx) {},
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 
     /// Wat er voor een actie moet gebeuren, en welke actie daarop volgt als het lukt.
@@ -166,11 +196,20 @@ impl GitPaneel {
         let repo = self.repo()?;
         let b = repo.branches.iter().find(|b| b.naam == naam)?;
         let regel = |id: &'static str| div().id(id).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
-        let mut vak = crate::venster::menuvak(th).id("branchmenu").min_w(px(200.0)).max_w(px(320.0)).on_mouse_down_out(cx.listener(|p, _, _, cx| {
-            if p.bezig.is_none() {
-                p.sluit_menu(cx);
-            }
-        }));
+        let mut vak = crate::venster::menuvak(th).id("branchmenu").min_w(px(200.0)).max_w(px(320.0))
+            .role(Role::Menu)
+            .aria_label(naam.clone())
+            .on_key_down(cx.listener(Self::menu_toets))
+            // ⌘J gaat naar de terminal; het menu blijft dan niet staan
+            .on_action(cx.listener(|p, _: &NaarTerminal, window, cx| {
+                p.sluit_menu(window, cx);
+                cx.propagate();
+            }))
+            .on_mouse_down_out(cx.listener(|p, _, window, cx| {
+                if p.bezig.is_none() {
+                    p.sluit_menu(window, cx);
+                }
+            }));
         // in de graaf past een lange naam niet
         if kort(&naam) != naam {
             // een naam zonder spaties breekt niet vanzelf af
@@ -197,15 +236,16 @@ impl GitPaneel {
                 regel(id)
                     .text_color(rgb(if !kan { th.mute } else if gevaarlijk { th.bad } else { th.ink }))
                     .child(div().flex_1().child(woord))
-                    .child(div().text_color(rgb(th.mute)).child(rechts))
+                    .child(div().text_color(rgb(th.mute)).child(rechts.clone()))
                     .when(kan, |d| {
-                        d.hover(|d| d.bg(rgb(th.sel))).on_click(cx.listener(move |p, _, window, cx| match actie {
+                        let naam = if rechts.is_empty() { woord.to_string() } else { format!("{woord}, {rechts}") };
+                        d.hover(|d| d.bg(rgb(th.sel))).bedien(Role::MenuItem, naam, th).on_click(cx.listener(move |p, _, window, cx| match actie {
                             Actie::Commit { .. } => p.open_commit(tak.clone(), window, cx),
                             _ => p.doe(actie, tak.clone(), window, cx),
                         }))
                     }),
             );
         }
-        Some(deferred(anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(vak)).with_priority(1).into_any_element())
+        Some(deferred(anchored().position(plek).snap_to_window_with_margin(px(8.0)).child(vak.focus_trap("branchmenu-focus", &self.menu_focus))).with_priority(1).into_any_element())
     }
 }

@@ -193,6 +193,7 @@ impl Jera {
         let vooraf = if stap == Stap::Login { klaar::CLAUDE_IN_PATH } else { "" };
         let commando = stap.commando();
         let terminal = cx.new(|cx| TerminalView::new(crate::thuis(), &format!("{vooraf}echo '$ {commando}'; {commando}"), cx));
+        terminal.update(cx, |terminal, _| terminal.naam = format!("terminal, {commando}").into());
         cx.subscribe(&terminal, |this, terminal, event, cx| {
             let Some(hulp) = this.start.hulp.as_mut().filter(|hulp| hulp.terminal == terminal) else { return };
             match event {
@@ -232,7 +233,7 @@ impl Jera {
         let hulp = self.start.hulp.as_ref();
         let bezig = |stap| hulp.is_some_and(|hulp| hulp.stap == stap && !hulp.nagekeken);
         let mislukt = |stap| hulp.is_some_and(|hulp| hulp.stap == stap && hulp.nagekeken);
-        let stap_regel = |naam: &'static str, stap: Stap, woorden: [&'static str; 3], knop: &'static str| {
+        let stap_regel = |naam: &'static str, stap: Stap, woorden: [&'static str; 3], doe: &'static str| {
             let [er, ontbreekt, loopt] = woorden;
             let (beeld, staat) = match stap.stand(&klaar) {
                 _ if bezig(stap) => (Status::Bezig, loopt),
@@ -243,10 +244,10 @@ impl Jera {
                 Er::Ontbreekt if mislukt(stap) => (Status::Idle, t("niet gelukt", "did not work")),
                 Er::Ontbreekt => (Status::Idle, ontbreekt),
             };
-            let woord = if mislukt(stap) { t("Opnieuw", "Retry") } else { knop };
+            let woord = if mislukt(stap) { t("Opnieuw", "Retry") } else { doe };
             let kan = !hulp.is_some_and(|hulp| !hulp.af);
             let knop = (stap.stand(&klaar) == Er::Ontbreekt && !bezig(stap)).then(|| match kan {
-                true => self::knop(naam, woord, th)
+                true => knop(th, naam, woord)
                     .aria_label(format!("{woord} {naam}"))
                     .on_click(cx.listener(move |this, _, window, cx| this.doe_stap(stap, window, cx)))
                     .into_any_element(),
@@ -271,16 +272,16 @@ impl Jera {
                 let root = tab.root.clone();
                 let starten = klaar.claude != Er::Ontbreekt && tab.sessies.is_empty();
                 let knop = starten.then(|| {
-                    knop("eerste-sessie", t("Sessie starten", "Start session"), th)
+                    knop(th, "eerste-sessie", t("Sessie starten", "Start session"))
                         .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx)))
                         .into_any_element()
                 });
                 regel("project", Status::NetKlaar, naam(&tab.root).into(), knop.into_iter().collect(), th)
             }
             None => {
-                let openen = knop("eerste-openen", t("Openen", "Open"), th)
+                let openen = knop(th, "eerste-openen", t("Openen", "Open"))
                     .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)));
-                let nieuw = knop("eerste-nieuw", t("Nieuw project", "New project"), th)
+                let nieuw = knop(th, "eerste-nieuw", t("Nieuw project", "New project"))
                     .on_click(cx.listener(|this, _, window, cx| this.toon_openen(true, window, cx)));
                 let knoppen = vec![openen.into_any_element(), nieuw.into_any_element()];
                 regel("project", Status::Idle, t("niet geopend", "not opened").into(), knoppen, th)
@@ -306,8 +307,7 @@ impl Jera {
                         .text_color(rgb(th.mute))
                         .child(div().flex_1().min_w_0().truncate().child(hulp.stap.commando()))
                         .child(
-                            tekenknop("hulp-sluit", "×", t("sluiten", "close"), th)
-                                .bereikbaar(th)
+                            kruis(th, "hulp-sluit")
                                 .on_click(cx.listener(|this, _, _, cx| this.sluit_hulp(cx))),
                         ),
                 )

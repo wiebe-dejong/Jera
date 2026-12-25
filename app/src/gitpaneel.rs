@@ -24,6 +24,7 @@ use crate::openen::GitHub;
 use crate::opslag::slot;
 use crate::taal;
 use crate::thema::{self as t, Thema};
+use crate::toegankelijk::{Bedien, knop, Rol, ring, rol, stap_in, zichtbaar};
 
 mod commit;
 mod indeling;
@@ -108,8 +109,16 @@ pub struct GitPaneel {
     ophaal_fout: Option<Melding>,
     /// Claude is bezig in deze repo: dan geen checkout, want die verandert de bestanden onder Claude.
     claude_bezig: bool,
+    /// Hoe breed de graaf in beeld is, en hoe hoog.
+    maat: Rc<Cell<Size<Pixels>>>,
+    /// De graaf is voor Tab één halte; de pijlen kiezen erin wat Enter aanklikt.
+    focus: FocusHandle,
+    gekozen: Option<Klik>,
     /// Het menu van een branch: de naam en waar ik klikte.
     menu: Option<(String, Point<Pixels>)>,
+    menu_focus: FocusHandle,
+    /// Wat de focus had voor het menu openging.
+    menu_terug: Option<FocusHandle>,
     /// De commit view, zolang hij open is: dan staat hij op de plek van de graaf.
     commit: Option<commit::CommitView>,
     /// Wat Jera nu doet, zoals "pushen feat/x".
@@ -118,7 +127,7 @@ pub struct GitPaneel {
 }
 
 impl GitPaneel {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: PathBuf, cx: &App) -> Self {
         Self {
             root,
             lezer: Arc::default(),
@@ -143,7 +152,12 @@ impl GitPaneel {
             haalt_op: false,
             ophaal_fout: None,
             claude_bezig: false,
+            maat: Rc::default(),
+            focus: cx.focus_handle().tab_stop(true),
+            gekozen: None,
             menu: None,
+            menu_focus: cx.focus_handle(),
+            menu_terug: None,
             commit: None,
             bezig: None,
             fout: None,
@@ -180,8 +194,7 @@ impl GitPaneel {
         let woord = actie.bezig();
         self.bezig = Some(if naam.is_empty() || !actie.van_een_branch() { woord.to_string() } else { format!("{woord} {}", kort(&naam)) });
         self.fout = None;
-        self.menu = None;
-        cx.notify();
+        self.sluit_menu(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let uitkomst = cx.background_executor().spawn(async move { veilig(taak) }).await;
             let _ = this.update_in(cx, |p, window, cx| {
@@ -381,19 +394,118 @@ impl GitPaneel {
                 self.deel_in();
             }
             Klik::UpdateAlles => self.doe(Actie::UpdateAlles, String::new(), window, cx),
-            Klik::Branch(naam) => self.menu = Some((naam, plek)),
+            Klik::Branch(naam) => self.open_menu(naam, plek, window, cx),
             // een klik op het open bolletje opent meteen de commit view
             Klik::Commit(naam) => self.open_commit(naam, window, cx),
         }
     }
 
+    /// De toetsen van de graaf: de pijlen kiezen, Enter en spatie klikken op wat gekozen is, en PageUp en PageDown
+    /// schuiven door de tijd.
+    fn graaf_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let toets = e.keystroke.key.as_str();
+        if e.keystroke.modifiers.modified() {
+            return;
+        }
+        let gekozen = {
+            let doelen = self.doelen.borrow();
+            let volgorde = volgorde(&doelen);
+            let nu = volgorde.iter().position(|&i| Some(&doelen[i].klik) == self.gekozen.as_ref()).unwrap_or(0);
+            match toets {
+                "enter" | "space" => volgorde.get(nu).map(|&i| (&doelen[i], true)),
+                _ => stap(&doelen, &volgorde, nu, toets).map(|plek| (&doelen[volgorde[plek]], false)),
+            }
+            .map(|(doel, klik)| (doel.klik.clone(), doel.x, doel.y, klik))
+        };
+        let maat = self.maat.get();
+        match (gekozen, rol(&e.keystroke, maat.height)) {
+            (Some((klik, x, y, true)), _) => {
+                if self.bezig.is_none() {
+                    self.fout = None;
+                }
+                self.gekozen = Some(klik.clone());
+                self.klik(klik, self.oorsprong.get() + point(px(x), px(y)), window, cx);
+            }
+            (Some((klik, x, ..)), _) => {
+                self.gekozen = Some(klik);
+                // in een smal paneel ligt een deel achter de rand
+                let ruim = f32::from(maat.width) - LW;
+                self.opzij.set(self.opzij.get().clamp((x - ruim).max(0.0), (x - LW).max(0.0)));
+            }
+            (None, Some(Rol::Op(y))) => self.schuif.set((self.schuif.get() + y).max(0.0)),
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Hoe een doel in de graaf heet voor een schermlezer.
+    fn doel_naam(ind: &Indeling, staat: &Staat, doel: &Doel) -> String {
+        let repo = &ind.repo;
+        let branch = |naam: &str| repo.branches.iter().find(|b| b.naam == naam);
+        match &doel.klik {
+            Klik::Branch(naam) => {
+                let Some(b) = branch(naam) else { return naam.clone() };
+                let (voor, achter) = b.origin.as_ref().map_or((0, 0), |o| (o.ahead, o.behind));
+                let delen = [
+                    b.hier.then(|| taal::t("uitgecheckt", "checked out").to_string()),
+                    (b.wijzigingen > 0).then(|| menu::bestanden(b.wijzigingen)),
+                    (voor > 0).then(|| format!("{voor} {}", taal::t("te pushen", "to push"))),
+                    (achter > 0).then(|| format!("{achter} {}", taal::t("te halen", "to pull"))),
+                ];
+                std::iter::once(naam.clone()).chain(delen.into_iter().flatten()).collect::<Vec<_>>().join(", ")
+            }
+            Klik::Commit(naam) => format!("commit, {naam}, {}", menu::bestanden(branch(naam).map_or(0, |b| b.wijzigingen))),
+            Klik::Groep(_) => {
+                let naam = doel.lijn.map(|i| ind.branch(i).naam.clone()).unwrap_or_default();
+                format!("commits, {naam}")
+            }
+            klik => {
+                let knoppen = knoppen(repo, staat, ind.verborgen);
+                knoppen.into_iter().find(|(_, k)| k == klik).map(|(woord, _)| woord.trim_end_matches([' ', '▾', '▸']).to_string()).unwrap_or_default()
+            }
+        }
+    }
+
+    /// Over de tekening heen: de ring om wat gekozen is, en voor een schermlezer elk doel met zijn naam. Een klik van de
+    /// schermlezer komt als muisklik bij de graaf.
+    #[allow(clippy::too_many_arguments)]
+    fn over_graaf(ind: &Indeling, staat: &Staat, doelen: &[Doel], gekozen: Option<&Klik>, ring_om: bool, opzij: f32, th: &Thema, window: &Window) -> AnyElement {
+        let lezer = window.is_a11y_active();
+        if !lezer && !ring_om {
+            return Empty.into_any_element();
+        }
+        let volgorde = volgorde(doelen);
+        let nu = volgorde.iter().position(|&i| Some(&doelen[i].klik) == gekozen).unwrap_or(0);
+        let vakken = volgorde.iter().enumerate().filter(|(plek, _)| lezer || ring_om && *plek == nu).map(|(plek, &i)| {
+            let doel = &doelen[i];
+            let vak = div().absolute().left(px(doel.x - doel.rx - opzij)).top(px(doel.y - doel.ry)).w(px(2.0 * doel.rx)).h(px(2.0 * doel.ry));
+            let vak = if ring_om && plek == nu { ring(vak, th) } else { vak };
+            let vak = vak.id(("doel", plek)).role(Role::Button).aria_label(Self::doel_naam(ind, staat, doel));
+            let vak = match &doel.klik {
+                Klik::Groep(key) => vak.aria_expanded(staat.open.contains(key)),
+                Klik::Agents => vak.aria_expanded(staat.agents),
+                Klik::Meer => vak.aria_expanded(staat.alles),
+                _ => vak,
+            };
+            if plek == nu { vak.aria_active_descendant() } else { vak }
+        });
+        div().relative().size_full().children(vakken.collect::<Vec<_>>()).into_any_element()
+    }
+
     /// De branches als graaf.
-    fn graaf(&mut self, ind: Rc<Indeling>, th: &'static Thema, cx: &mut Context<Self>) -> AnyElement {
+    fn graaf(&mut self, ind: Rc<Indeling>, th: &'static Thema, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let staat = self.staat.clone();
         let (oorsprong, doelen, paneel) = (self.oorsprong.clone(), self.doelen.clone(), cx.weak_entity());
-        let (schuif, opzij) = (self.schuif.clone(), self.opzij.clone());
+        let (schuif, opzij, maat) = (self.schuif.clone(), self.opzij.clone(), self.maat.clone());
+        let (gekozen, ring_om) = (self.gekozen.clone(), zichtbaar(&self.focus, window));
         div()
             .id("git-paneel")
+            .role(Role::Group)
+            .aria_label("git")
+            .track_focus(&self.focus)
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .on_key_down(cx.listener(Self::graaf_toets))
             .w_full()
             .flex_1()
             .min_h_0()
@@ -424,17 +536,23 @@ impl GitPaneel {
             )
             .child(
                 canvas(
-                    |_, _, _| (),
-                    move |vak, _, window, cx| {
+                    move |vak, window, cx| {
                         // in een smaller paneel houdt de graaf zijn breedte: de rest ligt achter de rand
                         let breed = px(ind.breed).max(vak.size.width);
                         opzij.set(opzij.get().min(f32::from(breed - vak.size.width)));
                         let bounds = Bounds::new(point(vak.left() - px(opzij.get()), vak.top()), size(breed, vak.size.height));
                         oorsprong.set(bounds.origin);
+                        maat.set(vak.size);
                         let rand = opzij.get() + f32::from(vak.size.width);
                         let tek = teken(&ind, &staat, schuif.get(), f32::from(breed), rand, f32::from(bounds.size.height), th);
-                        verf(&tek, bounds, th, window, cx);
                         schuif.set(tek.schuif);
+                        let mut over = Self::over_graaf(&ind, &staat, &tek.doelen, gekozen.as_ref(), ring_om, opzij.get(), th, window);
+                        over.prepaint_as_root(vak.origin, vak.size.into(), window, cx);
+                        (bounds, tek, over)
+                    },
+                    move |_, (bounds, tek, mut over), window, cx| {
+                        verf(&tek, bounds, th, window, cx);
+                        over.paint(window, cx);
                         *doelen.borrow_mut() = tek.doelen;
                         if tek.lees_verder {
                             let _ = paneel.update(cx, |p, cx| p.lees_verder(cx));
@@ -464,7 +582,7 @@ impl Render for GitPaneel {
         let melding = self.melding_vak(th, cx);
         let inhoud = match (self.commit_vak(th, cx), self.ind.clone()) {
             (Some(vak), _) => vak,
-            (None, Some(ind)) if !ind.l.is_empty() => self.graaf(ind, th, cx),
+            (None, Some(ind)) if !ind.l.is_empty() => self.graaf(ind, th, window, cx),
             _ => self.leeg_vak(th, cx),
         };
         div().flex().flex_col().h_full().children(rijen).children(melding).child(inhoud).children(self.menu_vak(th, cx))

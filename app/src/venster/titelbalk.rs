@@ -185,7 +185,7 @@ impl Jera {
 /// De naam van een tab voor schermlezers, met de dringendste status van haar sessies.
 fn met_status(naam: String, status: Option<Status>) -> String {
     match status {
-        Some(status) => format!("{naam}, {}", status.woord()),
+        Some(status) => format!("{naam}, {}", status.gezegd()),
         None => naam,
     }
 }

@@ -45,12 +45,14 @@ pub fn open(cx: &mut App) {
 type Groep = (&'static str, Vec<(&'static str, &'static str)>);
 
 /// Per groep wat het doet en de toets. Die in `instellingen::init` en `documenten::init` horen hier ook.
-fn groepen() -> [Groep; 4] {
+fn groepen() -> [Groep; 5] {
     [
         ("Jera", vec![
             (t("Openen", "Open"), "⌘O"),
             (t("Nieuw project", "New project"), "⌘N"),
             (t("Verberg Jera", "Hide Jera"), "⌘H"),
+            (t("Verberg andere", "Hide others"), "⌥⌘H"),
+            (t("Minimaliseer", "Minimize"), "⌘M"),
             (t("Stop Jera", "Quit Jera"), "⌘Q"),
         ]),
         (t("Weergave", "View"), vec![
@@ -59,6 +61,17 @@ fn groepen() -> [Groep; 4] {
             (t("Poorten", "Ports"), "⇧⌘P"),
             (t("Schermvullende weergave", "Full screen"), "⌃⌘F"),
             (t("Naar terminal en terug", "To terminal and back"), "⌘J"),
+        ]),
+        // Wat `venster/toetsenbord.rs` doet zodra de focus niet in de terminal staat.
+        (t("Buiten de terminal", "Outside the terminal"), vec![
+            (t("Volgend onderdeel, vorig onderdeel", "Next item, previous item"), "⇥  ⇧⇥"),
+            (t("Door een lijst", "Through a list"), "↑  ↓"),
+            (t("Openklappen, dichtklappen", "Expand, collapse"), "→  ←"),
+            (t("Kiezen", "Choose"), "↩"),
+            (t("Menu van een regel", "Menu of a row"), "⌃↩"),
+            (t("Sessie verplaatsen", "Move session"), "⌥↑  ⌥↓"),
+            (t("Tab van een project sluiten", "Close project tab"), "⌫"),
+            (t("Sluiten, of terug naar de terminal", "Close, or back to the terminal"), "esc"),
         ]),
         ("Terminal", vec![
             (t("Kopiëren", "Copy"), "⌘C"),

@@ -24,6 +24,7 @@ impl Jera {
     /// wat Jera weet, met dat woord ervoor, zie `test_staat`.
     /// "opnieuw woord" drukt op Enter en print die staat anderhalve seconde later.
     /// "stil" doet alsof macOS om minder beweging vraagt.
+    /// "kaartje pad pad" toont het kaartje met die paden, zonder het klembord aan te raken.
     /// "update ..." toont een staat van de updater, zie `test_stap` in `update_regel.rs`.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -105,6 +106,7 @@ impl Jera {
                 .detach();
             }
             _ if stap.starts_with("staat ") => eprintln!("staat {}: {}", &stap[6..], self.test_staat()),
+            _ if stap.starts_with("kaartje ") => self.gekopieerd = stap[8..].split(' ').map(str::to_string).collect(),
             _ if stap.starts_with("map ") => {
                 let map = PathBuf::from(&stap[4..]);
                 self.openen.update(cx, |_, cx| cx.emit(OpenenEvent::Gekozen(map)));
