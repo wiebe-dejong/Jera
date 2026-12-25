@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    base::text::{TextView, TextViewStyle},
+    base::text::{TextView, TextViewState, TextViewStyle},
     *,
 };
 
@@ -12,12 +12,12 @@ use crate::thema::{self as t, Thema};
 /// Zo breed wordt de tekst hoogstens; daarbuiten blijft het venster leeg.
 pub(super) const BREED: f32 = 760.0;
 
-pub(super) fn toon(id: usize, tekst: SharedString, pad: &Path, th: &Thema, window: &Window) -> AnyElement {
+pub(super) fn toon(tekst: &Entity<TextViewState>, pad: &Path, th: &Thema, window: &Window) -> AnyElement {
     let map = pad.parent().map(Path::to_path_buf).unwrap_or_default();
     let beeld_map = map.clone();
     let mute = th.mute;
     let marge = ((window.viewport_size().width - px(BREED)) / 2.0).max(px(32.0));
-    TextView::markdown(("md", id), tekst)
+    TextView::new(tekst)
         .style(stijl(th))
         .selectable(true)
         .scrollable(true)

@@ -20,15 +20,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use gpui_kit::{prelude::FluentBuilder, *};
+use gpui_kit::{base::text::TextViewState, prelude::FluentBuilder, *};
 
 use crate::bestandsicoon;
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
+use crate::toegankelijk::{Bedien, Rol, andere_tab, ring, rol, schuif, schuif_lijst, zichtbaar};
 use crate::venster::{lijn, naam, tab_vak};
 use bewerk::{Bewerk, Vraag};
 
-actions!(documenten, [SluitTab, VorigeTab, VolgendeTab, Bewaar]);
+actions!(documenten, [SluitTab, VorigeTab, VolgendeTab, Bewaar, Wissel]);
 
 /// Zo vaak kijkt het venster of een open bestand op schijf veranderde.
 const KIJK_ELKE: Duration = Duration::from_millis(500);
@@ -85,6 +86,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-shift-[", VorigeTab, Some("Documenten")),
         KeyBinding::new("cmd-shift-]", VolgendeTab, Some("Documenten")),
         KeyBinding::new("cmd-s", Bewaar, Some("Documenten")),
+        KeyBinding::new("cmd-e", Wissel, Some("Documenten")),
     ]);
 }
 
@@ -151,8 +153,16 @@ pub struct Documenten {
     tabs: Vec<Doc>,
     actief: usize,
     volgende_id: usize,
+    /// De inhoud onder de tabs.
     focus: FocusHandle,
     vraag: Option<Vraag>,
+    /// De rij tabs.
+    tab_focus: FocusHandle,
+    /// De inhoud kreeg de focus zonder Tab: dan staat er geen rand omheen.
+    stil: bool,
+    tabs_rol: ScrollHandle,
+    /// De plek van de actieve tab waarvoor de tabs geschoven zijn, zie `tab_in_beeld`.
+    tab_plek: Option<Bounds<Pixels>>,
 }
 
 struct Doc {
@@ -174,12 +184,12 @@ struct Doc {
 enum Inhoud {
     Laden,
     Fout(SharedString),
-    Markdown(SharedString),
+    Markdown(Entity<TextViewState>),
     Beeld(Arc<Image>),
     Tabel(Entity<tabel::Tabel>),
     Json(Entity<json::Json>),
     Pdf(Entity<pdf::Pdf>),
-    Regels(Arc<Vec<SharedString>>),
+    Regels(Arc<Vec<SharedString>>, UniformListScrollHandle),
 }
 
 /// Wat een achtergrondtaak uit een bestand las.
@@ -278,6 +288,7 @@ impl Documenten {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
+        cx.on_blur(&focus, window, |this, _, _| this.stil = false).detach();
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(KIJK_ELKE).await;
@@ -292,16 +303,18 @@ impl Documenten {
             !docs.update(cx, |docs, cx| docs.houd_tegen(window, cx)).unwrap_or(false)
         });
         #[cfg(feature = "schermafdruk")]
-        schermafdruk(window, cx);
-        Self { tabs: Vec::new(), actief: 0, volgende_id: 0, focus, vraag: None }
+        {
+            schermafdruk(window, cx);
+            crate::toegankelijk::bewaar_boom("JERA_DOC_BOOM", window, cx);
+        }
+        Self { tabs: Vec::new(), actief: 0, volgende_id: 0, focus, vraag: None, tab_focus: cx.focus_handle(), stil: true, tabs_rol: ScrollHandle::new(), tab_plek: None }
     }
 
     /// Toont `pad`: de tab waarin het al staat, of een nieuwe achteraan.
     fn toon(&mut self, pad: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
+        self.naar_inhoud(window, cx);
         if let Some(index) = self.tabs.iter().position(|doc| doc.pad == pad) {
-            self.actief = index;
-            cx.notify();
+            self.kies(index, window, cx);
             return;
         }
         let Some(soort) = soort(&pad) else { return };
@@ -358,7 +371,7 @@ impl Documenten {
             // Weg, onleesbaar of niet meer te bewerken: dan ook geen editor met de oude tekst.
             (None, Some(_)) => {
                 doc.bewerk = None;
-                window.focus(&self.focus, cx);
+                self.naar_inhoud(window, cx);
             }
             _ => {}
         }
@@ -388,11 +401,16 @@ impl Documenten {
                 pdf.update(cx, |pdf, cx| pdf.vervang(maten, cx));
                 return;
             }
+            (Inhoud::Markdown(stand), Gelezen::Markdown(tekst)) => {
+                stand.update(cx, |stand, cx| stand.set_text(&tekst, cx));
+                return;
+            }
+            (Inhoud::Regels(_, greep), Gelezen::Regels(regels, _)) => Inhoud::Regels(Arc::new(regels), greep.clone()),
             (_, Gelezen::Fout(fout)) => Inhoud::Fout(fout.into()),
-            (_, Gelezen::Regels(regels, _)) => Inhoud::Regels(Arc::new(regels)),
-            (_, Gelezen::Markdown(tekst)) => Inhoud::Markdown(tekst.into()),
+            (_, Gelezen::Regels(regels, _)) => Inhoud::Regels(Arc::new(regels), UniformListScrollHandle::new()),
+            (_, Gelezen::Markdown(tekst)) => Inhoud::Markdown(cx.new(|cx| TextViewState::markdown(&tekst, cx))),
             (_, Gelezen::Beeld(beeld)) => Inhoud::Beeld(beeld),
-            (_, Gelezen::Tabel(bladen)) => Inhoud::Tabel(cx.new(|_| tabel::Tabel::new(bladen))),
+            (_, Gelezen::Tabel(bladen)) => Inhoud::Tabel(cx.new(|cx| tabel::Tabel::new(bladen, cx.focus_handle()))),
             (_, Gelezen::Json(waarde)) => Inhoud::Json(cx.new(|_| json::Json::new(waarde))),
             (_, Gelezen::Pdf(maten)) => Inhoud::Pdf(cx.new(|_| pdf::Pdf::new(pad, maten))),
         };
@@ -426,10 +444,81 @@ impl Documenten {
         if self.actief > index || self.actief >= self.tabs.len() {
             self.actief = self.actief.saturating_sub(1);
         }
+        self.kies(self.actief, window, cx);
+    }
+
+    fn kies(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.actief = index;
+        // Wat in de vorige tab de focus had is uit beeld.
+        match self.tabs.get(index).and_then(|doc| doc.bewerk.as_ref()).filter(|bewerk| bewerk.aan) {
+            Some(bewerk) => bewerk.focus(window, cx),
+            None => self.naar_inhoud(window, cx),
+        }
+        self.tab_plek = None;
         cx.notify();
     }
 
+    pub(super) fn naar_inhoud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stil = true;
+        window.focus(&self.focus, cx);
+    }
+
+    /// Schuift de actieve tab in beeld als hij van plek veranderde. Waar hij staat is pas na het
+    /// tekenen bekend.
+    fn tab_in_beeld(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dit = cx.weak_entity();
+        window.defer(cx, move |_, cx| {
+            let _ = dit.update(cx, |this, cx| {
+                // Een lijn en een tab wisselen elkaar af.
+                let item = 2 * this.actief + 1;
+                let plek = this.tabs_rol.bounds_for_item(item).map(|tab| Bounds { origin: tab.origin, size: size(tab.size.width, this.tabs_rol.bounds().size.width) });
+                if plek.is_some() && this.tab_plek != plek {
+                    this.tab_plek = plek;
+                    this.tabs_rol.scroll_to_item(item);
+                    cx.notify();
+                }
+            });
+        });
+    }
+
+    /// Een toets in de inhoud: kiezen in json, en anders schuiven.
+    fn toets(&mut self, toets: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(doc) = self.tabs.get(self.actief) else { return false };
+        if doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan) {
+            // Uit de editor, want daar springt Tab in. Vanaf de tab komt Tab bij de knoppen.
+            let eruit = toets.key == "escape" && !self.tab_focus.is_focused(window);
+            if eruit {
+                window.focus(&self.tab_focus, cx);
+            }
+            return eruit;
+        }
+        // Op een tab of een knop doen die een klik.
+        if matches!(toets.key.as_str(), "space" | "enter") && !self.focus.is_focused(window) {
+            return false;
+        }
+        if let Inhoud::Json(json) = &doc.inhoud {
+            if json.update(cx, |json, cx| json.toets(toets, cx)) {
+                return true;
+            }
+        }
+        let Some(rol) = rol(toets, window.viewport_size().height - px(t::H_TITELBALK)) else { return false };
+        match &doc.inhoud {
+            Inhoud::Markdown(stand) => schuif_lijst(stand.read(cx).list_state(), rol),
+            Inhoud::Pdf(pdf) => schuif_lijst(pdf.read(cx).lijst(), rol),
+            Inhoud::Json(json) => schuif(&json.read(cx).greep(), rol),
+            Inhoud::Regels(_, greep) => schuif(&greep.0.borrow().base_handle, rol),
+            Inhoud::Tabel(tabel) => match rol {
+                Rol::Opzij(_) => schuif(&tabel.read(cx).opzij, rol),
+                _ => schuif(&tabel.read(cx).greep(), rol),
+            },
+            Inhoud::Laden | Inhoud::Fout(_) | Inhoud::Beeld(_) => return false,
+        }
+        window.refresh();
+        true
+    }
+
     fn titelbalk(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+        let aantal = self.tabs.len();
         let tabs = self.tabs.iter().enumerate().map(|(index, doc)| {
             let naam = naam(&doc.pad);
             let gewijzigd = doc.gewijzigd(cx);
@@ -437,11 +526,13 @@ impl Documenten {
             let dubbel = self.tabs.iter().filter(|ander| crate::venster::naam(&ander.pad) == naam).count() > 1;
             let map = doc.pad.parent().map(crate::venster::naam).filter(|_| dubbel);
             let groep = SharedString::from(format!("doc-{index}"));
+            let stand = gewijzigd.then(|| t("niet bewaard", "not saved").to_string());
+            let voluit = [Some(naam.clone()), map.clone(), stand].into_iter().flatten().collect::<Vec<_>>().join(", ");
             tab_vak(th, index == self.actief)
                 .id(("doc", doc.id))
                 .group(groep.clone())
                 .flex_shrink(1.0)
-                .min_w(px(96.0))
+                .min_w(px(140.0))
                 .max_w(px(260.0))
                 .child(bestandsicoon::bestand(&doc.pad, th))
                 .child(div().min_w_0().truncate().child(naam))
@@ -475,10 +566,10 @@ impl Documenten {
                             this.sluit(index, window, cx);
                         })),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.actief = index;
-                    cx.notify();
-                }))
+                .tab(index == self.actief, &self.tab_focus, voluit, th)
+                .aria_position_in_set(index + 1)
+                .aria_size_of_set(aantal)
+                .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)))
         });
         let doc = self.tabs.get(self.actief);
         let pad = doc.map(|doc| doc.pad.clone());
@@ -493,6 +584,7 @@ impl Documenten {
                         .id("bewerken")
                         .flex_none()
                         .child(if bewerkt { t("lezen", "read") } else { t("bewerken", "edit") })
+                        .bedien(Role::Button, if bewerkt { t("lezen", "read") } else { t("bewerken", "edit") }, th)
                         .on_click(cx.listener(|this, _, window, cx| this.wissel(window, cx))),
                 )
             }
@@ -501,6 +593,7 @@ impl Documenten {
                     .id("in-app")
                     .flex_none()
                     .child(t("in app openen", "open in app"))
+                    .bedien(Role::Button, t("in app openen", "open in app"), th)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         if let Some(pad) = &pad {
                             cx.open_with_system(pad);
@@ -508,7 +601,7 @@ impl Documenten {
                     })),
             ),
         };
-        // Alleen als er iets te bewaren is. De klik laat de cursor in de editor staan.
+        // Alleen als er iets te bewaren is.
         let opslaan = doc.filter(|doc| doc.gewijzigd(cx)).map(|_| {
             tab_vak(th, false)
                 .id("opslaan")
@@ -516,7 +609,7 @@ impl Documenten {
                 .text_color(rgb(th.ink))
                 .font_weight(FontWeight::BOLD)
                 .child(t("opslaan", "save"))
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .bedien(Role::Button, t("opslaan", "save"), th)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.bewaar(this.actief, false, cx);
                 }))
@@ -535,6 +628,17 @@ impl Documenten {
             .child(
                 div()
                     .id("tabs")
+                    .role(Role::TabList)
+                    .aria_label(t("Documenten", "Documents"))
+                    .track_scroll(&self.tabs_rol)
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                        if let Some(index) = andere_tab(&e.keystroke, this.actief, this.tabs.len()) {
+                            this.actief = index;
+                            this.tab_plek = None;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -544,6 +648,9 @@ impl Documenten {
             )
             .children(fout.or(alleen_lezen).map(|fout| {
                 div()
+                    .id("tab-melding")
+                    .role(Role::Status)
+                    .aria_label(fout.clone())
                     .flex()
                     .flex_shrink(1.0)
                     .min_w_0()
@@ -571,6 +678,9 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
     let scroll: Option<f32> = std::env::var("JERA_DOC_SCROLL").ok().and_then(|n| n.parse().ok());
     let typ = std::env::var("JERA_DOC_TYP");
     let bewaar = std::env::var("JERA_DOC_BEWAAR").is_ok();
+    // Een toets per seconde, vanaf de vijfde.
+    let toetsen = std::env::var("JERA_DOC_TOETS").unwrap_or_default();
+    let mut toetsen: Vec<Keystroke> = toetsen.split('|').rev().filter_map(|toets| Keystroke::parse(Box::leak(toets.into())).ok()).collect();
     cx.spawn_in(window, async move |this, cx| {
         for tik in 1.. {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -578,8 +688,7 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
             let gedaan = this.update_in(cx, |docs, window, cx| {
                 if tik == 3 {
                     if let Some(tab) = tab {
-                        docs.actief = tab.min(docs.tabs.len().saturating_sub(1));
-                        cx.notify();
+                        docs.kies(tab.min(docs.tabs.len().saturating_sub(1)), window, cx);
                     }
                 }
                 if tik == 4 {
@@ -600,6 +709,13 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
                 if tik == 6 && bewaar {
                     window.dispatch_action(Box::new(Bewaar), cx);
                 }
+            });
+            if gedaan.is_err() {
+                break;
+            }
+            // Zelf tekenen: slaapt het scherm of is het venster bedekt, dan doet macOS dat niet.
+            let _ = cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
                 if let Ok(beeld) = window.render_to_image() {
                     let tijdelijk = format!("{pad}.tmp.png");
                     if beeld.save(&tijdelijk).is_ok() {
@@ -607,8 +723,8 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
                     }
                 }
             });
-            if gedaan.is_err() {
-                break;
+            if let Some(toets) = (tik >= 5).then(|| toetsen.pop()).flatten() {
+                let _ = cx.update(|window, cx| crate::testhulp::druk(toets, window, cx));
             }
         }
     })
@@ -623,6 +739,9 @@ fn gewijzigd(pad: &Path) -> Option<(SystemTime, u64)> {
 /// Eén korte regel midden in het venster, voor een fout of een leeg bestand.
 fn regel(th: &Thema, tekst: SharedString) -> AnyElement {
     div()
+        .id("melding")
+        .role(Role::Status)
+        .aria_label(tekst.clone())
         .size_full()
         .flex()
         .items_center()
@@ -637,6 +756,7 @@ fn regel(th: &Thema, tekst: SharedString) -> AnyElement {
 impl Render for Documenten {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = t::thema(window);
+        self.tab_in_beeld(window, cx);
         let doc = self.tabs.get(self.actief);
         if let Some(doc) = doc {
             window.set_window_title(&naam(&doc.pad));
@@ -645,7 +765,7 @@ impl Render for Documenten {
             (Some(bewerk), _) if bewerk.aan => bewerk.toon(doc.soort, th, window, cx),
             (_, Inhoud::Laden) => div().into_any_element(),
             (_, Inhoud::Fout(fout)) => regel(th, fout.clone()),
-            (_, Inhoud::Markdown(tekst)) => markdown::toon(doc.id, tekst.clone(), &doc.pad, th, window),
+            (_, Inhoud::Markdown(tekst)) => markdown::toon(tekst, &doc.pad, th, window),
             (_, Inhoud::Beeld(beeld)) => div()
                 .size_full()
                 .p(px(24.0))
@@ -659,20 +779,36 @@ impl Render for Documenten {
             (_, Inhoud::Tabel(tabel)) => tabel.clone().into_any_element(),
             (_, Inhoud::Json(json)) => json.clone().into_any_element(),
             (_, Inhoud::Pdf(pdf)) => pdf.clone().into_any_element(),
-            (_, Inhoud::Regels(regels)) => regels::toon(doc.id, regels),
+            (_, Inhoud::Regels(regels, greep)) => regels::toon(doc.id, regels, greep),
         });
+        let bewerkt = doc.is_some_and(|doc| doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan));
+        let naam = doc.map(|doc| naam(&doc.pad)).unwrap_or_default();
+        let inhoud = div()
+            .id("inhoud")
+            .role(Role::Document)
+            .aria_label(naam)
+            .track_focus(&self.focus.clone().tab_stop(!bewerkt))
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .children(inhoud)
+            // Over de inhoud heen, want een tabel en een pdf hebben een eigen vlak.
+            .when(!bewerkt && !self.stil && zichtbaar(&self.focus, window), |d| d.child(ring(div().absolute().inset_0(), th)));
         div()
             .key_context("Documenten")
-            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.vraag.is_none() && this.toets(&e.keystroke, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|this, _: &SluitTab, window, cx| this.sluit(this.actief, window, cx)))
-            .on_action(cx.listener(|this, _: &VorigeTab, _, cx| {
-                this.actief = (this.actief + this.tabs.len().max(1) - 1) % this.tabs.len().max(1);
-                cx.notify();
+            .on_action(cx.listener(|this, _: &VorigeTab, window, cx| {
+                this.kies((this.actief + this.tabs.len().max(1) - 1) % this.tabs.len().max(1), window, cx);
             }))
-            .on_action(cx.listener(|this, _: &VolgendeTab, _, cx| {
-                this.actief = (this.actief + 1) % this.tabs.len().max(1);
-                cx.notify();
+            .on_action(cx.listener(|this, _: &VolgendeTab, window, cx| {
+                this.kies((this.actief + 1) % this.tabs.len().max(1), window, cx);
             }))
+            .on_action(cx.listener(|this, _: &Wissel, window, cx| this.wissel(window, cx)))
             .on_action(cx.listener(|this, _: &Bewaar, _, cx| {
                 this.bewaar(this.actief, false, cx);
             }))
@@ -686,7 +822,7 @@ impl Render for Documenten {
             .line_height(relative(t::REGEL))
             .whitespace_nowrap()
             .child(self.titelbalk(th, cx))
-            .child(div().flex_1().min_h_0().children(inhoud))
+            .child(inhoud)
             .children(self.dialoog(th, cx))
     }
 }

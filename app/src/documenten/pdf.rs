@@ -129,6 +129,10 @@ impl Pdf {
         cx.notify();
     }
 
+    pub fn lijst(&self) -> &ListState {
+        &self.lijst
+    }
+
     /// De tab gaat dicht: alles uit het geheugen van de GPU.
     pub fn ruim_op(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.weg.extend(self.paginas.drain().map(|(_, beeld)| beeld));
@@ -186,6 +190,9 @@ impl Pdf {
             .pb(px(MARGE))
             .child(
                 div()
+                    .id(index)
+                    .role(Role::Image)
+                    .aria_label(format!("{} {} {} {}", t("Pagina", "Page"), index + 1, t("van", "of"), self.maten.len()))
                     .w(px(self.breed))
                     .h(px(hoog))
                     .bg(rgb(0xffffff))
