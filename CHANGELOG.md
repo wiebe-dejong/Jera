@@ -6,6 +6,16 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 ### Added
 
+- Notifications: macOS tells you when a session waits for you and Jera is not in front. Choose when under Jera › Notifications.
+- First start: a list of what is still missing (Claude Code, login, git), each with a button that takes care of it.
+- Render: the services of your project and their last deploy, above the terminal. Add your API key under Jera › Render key.
+- Take over a Claude Code session that runs outside Jera.
+- Two sessions side by side: "open beside" in the menu of a session.
+- Report a Problem, in the Help menu: names, paths and addresses are replaced, and you read and edit the text before you post it yourself.
+- Keyboard Shortcuts, in the Help menu.
+- Terminal: find text with ⌘F.
+- Terminal: change the size of the letters with ⌘+ and ⌘-, and back with ⌘0.
+- Clone from any https or ssh address, also without `gh`.
 - Updates download in the background. The window opens right away, a line at the bottom tells you when a new version is ready, and you choose when to restart. Without a click it is put in place the next time Jera starts.
 - The previous version is kept. If a new one does not start, Jera goes back to it.
 - What's new: these notes, after every update.
@@ -14,11 +24,17 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 ### Changed
 
+- Terminal: lines, blocks, braille and Powerline symbols are drawn by Jera, so they join without gaps.
+- Terminal: a program that stops with an error stays in view, with a button to start it again.
+- Quitting asks first when sessions are not done.
+- A click on a file never runs it: scripts and apps are shown in Finder. Links in Markdown open only websites, mail and files.
 - Jera finds `claude`, `git` and other tools through your own shell, also when you open it from Finder.
 - The installer checks everything first and leaves the installed Jera in place until the new one is there.
 
 ### Fixed
 
+- Terminal: accents typed with a dead key, such as é and ü.
+- Cloning stops with an error when the connection stalls.
 - A damaged settings or sessions file is set aside instead of overwritten.
 - Jera no longer triggers the macOS installer for the command line tools.
 

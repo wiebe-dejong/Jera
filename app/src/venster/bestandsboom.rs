@@ -1,6 +1,7 @@
 //! Bestanden in de linkerkolom: de boom met de open mappen en het menu van een twee-vingerklik.
 
 use super::*;
+use crate::crash;
 
 /// Een map of bestand in de bestandsboom.
 pub(super) struct Item {
@@ -104,11 +105,7 @@ impl Jera {
         if !pad.is_dir() {
             let p = pad.to_path_buf();
             // Na deze klik: Documenten opent een venster, en dat kan niet midden in het bijwerken van dit.
-            cx.defer(move |cx| {
-                if !crate::documenten::open(&p, cx) {
-                    cx.open_with_system(&p);
-                }
-            });
+            cx.defer(move |cx| crate::documenten::open_pad(&p, cx));
             tab.bestand = Some(pad.to_path_buf());
         } else if tab.open.contains_key(pad) {
             // Dicht, met alles eronder.
@@ -152,7 +149,7 @@ impl Jera {
                 };
                 self.start_naam(Doel::Hernoem(pad), &naam, 0..stam, window, cx);
             }
-            Keuze::Kopieer => cx.background_executor().spawn(async move { bewerk::kopieer(&pad) }).detach(),
+            Keuze::Kopieer => cx.background_executor().spawn(async move { crash::veilig(|| bewerk::kopieer(&pad)) }).detach(),
             Keuze::Pad { vanaf_root } => {
                 let tekst = match vanaf_root {
                     true => bewerk::vanaf(&pad, &tab.root),
@@ -168,7 +165,7 @@ impl Jera {
                 }
                 let root = tab.root.clone();
                 cx.spawn(async move |this, cx| {
-                    cx.background_executor().spawn(async move { bewerk::prullenmand(&pad) }).await;
+                    cx.background_executor().spawn(async move { crash::veilig(|| bewerk::prullenmand(&pad)) }).await;
                     let _ = this.update(cx, |this, cx| {
                         if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
                             tab.ververs();
@@ -195,7 +192,7 @@ impl Jera {
         let root = tab.root.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let m = map.clone();
-            let nieuw = cx.background_executor().spawn(async move { bewerk::plak(&bronnen, &m) }).await;
+            let nieuw = cx.background_executor().spawn(async move { crash::veilig(|| bewerk::plak(&bronnen, &m)).unwrap_or_default() }).await;
             let _ = this.update(cx, |this, cx| {
                 if pad_kopieren && !nieuw.is_empty() {
                     let paden: Vec<String> = nieuw.iter().map(|p| bewerk::vanaf(p, &root)).collect();

@@ -1,9 +1,6 @@
 //! Wat er in de terminal met ⌘-klik opent: een url, of een pad dat bestaat.
 
-use std::{
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use alacritty_terminal::{
     grid::Dimensions,
@@ -28,35 +25,11 @@ pub struct Link {
 /// Zoveel regels boven en onder de muis kan een link hoogstens doorlopen.
 const REGELS: i32 = 50;
 
-/// Opent het doel. Wat door te openen iets kan starten, toont Jera alleen in Finder: een klik op een
-/// pad in de uitvoer van een programma voert nooit iets uit.
 pub fn open(doel: &Doel, cx: &mut App) {
     match doel {
         Doel::Url(url) => cx.open_url(url),
-        Doel::Pad(pad) => {
-            // Een link telt als het bestand waar hij heen wijst.
-            let Ok(pad) = pad.canonicalize() else { return };
-            if crate::documenten::open(&pad, cx) {
-                return;
-            }
-            if start_iets(&pad) { cx.reveal_path(&pad) } else { cx.open_with_system(&pad) }
-        }
+        Doel::Pad(pad) => crate::documenten::open_pad(pad, cx),
     }
-}
-
-/// Of het openen van `pad` code kan starten of een instelling kan installeren.
-fn start_iets(pad: &Path) -> bool {
-    // Wat macOS bij het openen uitvoert, installeert of doorstuurt, ook zonder het recht om uit te voeren.
-    // Een .py hoort erbij: na het installeren van Python opent die in Python Launcher, die hem uitvoert.
-    const SOORTEN: [&str; 38] = [
-        "action", "app", "appex", "applescript", "bundle", "command", "configprofile", "definition", "dmg", "download",
-        "fileloc", "inetloc", "iso", "jar", "jnlp", "kext", "mobileconfig", "mpkg", "osax", "pkg", "plugin", "prefpane",
-        "py", "pyw", "qlgenerator", "safariextz", "saver", "scpt", "scptd", "service", "shortcut", "terminal", "tool",
-        "url", "webloc", "wflow", "workflow", "xip",
-    ];
-    let soort = pad.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-    let Ok(meta) = std::fs::metadata(pad) else { return true };
-    SOORTEN.contains(&soort.as_str()) || (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// De link op een plek: wat het programma zelf als link opgaf (OSC 8), een url, of een pad dat
@@ -184,28 +157,5 @@ mod tests {
         for uri in ["ssh://host", "x-apple.systempreferences:a", "javascript:alert(1)", "file://", "file:///bestaat/niet"] {
             assert_eq!(link(uri), None, "{uri}");
         }
-    }
-
-    #[::core::prelude::v1::test]
-    fn openen_start_niets() {
-        let map = std::env::temp_dir().join(format!("jera-link-{}", std::process::id()));
-        std::fs::create_dir_all(map.join("Kwaad.app")).unwrap();
-        for (naam, rechten, start) in [
-            ("a.txt", 0o644, false),
-            ("main.rs", 0o644, false),
-            ("a.command", 0o644, true),
-            ("A.TERMINAL", 0o644, true),
-            ("script", 0o755, true),
-            ("foto.png", 0o644, false),
-        ] {
-            let pad = map.join(naam);
-            std::fs::write(&pad, "").unwrap();
-            std::fs::set_permissions(&pad, std::fs::Permissions::from_mode(rechten)).unwrap();
-            assert_eq!(start_iets(&pad), start, "{naam}");
-        }
-        assert!(start_iets(&map.join("Kwaad.app")));
-        assert!(!start_iets(&map));
-        assert!(start_iets(&map.join("weg")));
-        std::fs::remove_dir_all(map).unwrap();
     }
 }

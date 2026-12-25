@@ -3,9 +3,10 @@
 
 use std::{
     io::{BufRead, Read},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Once, RwLock},
+    sync::{Once, RwLock, mpsc},
     time::{Duration, SystemTime},
 };
 
@@ -13,6 +14,9 @@ use serde_json::Value;
 
 /// De variabele waarmee iemand de map van Claude Code verlegt.
 const VARIABELE: &str = "CLAUDE_CONFIG_DIR";
+
+/// Zo lang mag de shell erover doen; een rc-bestand kan ergens op wachten.
+const SHELL_WACHT: Duration = Duration::from_secs(10);
 
 /// Zo ver leest Jera in een gesprek naar de titel en de map. Een gesprek kan tientallen MB zijn.
 pub const KOP: u64 = 2 << 20;
@@ -39,7 +43,7 @@ pub fn zoek_map() {
         let vorige = std::fs::read_to_string(&onthouden).ok().map(PathBuf::from).filter(|map| map.is_absolute());
         zet(vorige.clone());
         std::thread::spawn(move || {
-            let Some(nu) = uit_shell(crate::programma::shell()) else { return crate::logboek::noteer("claude", "de shell zei niet waar de map van Claude Code staat") };
+            let Some(nu) = uit_shell(crate::programma::shell(), SHELL_WACHT) else { return crate::logboek::noteer("claude", "de shell zei niet waar de map van Claude Code staat") };
             if nu == vorige {
                 return;
             }
@@ -55,34 +59,44 @@ pub fn zoek_map() {
     });
 }
 
-/// Wat de eigen shell als map heeft. `None`: ze antwoordde niet; `Some(None)`: de gewone map.
-fn uit_shell(shell: &Path) -> Option<Option<PathBuf>> {
+/// Wat de eigen shell als map heeft. `None`: ze antwoordde niet binnen `wacht`; `Some(None)`: de gewone map.
+fn uit_shell(shell: &Path, wacht: Duration) -> Option<Option<PathBuf>> {
     // Een rc-bestand kan zelf ook iets printen; de map staat tussen de twee merken.
     const MERK: &str = "__jera_claude__";
-    let mut kind = Command::new(shell)
+    let mut shell = Command::new(shell);
+    shell
         .args(["-ilc", &format!("echo {MERK}; /usr/bin/printenv {VARIABELE}; echo {MERK}")])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut uitvoer = kind.stdout.take()?;
-    // Na tien seconden wacht een rc-bestand ergens op: dan stopt de shell, en houdt het lezen op.
+        .stderr(Stdio::null());
+    // Een eigen sessie, zoals `vraag_shell` in `klaar.rs`: zo stopt straks alles tegelijk.
+    // Veilig: `setsid` mag tussen fork en exec.
+    unsafe {
+        shell.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut kind = shell.spawn().ok()?;
+    let uitvoer = kind.stdout.take()?;
+    let (stuur, ontvang) = mpsc::channel();
+    // Tot het tweede merk, niet tot het einde: een achtergrondtaak uit een rc-bestand kan de uitvoer
+    // openhouden.
     std::thread::spawn(move || {
-        for _ in 0..100 {
-            if !matches!(kind.try_wait(), Ok(None)) {
+        let (mut lezer, mut tekst) = (std::io::BufReader::new(uitvoer), Vec::new());
+        while String::from_utf8_lossy(&tekst).matches(MERK).count() < 2 {
+            if !lezer.read_until(b'\n', &mut tekst).is_ok_and(|n| n > 0) {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100));
         }
-        let _ = kind.kill();
-        let _ = kind.wait();
+        let _ = stuur.send(String::from_utf8_lossy(&tekst).into_owned());
     });
-    let mut tekst = Vec::new();
-    uitvoer.read_to_end(&mut tekst).ok()?;
-    let tekst = String::from_utf8_lossy(&tekst);
-    let map = tekst.split(MERK).nth(1).filter(|_| tekst.matches(MERK).count() == 2)?.trim();
-    Some(Some(PathBuf::from(map)).filter(|map| map.is_absolute()))
+    let tekst = ontvang.recv_timeout(wacht).ok();
+    // Veilig: `kind` is nog niet opgehaald, dus dit nummer is nog van zijn eigen groep.
+    unsafe { libc::kill(-(kind.id() as i32), libc::SIGKILL) };
+    let _ = kind.wait();
+    let map = PathBuf::from(tekst?.split(MERK).nth(1)?.trim());
+    Some(Some(map).filter(|map| map.is_absolute()))
 }
 
 /// De naam van de map onder `~/.claude/projects` voor `pad`: Claude Code zet een streepje
@@ -224,12 +238,17 @@ mod tests {
             ("echo welkom; export CLAUDE_CONFIG_DIR='/x/mijn claude'", Some(Some("/x/mijn claude".into()))),
             ("unset CLAUDE_CONFIG_DIR", Some(None)),
             ("exit 1", None),
+            // Een achtergrondtaak die de uitvoer openhoudt, en een rc-bestand dat blijft wachten.
+            ("sleep 60 & export CLAUDE_CONFIG_DIR=/x", Some(Some("/x".into()))),
+            ("sleep 60", None),
         ] {
             // Een shell met een eigen rc-bestand: `-ilc` en dan het commando.
             let shell = map.join("shell");
             std::fs::write(&shell, format!("#!/bin/sh\n{regel}\neval \"$2\"\n")).unwrap();
             std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(uit_shell(&shell), verwacht, "{regel}");
+            let begin = std::time::Instant::now();
+            assert_eq!(uit_shell(&shell, Duration::from_secs(5)), verwacht, "{regel}");
+            assert!(begin.elapsed() < Duration::from_secs(30), "{regel}");
         }
         std::fs::remove_dir_all(map).unwrap();
     }

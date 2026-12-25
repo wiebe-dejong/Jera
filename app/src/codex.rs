@@ -100,7 +100,7 @@ mod tests {
             ("⠙ proef", Some(Gelezen::Bezig), None),
             ("⠙ renaming... ⠙ | proef", Some(Gelezen::Bezig), None),
             // 0.172.0 toont het begin van de opdracht tot de naam er is.
-            ("⠼ Maak met touch het lege bestand /Users/wiebed... | proef", Some(Gelezen::Bezig), Some("Maak met touch het lege bestand /Users/wiebed...")),
+            ("⠼ Maak met touch het lege bestand /Users/iemand... | proef", Some(Gelezen::Bezig), Some("Maak met touch het lege bestand /Users/iemand...")),
             ("⠹ Voer shell-commando uit | proef", Some(Gelezen::Bezig), Some("Voer shell-commando uit")),
             ("Voer shell-commando uit | proef", Some(Gelezen::Klaar), Some("Voer shell-commando uit")),
             ("[ ! ] Action Required | Voer shell-commando uit | proef", Some(Gelezen::Toestemming), Some("Voer shell-commando uit")),

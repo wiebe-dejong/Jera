@@ -19,7 +19,7 @@ CI runs the same, plus `sh -n` on the shell scripts.
 
 A debug build keeps its data in `~/Library/Application Support/Jera-test`, shows `test` on its Dock icon and never updates itself. It still sees your real Claude Code sessions.
 
-`app/bundel.sh <folder>` builds `Jera.app`. It signs with a code signing certificate named `Jera` from your keychain, so create a self-signed one first. Releases (`app/uitbrengen.sh`) are made by the maintainer.
+`app/bundel.sh <folder>` builds `Jera.app`. It signs with a code signing certificate named `Jera` if your keychain has one, and ad hoc otherwise. With a certificate, macOS remembers permissions across rebuilds. Releases (`app/uitbrengen.sh`) are made by the maintainer.
 
 ## Try it without touching your own data
 

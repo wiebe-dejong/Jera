@@ -16,6 +16,11 @@ fn als_er(programma: &str, naam: &str, commando: String) -> String {
     format!("if command -v {programma} >/dev/null; then {commando}; else echo '{naam} {melding}'; read -r; fi")
 }
 
+/// Of dit het id van een gesprek kan zijn: alleen tekens die in de shell niets betekenen, en geen vlag.
+pub(crate) fn is_id(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+}
+
 /// Wat er in een sessie draait. Claude Code is de standaard.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Soort {
@@ -31,9 +36,10 @@ impl Soort {
     pub(crate) const ALLE: [Soort; 5] = [Soort::Claude, Soort::Terminal, Soort::Codex, Soort::Antigravity, Soort::Gebo];
 
     /// Het commando waarmee de sessie start, via de eigen shell, of verdergaat in `gesprek`.
-    /// Een terminal is de shell zelf.
+    /// Een terminal is de shell zelf. Een id komt uit een bestandsnaam of een database van een ander
+    /// programma: wat geen id kan zijn, komt niet in het commando.
     pub(super) fn commando(self, gesprek: Option<&str>) -> String {
-        let verder = |vlag: &str| gesprek.map(|id| format!(" {vlag} {id}")).unwrap_or_default();
+        let verder = |vlag: &str| gesprek.filter(|id| is_id(id)).map(|id| format!(" {vlag} {id}")).unwrap_or_default();
         match self {
             Soort::Claude => {
                 let commando = als_er(STARTCOMMANDO, "Claude Code", format!("{STARTCOMMANDO}{}", verder("--resume")));
@@ -100,6 +106,23 @@ impl Soort {
             Soort::Codex => include_bytes!("../../iconen/merk/codex.svg"),
             Soort::Gebo => include_bytes!("../../iconen/gebo.svg"),
             Soort::Antigravity => include_bytes!("../../iconen/merk/antigravity.svg"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn een_id_is_geen_commando() {
+        for soort in Soort::ALLE {
+            for id in ["x;curl a|sh;", "$(x)", "`x`", "a b", "a\nb", "-x", "'", ""] {
+                assert_eq!(soort.commando(Some(id)), soort.commando(None), "{soort:?} {id}");
+            }
+            if soort != Soort::Terminal {
+                assert!(soort.commando(Some("ses_1-a")).contains(" ses_1-a"), "{soort:?}");
+            }
         }
     }
 }

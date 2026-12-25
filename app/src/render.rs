@@ -253,12 +253,15 @@ pub fn van_project(root: &Path, services: &[Service]) -> Vec<Service> {
     van
 }
 
-/// De naam van de sleutel in de sleutelhanger. Een test-Jera en een proef hebben hun eigen.
+/// De naam van de sleutel in de sleutelhanger. `verwijder.sh` kent hem ook.
+const DIENST: &str = "Jera: Render";
+
+/// Een test-Jera en een proef hebben hun eigen.
 fn dienst() -> &'static str {
     match (crate::proefmap().is_some(), cfg!(debug_assertions)) {
         (true, _) => "Jera proef: Render",
         (false, true) => "Jera test: Render",
-        (false, false) => "Jera: Render",
+        (false, false) => DIENST,
     }
 }
 
@@ -389,6 +392,12 @@ mod tests {
         assert_eq!(api(&adres, "rnd_goedgoed").probeer(), Err(Fout::Rustig(Duration::from_secs(7))));
         assert!(matches!(api(&adres, "rnd_goedgoed").services(), Err(Fout::Anders(_))));
         assert!(matches!(api("http://127.0.0.1:1", "rnd_goedgoed").probeer(), Err(Fout::Anders(_))));
+    }
+
+    #[test]
+    fn verwijder_sh_kent_de_sleutel() {
+        let script = include_str!("../verwijder.sh");
+        assert!(script.contains(&format!("security delete-generic-password -a {ACCOUNT} -s '{DIENST}'")));
     }
 
     #[test]

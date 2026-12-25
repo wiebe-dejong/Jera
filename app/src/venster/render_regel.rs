@@ -2,6 +2,7 @@
 //! Ook het venster waarin iemand zijn API-sleutel invult. Het lezen doet `render.rs`.
 
 use super::*;
+use crate::crash;
 use crate::render::{self, Fout, Regel, Render as Api, Service, Sleutel};
 
 actions!(jera, [RenderSleutel]);
@@ -34,6 +35,8 @@ pub(crate) struct RenderRegel {
     /// Zoveel keer achter elkaar ging het lezen mis, en tot zolang wacht Jera daarna.
     fouten: u32,
     wacht_tot: Option<Instant>,
+    /// De verouderde stand die al zo in beeld kwam: wanneer hij gelezen is.
+    oud_getoond: Option<Instant>,
     /// Telt op bij een andere sleutel: een antwoord op de vorige telt niet meer.
     ronde: usize,
     vraag: Option<Vraag>,
@@ -64,7 +67,7 @@ impl RenderRegel {
             });
         });
         cx.spawn_in(window, async move |this, cx| {
-            let sleutel = cx.background_executor().spawn(async { render::lees_sleutel() }).await;
+            let sleutel = cx.background_executor().spawn(async { crash::veilig(render::lees_sleutel).flatten() }).await;
             if this.update(cx, |this, cx| if this.ronde == 0 { this.zet_sleutel(sleutel, cx) }).is_err() {
                 return;
             }
@@ -73,7 +76,8 @@ impl RenderRegel {
                 if let Some((ronde, api, root, services)) = beurt {
                     let gelezen = {
                         let root = root.clone();
-                        cx.background_executor().spawn(async move { lees(&api, &root, services) }).await
+                        let gelezen = cx.background_executor().spawn(async move { crash::veilig(|| lees(&api, &root, services)) }).await;
+                        gelezen.unwrap_or_else(|| Err(Fout::Anders("panic".into())))
                     };
                     if this.update(cx, |this, cx| this.verwerk(ronde, root, gelezen, cx)).is_err() {
                         break;
@@ -93,6 +97,7 @@ impl RenderRegel {
             regels: HashMap::new(),
             fouten: 0,
             wacht_tot: None,
+            oud_getoond: None,
             ronde: 0,
             vraag: None,
         }
@@ -119,16 +124,18 @@ impl RenderRegel {
     /// niet vooraan, dan leest ze alleen wat ze nog nooit las.
     fn beurt(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<(usize, Api, PathBuf, Option<Vec<Service>>)> {
         let (api, root) = (self.api.clone()?, self.root.clone()?);
+        // Een stand die verouderd is, moet ook zo in beeld komen, één keer.
+        if let Some((_, gelezen)) = self.regels.get(&root).filter(|(regels, gelezen)| !regels.is_empty() && gelezen.elapsed() > VEROUDERD) {
+            if self.oud_getoond.replace(*gelezen) != Some(*gelezen) {
+                cx.notify();
+            }
+        }
         if self.wacht_tot.is_some_and(|tot| Instant::now() < tot) {
             return None;
         }
         if let Some((regels, gelezen)) = self.regels.get(&root) {
             let elke = if regels.iter().any(|r| r.stand == render::Stand::Bezig) { BEZIG_ELKE } else { DEPLOYS_ELKE };
             if !window.is_window_active() || gelezen.elapsed() < elke {
-                // Een stand die verouderd is, moet ook zo in beeld komen.
-                if !regels.is_empty() && gelezen.elapsed() > VEROUDERD {
-                    cx.notify();
-                }
                 return None;
             }
         }
@@ -211,7 +218,7 @@ impl RenderRegel {
         (vraag.fout, vraag.bezig) = (None, true);
         cx.notify();
         let api = Api::new(&self.adres, sleutel.clone());
-        self.met_sleutelhanger(window, cx, move || {
+        let proef = move || {
             api.probeer().map_err(|fout| match fout {
                 Fout::Geweigerd => t("Render kent deze sleutel niet.", "Render does not know this key.").to_string(),
                 Fout::Rustig(_) => t("Render is te druk. Probeer het zo weer.", "Render is too busy. Try again soon.").to_string(),
@@ -219,33 +226,49 @@ impl RenderRegel {
                     crate::logboek::noteer("render", &format!("sleutel proberen: {fout:?}"));
                     t("Render is niet bereikbaar. Probeer het zo weer.", "Render cannot be reached. Try again soon.").to_string()
                 }
-            })?;
-            render::bewaar_sleutel(&sleutel).map(|_| Some(sleutel))
-        });
+            })
+        };
+        self.met_sleutelhanger(window, cx, proef, move || render::bewaar_sleutel(&sleutel).map(|_| Some(sleutel)));
     }
 
     fn verwijder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(vraag) = self.vraag.as_mut().filter(|vraag| !vraag.bezig) else { return };
         (vraag.fout, vraag.bezig) = (None, true);
         cx.notify();
-        self.met_sleutelhanger(window, cx, || render::vergeet_sleutel().map(|_| None));
+        self.met_sleutelhanger(window, cx, || Ok(()), || render::vergeet_sleutel().map(|_| None));
     }
 
-    /// Doet `werk` op de achtergrond. Lukt het, dan geldt de sleutel die eruit komt en gaat het venster dicht.
+    /// Doet `proef` en dan `werk` op de achtergrond. Lukt het, dan geldt de sleutel die eruit komt en gaat
+    /// het venster dicht. Ging het venster tijdens de proef dicht, dan gebeurt er niets.
     fn met_sleutelhanger(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
+        proef: impl FnOnce() -> Result<(), String> + Send + 'static,
         werk: impl FnOnce() -> Result<Option<Sleutel>, String> + Send + 'static,
     ) {
+        // Elk venster heeft een eigen invoerveld: een venster dat later openging is een ander.
+        let Some(dit) = self.vraag.as_ref().map(|vraag| vraag.invoer.entity_id()) else { return };
+        let open = move |this: &Self| this.vraag.as_ref().is_some_and(|vraag| vraag.invoer.entity_id() == dit);
         cx.spawn_in(window, async move |this, cx| {
-            let uit = cx.background_executor().spawn(async move { werk() }).await;
+            let mislukt = || t("Dat ging mis. Probeer het opnieuw.", "Something went wrong. Try again.").to_string();
+            let mut uit = cx.background_executor().spawn(async move { crash::veilig(proef) }).await.unwrap_or_else(|| Err(mislukt())).map(|_| None);
+            if !this.update(cx, |this, _| open(this)).unwrap_or(false) {
+                return;
+            }
+            if uit.is_ok() {
+                uit = cx.background_executor().spawn(async move { crash::veilig(werk) }).await.unwrap_or_else(|| Err(mislukt()));
+            }
             let _ = this.update_in(cx, |this, window, cx| match uit {
                 Ok(sleutel) => {
+                    // Wat in de sleutelhanger staat geldt, ook als het venster intussen dichtging.
                     this.zet_sleutel(sleutel, cx);
-                    this.sluit(window, cx);
+                    if open(this) {
+                        this.sluit(window, cx);
+                    }
                 }
-                Err(fout) => this.zet_fout(fout, cx),
+                Err(fout) if open(this) => this.zet_fout(fout, cx),
+                Err(_) => {}
             });
         })
         .detach();
@@ -304,7 +327,7 @@ impl RenderRegel {
             .knop(links)
             .knop(div().flex_1())
             .knop(knop_vak(th).id("sleutel-annuleren").child(t("Annuleren", "Cancel")).on_click(klik(Self::sluit)))
-            .knop(bewaren.child(t("Bewaren", "Save")))
+            .knop(bewaren.child(t("Opslaan", "Save")))
     }
 }
 

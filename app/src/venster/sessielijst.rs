@@ -5,6 +5,7 @@ use super::naast::NAAST;
 use super::render_regel::{Dialoog, hoofdknop};
 use super::*;
 use crate::buiten::{self, Buiten, Niet};
+use crate::crash;
 use crate::taal;
 
 /// Zo vaak kijkt Jera naar de sessies van buiten.
@@ -30,8 +31,9 @@ impl VanBuiten {
                 let Ok(roots) = this.update(cx, |this, _| this.tabs.iter().map(|tab| tab.root.clone()).collect::<Vec<_>>()) else { break };
                 let (sessies, terug) = cx
                     .background_executor()
-                    .spawn(async move { (lezer.lees(&roots, repo_root), lezer) })
-                    .await;
+                    .spawn(async move { crash::veilig(move || (lezer.lees(&roots, repo_root), lezer)) })
+                    .await
+                    .unwrap_or_default();
                 lezer = terug;
                 let klaar = this.update(cx, |this, cx| {
                     if this.buiten.sessies != sessies {
@@ -217,7 +219,7 @@ impl Jera {
     pub(super) fn laad_oud(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let r = root.clone();
-            let oud = cx.background_executor().spawn(async move { oud::lees(&r) }).await;
+            let Some(oud) = cx.background_executor().spawn(async move { crash::veilig(|| oud::lees(&r)) }).await else { return };
             let _ = this.update(cx, |this, cx| {
                 // Van Codex, Antigravity en Gebo weet alleen Jera welk gesprek nu draait.
                 let open: HashSet<String> =
@@ -287,7 +289,7 @@ impl Jera {
             let (sessie, uit) = cx
                 .background_executor()
                 .spawn(async move {
-                    let uit = buiten::stop(&sessie, toch);
+                    let uit = crash::veilig(|| buiten::stop(&sessie, toch)).unwrap_or_else(|| Err(Niet::Fout(t("mislukt", "failed").into())));
                     (sessie, uit)
                 })
                 .await;
