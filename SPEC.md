@@ -96,7 +96,7 @@ Gemeten op 2026-11-04:
 | Uiterlijk, Render-regel | Per service een icoon (groen vinkje of rood kruis) en de naam. Een klik op de naam opent de app | 2026-11-14 |
 | Uiterlijk, overige onderdelen | Knop, bestandsboom, de regel in het blok oud, het paneel met poorten, de dialoog en het lege scherm zijn gekozen zoals ze in het design system staan | 2026-11-14 |
 | Uiterlijk, bestandsiconen | In de bestandsboom staat links van de naam een icoon in kleur: voor bestanden de iconen van GitLab, voor mappen die van Catppuccin. Gekozen uit 25 pakketten | 2026-11-14 |
-| Iconen, keuze | In de menubalk, onder Jera › Iconen, kies ik tussen Kleur (GitLab en Catppuccin) en Zwartwit (de iconen van Zed, in één kleur). Zwartwit is de standaard. Jera onthoudt de keuze | 2026-11-14 |
+| Iconen, keuze | In de menubalk, onder Jera › Iconen, kies ik tussen Kleur (GitLab en Catppuccin) en Zwartwit (lijniconen uit Lucide en Catppuccin en een paar eigen tekeningen, in één kleur). Zwartwit is de standaard. Jera onthoudt de keuze | 2026-11-14 |
 | Tab in de terminal | Tab en Shift-Tab gaan naar de sessie, niet naar het volgende onderdeel van het venster | 2026-11-15 |
 | Git, branchnamen | De branchnamen staan boven de lijnen, getrapt: elke naam op een eigen regel | 2026-11-14 |
 | Git, stijl | Kaal: een bolletje per commit (een groep is een bolletje met het aantal), het eindpunt van een branch is een vierkantje, gevuld als het de map van de tab is. Eén enkele lijn per branch; een branch splitst af met een rechte hoek. Geen datumkolom: de dag en het moment van ophalen staan rechts op hun lijn. | 2026-11-15 |
