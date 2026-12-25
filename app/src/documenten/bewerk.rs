@@ -267,8 +267,12 @@ impl Documenten {
             }
             cx.notify();
         }));
+        let terug = knop(th, "vraag-annuleren", crate::taal::t("Annuleren", "Cancel")).on_click(cx.listener(|this, _, _, cx| {
+            this.vraag = None;
+            cx.notify();
+        }));
         // Op schijf veranderd: dan gooit elk antwoord iets weg, en kies ik zelf.
         let begin = if buiten { Begin::Geen } else { Begin::Laatste };
-        Some(Dialoog::new(kop, annuleer).knop(gewoon).knop(hoofd).begin(begin))
+        Some(Dialoog::new(kop, annuleer).knop(gewoon).knop(terug).knop(hoofd).begin(begin))
     }
 }
