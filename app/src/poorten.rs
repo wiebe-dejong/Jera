@@ -869,6 +869,7 @@ mod tests {
         ps.args(["-ww", "-o", "ppid=,command=", "-p", &ik.to_string()]);
         let ps = uitvoer(ps, Duration::from_secs(20)).unwrap();
         let (vader, commando) = ps.trim().split_once(' ').unwrap();
+        let ouder = |pid| pidinfo::<KortInfo>(pid, PROC_PIDT_SHORTBSDINFO).map(|info| info.ouder);
         assert_eq!(ouder(ik), vader.parse().ok());
         assert_eq!(argumenten(ik).unwrap().commando, commando.trim());
         assert_eq!(ouder(u32::MAX / 2), None);
