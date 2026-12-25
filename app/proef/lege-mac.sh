@@ -38,7 +38,7 @@ NEP
 [ ! -e "\$HOME/.proef/offline" ] || { rm "\$HOME/.proef/offline"; echo "curl: (6) Could not resolve host: claude.ai" >&2; exit 6; }
 echo 'echo "Setting up Claude Code..."; sleep 6; mkdir -p ~/.local/bin; cp "$map/claude" ~/.local/bin/claude; echo "Installation complete!"'
 NEP
-  printf '#!/bin/sh\necho "xcode-select: note: install requested for command line developer tools"\n(sleep 12; rm -f "$HOME/.proef/zonder-git") >/dev/null 2>&1 &\n' > "$thuis/nep/xcode-select"
+  printf '#!/bin/sh\necho "xcode-select: note: install requested for command line developer tools"\n(sleep 20; rm -f "$HOME/.proef/zonder-git") >/dev/null 2>&1 &\n' > "$thuis/nep/xcode-select"
   chmod +x "$map/claude" "$thuis/nep/curl" "$thuis/nep/xcode-select"
 }
 installeer() { mkdir -p "$thuis/.local/bin"; cp "$map/claude" "$thuis/.local/bin/claude"; }
@@ -79,7 +79,7 @@ w='@wacht|@wacht|@wacht|@wacht|@wacht|@wacht'
 
 kaal leeg
 touch "$thuis/.proef/offline"
-draai leeg "@staat niets|@doe claude|@wacht|@wacht|@wacht|@wacht|@wacht|@staat mislukt|@doe claude|@staat bezig|$w|$w|@staat claude|@doe login|@staat inloggen|$w|$w|@staat login|@doe git|@wacht|@wacht|@wacht|@wacht|@staat gevraagd|$w|$w|@staat git|@map $thuis/project|@wacht|@wacht|@wacht|@staat project"
+draai leeg "@staat niets|@doe claude|@wacht|@wacht|@wacht|@wacht|@wacht|@staat mislukt|@doe claude|@staat bezig|$w|$w|@staat claude|@doe login|@staat inloggen|$w|$w|@staat login|@doe git|@wacht|@wacht|@wacht|@wacht|@staat gevraagd|$w|$w|$w|@staat git|@map $thuis/project|@wacht|@wacht|@wacht|@staat project"
 klopt niets "lijst=true claude=Ontbreekt login=Onbekend git=Ontbreekt hulp=geen tabs=0 sessies=0 openen=false"
 klopt mislukt "claude=Ontbreekt login=Onbekend git=Ontbreekt hulp=af"
 klopt bezig "claude=Ontbreekt login=Onbekend git=Ontbreekt hulp=loopt"

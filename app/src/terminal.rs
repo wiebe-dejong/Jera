@@ -98,7 +98,11 @@ const ROL_MAX: usize = 10;
 pub enum TerminalEvent {
     /// Het programma heeft een andere titel gezet.
     Titel,
-    /// Het programma in de terminal is gestopt, en de terminal mag weg.
+    /// Het programma start opnieuw in dezelfde terminal.
+    Gestart,
+    /// Het programma is gestopt, ook als de terminal blijft staan.
+    Einde,
+    /// De terminal mag weg.
     Gestopt,
 }
 
@@ -262,6 +266,26 @@ impl TerminalView {
         cx.notify();
     }
 
+    /// Start het commando opnieuw, na een einde dat bleef staan.
+    fn opnieuw(&mut self, cx: &mut Context<Self>) {
+        self.start(cx);
+        cx.emit(TerminalEvent::Gestart);
+        if self.pid.is_none() {
+            cx.emit(TerminalEvent::Einde);
+        }
+    }
+
+    /// Of de terminal is blijven staan nadat het programma stopte.
+    pub fn blijft(&self) -> bool {
+        self.einde.is_some()
+    }
+
+    /// Of er een programma draait dat met de terminal stopt. In een gewone terminal is dat wat er nu
+    /// vooraan staat; de shell zelf telt niet.
+    pub fn loopt(&self) -> bool {
+        self.pid.is_some_and(|pid| !self.commando.is_empty() || shell::voorgrond(pid))
+    }
+
     /// Het programma stopte. Ging er iets mis, dan blijft de terminal staan met wat er in beeld was.
     fn gestopt(&mut self, cx: &mut Context<Self>) {
         (self.pty, self.pid) = (None, None);
@@ -269,6 +293,7 @@ impl TerminalView {
         *slot(&self.gemeld) = Gemeld::default();
         self.stop_slepen();
         self.in_wording.clear();
+        cx.emit(TerminalEvent::Einde);
         let code = self.code.unwrap_or_default();
         if !blijft_staan(&self.commando, code, self.gestart.elapsed(), self.getypt) {
             cx.emit(TerminalEvent::Gestopt);
@@ -367,7 +392,7 @@ impl TerminalView {
         }
         if self.einde.is_some() {
             if key.key == "enter" {
-                self.start(cx);
+                self.opnieuw(cx);
                 cx.stop_propagation();
             }
             return;
@@ -748,7 +773,7 @@ fn eindregel(einde: &Einde, th: &Thema, cx: &mut Context<TerminalView>) -> impl 
         .border_color(rgb(th.line))
         .child(div().flex_1().text_color(rgb(th.mute)).child(staat))
         .child(knop_vak(th).id("opnieuw").child(t("opnieuw", "restart")).on_click(cx.listener(|view, _, window, cx| {
-            view.start(cx);
+            view.opnieuw(cx);
             window.focus(&view.focus, cx);
         })))
         .child(

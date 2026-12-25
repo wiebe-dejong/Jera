@@ -50,6 +50,8 @@ pub enum Gelezen {
 pub struct Bestand {
     /// Leeg als Claude Code iets meldt wat Jera niet kent.
     pub gelezen: Option<Gelezen>,
+    /// Claude is klaar, maar een commando van hem loopt nog op de achtergrond.
+    pub shell: bool,
     pub id: String,
     pub cwd: PathBuf,
 }
@@ -91,7 +93,7 @@ impl Lezer {
             }
             let id = json["sessionId"].as_str().unwrap_or_default().to_string();
             let cwd = PathBuf::from(json["cwd"].as_str().unwrap_or_default());
-            uit.insert(proces.ouder, Bestand { gelezen: stand(&json), id, cwd });
+            uit.insert(proces.ouder, Bestand { gelezen: stand(&json), shell: json["status"] == "shell", id, cwd });
         }
         uit
     }

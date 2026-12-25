@@ -33,7 +33,7 @@ pub(crate) fn stop(cx: &mut App) {
 }
 
 /// Stopt Jera zonder nog iets te vragen.
-fn stop_echt(cx: &mut App) {
+pub(crate) fn stop_echt(cx: &mut App) {
     MAG.store(true, Ordering::Relaxed);
     cx.quit();
 }
@@ -89,7 +89,8 @@ impl Jera {
     /// De sessies die door het afsluiten iets afbreken. Een sessie op de laptop loopt daar door.
     pub(super) fn niet_klaar(&self) -> impl Iterator<Item = &Sessie> {
         self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| {
-            s.laptop.is_none() && !self.wacht_op_claude(s) && matches!(s.status, Status::Bezig | Status::Antwoord | Status::Toestemming)
+            let wacht = matches!(s.status, Status::Bezig | Status::Antwoord | Status::Toestemming);
+            s.laptop.is_none() && !self.wacht_op_claude(s) && (wacht || s.loopt)
         })
     }
 
@@ -100,7 +101,7 @@ impl Jera {
         if vraagt {
             self.sluiten = None;
             window.activate_window();
-            cx.activate(true);
+            crate::naar_voren(cx);
         }
         cx.notify();
         vraagt

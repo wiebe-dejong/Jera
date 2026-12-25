@@ -157,21 +157,24 @@ impl Jera {
         }
     }
 
-    /// Voor de testhulp: wat Jera nu weet, in woorden.
+    /// Voor de testhulp: wat Jera nu weet, in woorden, met de status van elke sessie en of de stopvraag er staat.
     #[cfg(feature = "schermafdruk")]
     pub(super) fn test_staat(&self) -> String {
         let klaar = self.start.klaar.map(|k| format!("claude={:?} login={:?} git={:?}", k.claude, k.login, k.git));
         let hulp = self.start.hulp.as_ref().map(|hulp| if hulp.nagekeken { "af" } else { "loopt" });
         let sessies: usize = self.tabs.iter().map(|tab| tab.sessies.len()).sum();
         let soorten: Vec<_> = Soort::ALLE.into_iter().filter(|s| s.beschikbaar()).map(Soort::woord).collect();
+        let standen: Vec<_> = self.tabs.iter().flat_map(|tab| &tab.sessies).map(|s| format!("{:?}", s.status)).collect();
         format!(
-            "lijst={} {} hulp={} tabs={} sessies={sessies} openen={} menu={}",
+            "lijst={} {} hulp={} tabs={} sessies={sessies} openen={} menu={} standen={} vraag={}",
             self.toont_lijst(),
             klaar.unwrap_or("onbekend".into()),
             hulp.unwrap_or("geen"),
             self.tabs.len(),
             self.openen_open,
-            soorten.join(",")
+            soorten.join(","),
+            standen.join(","),
+            self.stoppen
         )
     }
 
@@ -189,16 +192,26 @@ impl Jera {
         let commando = stap.commando();
         let terminal = cx.new(|cx| TerminalView::new(crate::thuis(), &format!("{vooraf}echo '$ {commando}'; {commando}"), cx));
         cx.subscribe(&terminal, |this, terminal, event, cx| {
-            let hulp = this.start.hulp.as_mut().filter(|hulp| hulp.terminal == terminal);
-            if let (TerminalEvent::Gestopt, Some(hulp)) = (event, hulp) {
-                hulp.af = true;
-                this.start.nu = true;
-                cx.notify();
+            let Some(hulp) = this.start.hulp.as_mut().filter(|hulp| hulp.terminal == terminal) else { return };
+            match event {
+                // Met `opnieuw` onder de uitvoer.
+                TerminalEvent::Gestart => (hulp.af, hulp.nagekeken) = (false, false),
+                TerminalEvent::Einde => {
+                    hulp.af = true;
+                    this.start.nu = true;
+                }
+                // Met `sluiten` onder de uitvoer. Anders blijft die staan tot de stap gelukt is.
+                TerminalEvent::Gestopt if terminal.read(cx).blijft() => this.sluit_hulp(cx),
+                _ => return,
             }
+            cx.notify();
         })
         .detach();
         self.start.git_gevraagd |= stap == Stap::Git;
-        self.start.hulp = Some(Hulp { stap, terminal, af: false, nagekeken: false });
+        // Startte de terminal niet, dan is het meteen af.
+        let af = terminal.read(cx).pid.is_none();
+        self.start.nu |= af;
+        self.start.hulp = Some(Hulp { stap, terminal, af, nagekeken: false });
         self.focus(window, cx);
         cx.notify();
     }

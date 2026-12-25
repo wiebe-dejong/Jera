@@ -322,7 +322,7 @@ impl Jera {
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).filter(|s| s.laptop.is_none() && !s.onderweg) {
             let terminal = sessie.terminal.read(cx);
             let gesprek = match sessie.soort {
-                Soort::Claude => terminal.pid.and_then(|pid| gelezen.get(&pid)).map(|(_, _, id)| Some(id.clone())),
+                Soort::Claude => terminal.pid.and_then(|pid| gelezen.get(&pid)).map(|(_, _, id, _)| Some(id.clone())),
                 Soort::Codex => codex.remove(&sessie.id),
                 Soort::Antigravity => antigravity::gesprek(&terminal.title).map(|id| Some(id.to_string())),
                 Soort::Gebo => terminal.gesprek().map(Some),
@@ -354,6 +354,8 @@ impl Jera {
                 sessie.status = Status::Bezig;
                 continue;
             }
+            let achtergrond = pid.and_then(|pid| gelezen.get(&pid)).is_some_and(|(_, _, _, shell)| *shell);
+            let loopt = if sessie.soort == Soort::Terminal { terminal.loopt() } else { achtergrond };
             let (stand, mut agents) = match sessie.soort {
                 // Zolang de laptop niet bereikbaar is, blijft de laatste status staan.
                 Soort::Claude if sessie.laptop.is_some() => match standen {
@@ -362,7 +364,7 @@ impl Jera {
                 },
                 // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
                 Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
-                    Some((stand, agents, _)) => (stand.or(gemeld).or(Some(Gelezen::Bezig)), agents),
+                    Some((stand, agents, ..)) => (stand.or(gemeld).or(Some(Gelezen::Bezig)), agents),
                     None => (gemeld, Vec::new()),
                 },
                 // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
@@ -392,7 +394,8 @@ impl Jera {
             if stand == Some(Gelezen::Klaar) {
                 agents.retain(|a| a.stand != agents::Stand::Bezig);
             }
-            veranderd |= status != sessie.status || agents != sessie.agents;
+            veranderd |= status != sessie.status || agents != sessie.agents || loopt != sessie.loopt;
+            sessie.loopt = loopt;
             sessie.status = status;
             sessie.agents = agents;
         }
@@ -414,8 +417,8 @@ impl Jera {
     }
 }
 
-/// De stand, de agents en het id van het gesprek.
-pub(super) type SessieGelezen = (Option<Gelezen>, Vec<Agent>, String);
+/// De stand, de agents, het id van het gesprek en of er nog een commando op de achtergrond loopt.
+pub(super) type SessieGelezen = (Option<Gelezen>, Vec<Agent>, String, bool);
 
 /// Wat de bestanden van Claude Code zeggen over de sessies met deze pids.
 pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, SessieGelezen> {
@@ -423,7 +426,7 @@ pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, Se
     pids.into_iter()
         .filter_map(|pid| {
             let bestand = bestanden.remove(&pid)?;
-            Some((pid, (bestand.gelezen, agents::lees(&bestand.id, &bestand.cwd), bestand.id)))
+            Some((pid, (bestand.gelezen, agents::lees(&bestand.id, &bestand.cwd), bestand.id, bestand.shell)))
         })
         .collect()
 }

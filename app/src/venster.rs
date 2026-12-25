@@ -31,8 +31,7 @@ mod teststappen;
 mod titelbalk;
 mod volgen;
 
-#[allow(unused_imports)] // `bezige_sessies` is er voor de updater.
-pub(crate) use afsluiten::stop;
+pub(crate) use afsluiten::{stop, stop_echt};
 use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
@@ -115,6 +114,9 @@ struct Sessie {
     /// Claude was een keer klaar. Daarvoor is het bezig met opstarten, en dat is geen werk.
     opgestart: bool,
     gestart: Instant,
+    /// De sessie is klaar, maar er loopt nog iets dat met haar stopt: een programma in een gewone
+    /// terminal, of een commando van Claude op de achtergrond.
+    loopt: bool,
     agents: Vec<Agent>,
     /// Agents onder de sessieregel open of dicht. Zolang ik niets koos, is alleen de gekozen sessie open.
     agents_open: Option<bool>,
@@ -211,7 +213,7 @@ pub struct Jera {
     gekopieerd: Vec<String>,
     /// Haalt het kaartje weg. Leeg zolang de muis erop staat.
     kaartje_weg: Option<Task<()>>,
-    /// De tabs en sessies zoals ze nu in het bestand staan.
+    /// De tabs en sessies zoals ze het laatst bewaard zijn.
     bewaard: Option<Bewaard>,
     /// Jera sluit af: wat er nu nog stopt, blijft in het bestand staan.
     afsluiten: bool,
@@ -351,6 +353,7 @@ impl Jera {
             gewerkt: false,
             opgestart: false,
             gestart: Instant::now(),
+            loopt: false,
             agents: Vec::new(),
             agents_open: None,
             naam: None,
@@ -390,6 +393,15 @@ impl Jera {
         let terminal = cx.new(|cx| TerminalView::new(map, commando, cx));
         cx.subscribe(&terminal, move |this, terminal, event, cx| match event {
             TerminalEvent::Titel => cx.notify(),
+            // Het programma start weer op, zoals bij een nieuwe sessie.
+            TerminalEvent::Gestart => {
+                if let Some(sessie) = this.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id && s.terminal == terminal) {
+                    (sessie.gestart, sessie.opgestart, sessie.gewerkt) = (Instant::now(), false, false);
+                    sessie.status = Status::Bezig;
+                    cx.notify();
+                }
+            }
+            TerminalEvent::Einde => {}
             TerminalEvent::Gestopt => {
                 let sessie = this.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id);
                 if sessie.is_some_and(|s| s.terminal == terminal && !s.onderweg) {
@@ -544,6 +556,9 @@ impl Jera {
 impl Render for Jera {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = t::thema(window);
+        // Zijn de sessies intussen klaar, dan is er geen vraag meer, en ook niets wat toetsen vangt.
+        let vraagt = self.niet_klaar().next().is_some();
+        self.stoppen &= vraagt;
         if let Some(tab) = self.tabs.get(self.actief) {
             window.set_window_title(&naam(&tab.root));
         }

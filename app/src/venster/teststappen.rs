@@ -20,8 +20,9 @@ impl Jera {
     /// melding en "meldingen uit" en "meldingen klaar" kiezen waarvoor er een komt.
     /// "doe claude", "doe login" en "doe git" klikken op de knop in de lijst van de eerste start,
     /// "ernaast N" opent sessie N in de tweede terminal, "uitbeeld" sluit de gekozen terminal, "tab N" kiest tab N,
-    /// "sluitvenster" sluit het venster zoals het rode knopje, en "stop" stopt Jera zoals het menu. "map pad" kiest die map zoals Openen, en "staat woord" print
-    /// wat Jera weet over de eerste start, met dat woord ervoor.
+    /// "sluitvenster" sluit het venster zoals het rode knopje, en "stop" stopt Jera zoals het menu. "terminal" start een gewone terminal in de actieve tab, "map pad" kiest die map zoals Openen, en "staat woord" print
+    /// wat Jera weet, met dat woord ervoor, zie `test_staat`.
+    /// "opnieuw woord" drukt op Enter en print die staat anderhalve seconde later.
     /// "update ..." toont een staat van de updater, zie `test_stap` in `update_regel.rs`.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -61,6 +62,11 @@ impl Jera {
                     self.sluit_tab(root, window, cx);
                 }
             }
+            "terminal" => {
+                if let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.clone()) {
+                    self.start_soort(root, Soort::Terminal, window, cx);
+                }
+            }
             "thuis" => self.open_thuis(window, cx),
             "laptop" => self.gekozen_id().into_iter().for_each(|id| self.naar_laptop(id, window, cx)),
             "terug" => self.gekozen_id().into_iter().for_each(|id| self.haal_terug(id, window, cx)),
@@ -82,6 +88,15 @@ impl Jera {
             "doe login" => self.doe_stap(eerste_start::Stap::Login, window, cx),
             "doe git" => self.doe_stap(eerste_start::Stap::Git, window, cx),
             "stop" => window.dispatch_action(Box::new(crate::instellingen::Stop), cx),
+            _ if stap.starts_with("opnieuw ") => {
+                let woord = stap[8..].to_string();
+                cx.spawn_in(window, async move |this, cx| {
+                    let _ = cx.update(|window, cx| window.dispatch_keystroke(Keystroke::parse("enter").unwrap_or_default(), cx));
+                    cx.background_executor().timer(Duration::from_millis(1500)).await;
+                    let _ = this.update(cx, |this, _| eprintln!("staat {woord}: {}", this.test_staat()));
+                })
+                .detach();
+            }
             _ if stap.starts_with("staat ") => eprintln!("staat {}: {}", &stap[6..], self.test_staat()),
             _ if stap.starts_with("map ") => {
                 let map = PathBuf::from(&stap[4..]);

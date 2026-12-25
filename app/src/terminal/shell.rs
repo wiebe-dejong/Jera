@@ -179,6 +179,18 @@ impl Drop for Pty {
     }
 }
 
+/// Of er in de terminal van deze shell een ander programma vooraan staat, zoals een build of vim.
+pub fn voorgrond(shell: u32) -> bool {
+    const MAAT: usize = std::mem::size_of::<libc::proc_bsdinfo>();
+    // Veilig: alleen getallen, en macOS vult hoogstens `MAAT` bytes.
+    let (info, gelezen) = unsafe {
+        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+        let gelezen = libc::proc_pidinfo(shell as i32, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), MAAT as i32);
+        (info, gelezen)
+    };
+    gelezen == MAAT as i32 && info.e_tpgid != 0 && info.e_tpgid != info.pbi_pgid
+}
+
 /// Leest de uitvoer van het programma voor de terminal, en zoekt daarin de statuscode OSC 7501:
 /// de stand bewaart hij in `gemeld`, de vraag of de terminal de code kent beantwoordt hij.
 struct Lezer {
@@ -373,6 +385,32 @@ mod tests {
         assert!(sluit(r#"perl -e '$|=1; $SIG{HUP}=sub{print "x" x 200000; exit}; print "klaar $$.\n"; sleep 1 while 1'"#) < STOPTIJD);
         // Luistert niet naar SIGHUP.
         assert!(sluit(r#"perl -e '$|=1; $SIG{HUP}="IGNORE"; print "klaar $$.\n"; sleep 1 while 1'"#) >= STOPTIJD);
+    }
+
+    /// Een gewone terminal: aan de prompt loopt er niets, tijdens een commando wel.
+    #[::core::prelude::v1::test]
+    fn programma_op_de_voorgrond() {
+        let (tx, _rx) = flume::unbounded();
+        let proxy = Proxy::new(tx);
+        let term = Arc::new(FairMutex::new(Term::new(Config::default(), &Grid { cols: 80, rows: 5 }, proxy.clone())));
+        // bash leest hier geen rc-bestand, dus de prompt staat er meteen.
+        let mut options = opties(Path::new("/bin/bash"), "", Path::new("/"), "");
+        options.env.insert("HOME".into(), "/var/empty".into());
+        let size = WindowSize { num_lines: 5, num_cols: 80, cell_width: 8, cell_height: 16 };
+        let (pty, shell) = start(&options, size, term, proxy, Arc::default()).unwrap();
+        let wacht_op = |stand: bool| {
+            let begin = Instant::now();
+            while voorgrond(shell) != stand {
+                assert!(begin.elapsed() < Duration::from_secs(20), "voorgrond werd niet {stand}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        assert!(!voorgrond(shell));
+        pty.send(Msg::Input(b"sleep 300\r".as_slice().into())).unwrap();
+        wacht_op(true);
+        pty.send(Msg::Input(b"\x03".as_slice().into())).unwrap();
+        wacht_op(false);
+        pty.send(Msg::Shutdown).unwrap();
     }
 
     /// Een log van 100 MB: alles komt binnen, de geschiedenis houdt haar maat, en de weergave krijgt
