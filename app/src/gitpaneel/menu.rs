@@ -173,7 +173,10 @@ impl GitPaneel {
         }));
         // in de graaf past een lange naam niet
         if kort(&naam) != naam {
-            vak = vak.child(div().px(px(t::PAD)).py(px(4.0)).text_color(rgb(th.mute)).child(naam.clone())).child(crate::venster::scheiding(th));
+            // een naam zonder spaties breekt niet vanzelf af
+            let tekens: Vec<char> = naam.chars().collect();
+            let regels = tekens.chunks(36).map(|r| div().child(r.iter().collect::<String>()));
+            vak = vak.child(div().px(px(t::PAD)).py(px(4.0)).text_color(rgb(th.mute)).children(regels)).child(crate::venster::scheiding(th));
         }
         let lijst = acties(repo, b);
         if lijst.is_empty() {

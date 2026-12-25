@@ -43,12 +43,24 @@ pub(super) struct CommitView {
     ronde: u32,
     /// Wat de focus had voordat de commit view openging.
     terug: Option<FocusHandle>,
-    _volg: Subscription,
+    _volg: Vec<Subscription>,
 }
 
 impl CommitView {
     fn gekozen(&self) -> Vec<Wijziging> {
         self.bestanden.iter().filter(|w| !self.uit.contains(&w.pad)).cloned().collect()
+    }
+
+    /// De naam en het mailadres die ik invulde, als git ze nog niet kende.
+    fn wie(&self, cx: &App) -> Option<[String; 2]> {
+        self.wie.as_ref().map(|velden| velden.each_ref().map(|v| v.read(cx).value().trim().to_string()))
+    }
+
+    /// Of alles er is voor een commit: een bestand, een bericht en wie ik ben.
+    fn compleet(&self, cx: &App) -> bool {
+        self.bestanden.iter().any(|w| !self.uit.contains(&w.pad))
+            && !self.invoer.read(cx).value().trim().is_empty()
+            && self.wie(cx).is_none_or(|w| w.iter().all(|s| !s.is_empty()))
     }
 
     fn stop_claude(&mut self) {
@@ -82,8 +94,11 @@ impl GitPaneel {
         let terug = window.focused(cx);
         invoer.update(cx, |veld, cx| veld.focus(window, cx));
         let volg = cx.subscribe_in(&invoer, window, move |this, _, event, window, cx| {
-            if let InputEvent::PressEnter { shift: false, .. } = event {
-                this.bevestig(false, window, cx);
+            match event {
+                InputEvent::PressEnter { shift: false, .. } => this.bevestig(false, window, cx),
+                // de knoppen hangen af van wat er staat
+                InputEvent::Change => cx.notify(),
+                _ => {}
             }
         });
         let claude = if crate::programma::vind("claude").is_none() { Claude::Ontbreekt } else { Claude::Uit };
@@ -100,7 +115,7 @@ impl GitPaneel {
             claude,
             ronde: 0,
             terug,
-            _volg: volg,
+            _volg: vec![volg],
         });
         if crate::instellingen::bericht_van_claude() {
             self.stel_voor(window, cx);
@@ -122,7 +137,9 @@ impl GitPaneel {
                         veld
                     })
                 };
-                view.wie = Some([veld(taal::t("jouw naam in git", "your name in git"), naam), veld(taal::t("jouw e-mail in git", "your email in git"), mail)]);
+                let wie = [veld(taal::t("jouw naam in git", "your name in git"), naam), veld(taal::t("jouw e-mail in git", "your email in git"), mail)];
+                view._volg.extend(wie.iter().map(|v| cx.observe(v, |_, _, cx| cx.notify())));
+                view.wie = Some(wie);
                 cx.notify();
             });
         })
@@ -172,13 +189,10 @@ impl GitPaneel {
 
     /// Wat er moet gebeuren voor een commit, of niets als er nog iets ontbreekt.
     pub(super) fn commit_taak(&mut self, cx: &mut Context<Self>) -> Option<Taak> {
-        let view = self.commit.as_mut()?;
+        let view = self.commit.as_mut().filter(|v| v.compleet(cx))?;
         let bericht = view.invoer.read(cx).value().trim().to_string();
         let (gekozen, map) = (view.gekozen(), view.map.clone());
-        let wie = view.wie.as_ref().map(|velden| velden.each_ref().map(|v| v.read(cx).value().trim().to_string()));
-        if bericht.is_empty() || gekozen.is_empty() || wie.as_ref().is_some_and(|w| w.iter().any(String::is_empty)) {
-            return None;
-        }
+        let wie = view.wie(cx);
         view.stop_claude();
         Some(Box::new(move || {
             if let Some([naam, mail]) = wie {
@@ -278,7 +292,7 @@ impl GitPaneel {
         match &view.claude {
             Claude::Ontbreekt => None,
             Claude::Schrijft(_) => {
-                Some(rij.child(crate::venster::boog("claude-schrijft", th)).child(woord(taal::t("Claude schrijft het bericht", "Claude is writing"))).child(kruis(cx)))
+                Some(rij.child(crate::venster::boog("claude-schrijft", th)).child(woord(taal::t("Claude schrijft", "Claude is writing"))).child(kruis(cx)))
             }
             Claude::Klaar if !eigen => Some(rij.child(woord(taal::t("bericht van Claude", "message by Claude"))).child(kruis(cx))),
             _ => {
@@ -297,7 +311,7 @@ impl GitPaneel {
         let teller = if aan == totaal { format!("{totaal} {woord}") } else { format!("{aan} {} {totaal} {woord}", taal::t("van", "of")) };
         // push pas als er niets te halen is: anders weigert GitHub hem
         let push = repo.remote.is_some() && repo.branches.iter().find(|b| b.naam == view.branch).is_none_or(|b| b.origin.as_ref().is_none_or(|o| o.behind == 0));
-        let kan = aan > 0 && self.bezig.is_none();
+        let kan = view.compleet(cx) && self.bezig.is_none();
 
         let kop = div()
             .flex()
@@ -392,13 +406,18 @@ impl GitPaneel {
         }
     }
 
-    /// Voor de testhulp: "menu <branch>", "meer", "open <melding>" en "bericht <tekst>".
+    /// Voor de testhulp: "menu branch", "meer", "scrol px", "checkout branch", "push branch" en "bericht tekst". "teken"
+    /// verandert het venster een punt van maat, want een venster dat achter een ander ligt tekent anders niet.
     #[cfg(feature = "schermafdruk")]
     pub fn test_paneel(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (wat, rest) = stap.split_once(' ').unwrap_or((stap, ""));
         let rechts = window.viewport_size().width - px(260.0);
         match wat {
             "menu" => self.menu = Some((rest.to_string(), point(rechts, px(120.0)))),
+            "teken" => {
+                let maat = window.viewport_size();
+                window.resize(size(maat.width, if maat.height > px(800.0) { px(800.0) } else { px(801.0) }));
+            }
             "meer" => self.klik(Klik::Meer, point(px(0.0), px(0.0)), window, cx),
             "scrol" => self.schuif.set(rest.parse().unwrap_or(0.0)),
             "checkout" => self.doe(Actie::Checkout, rest.to_string(), window, cx),

@@ -427,7 +427,7 @@ impl GitPaneel {
 impl Render for GitPaneel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = t::thema(window);
-        let rijen = self.staat_rijen(th, cx);
+        let rijen = if self.commit.is_none() { self.staat_rijen(th, cx) } else { Vec::new() };
         let melding = self.melding_vak(th, cx);
         let inhoud = match (self.commit_vak(th, cx), self.ind.clone()) {
             (Some(vak), _) => vak,

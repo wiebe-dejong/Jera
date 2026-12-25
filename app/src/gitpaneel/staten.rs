@@ -71,7 +71,7 @@ impl GitPaneel {
             }
             (None, Some(h)) => {
                 let kort: String = h.chars().take(7).collect();
-                let vak = rij(th).child(tekst(format!("{} {kort}", taal::t("los op", "detached"))));
+                let vak = rij(th).child(tekst(format!("{} {kort}", taal::t("los", "detached"))));
                 let knop = knop("maak-branch", taal::t("Maak branch", "Create branch"));
                 rijen.push(vak.child(knop.on_click(cx.listener(|p, _, window, cx| p.doe(Actie::MaakBranch, String::new(), window, cx)))).into_any_element());
             }
@@ -113,6 +113,7 @@ impl GitPaneel {
         let commando = fout.commando();
         let kopie = commando.clone().unwrap_or_else(|| fout.melding.clone());
         let knop = |id: &'static str, woord: &'static str| crate::venster::knop_vak(th).id(id).child(woord);
+        let met_knoppen = melding.opnieuw.is_some() || !kopie.is_empty();
         let mut knoppen = div().flex().flex_wrap().gap(px(8.0));
         if let Some((actie, naam)) = melding.opnieuw.clone() {
             knoppen = knoppen.child(knop("opnieuw", taal::t("Opnieuw", "Retry")).on_click(cx.listener(move |p, _, window, cx| p.doe(actie, naam.clone(), window, cx))));
@@ -141,7 +142,7 @@ impl GitPaneel {
                     .flex()
                     .w_full()
                     .gap(px(t::GAP))
-                    .child(div().flex_1().min_w_0().line_clamp(3).child(fout.kort()))
+                    .child(div().flex_1().min_w_0().whitespace_normal().line_clamp(3).child(fout.kort()))
                     .when(welke != Welke::Gh && self.map != Map::Fout, |d| {
                         d.child(kruis("fout-weg", th).on_click(cx.listener(move |p, _, _, cx| {
                             *p.melding(welke) = None;
@@ -156,6 +157,7 @@ impl GitPaneel {
                         .id("git-melding")
                         .w_full()
                         .max_h(px(180.0))
+                        .whitespace_normal()
                         .overflow_y_scroll()
                         .text_size(px(t::KLEIN))
                         .text_color(rgb(th.mute))
@@ -163,7 +165,7 @@ impl GitPaneel {
                         .children(fout.melding.lines().take(200).map(|r| div().w_full().min_h(px(t::KLEIN * t::REGEL)).child(r.chars().take(500).collect::<String>()))),
                 )
             })
-            .child(knoppen)
+            .when(met_knoppen, |d| d.child(knoppen))
             .into_any_element()
     }
 
