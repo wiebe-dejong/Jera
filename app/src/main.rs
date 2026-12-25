@@ -24,6 +24,8 @@ mod instellingen;
 mod klaar;
 mod laptop;
 mod logboek;
+#[cfg(feature = "schermafdruk")]
+mod meet;
 mod melden;
 mod meldingen;
 mod openen;
@@ -196,6 +198,8 @@ fn main() {
                 Jera::volg_tweede(luister, window, cx);
                 #[cfg(feature = "schermafdruk")]
                 testhulp::start(window, cx);
+                #[cfg(feature = "schermafdruk")]
+                meet::start(window, cx);
                 // JERA_DOC=pad|pad opent die bestanden bij de start in Documenten.
                 #[cfg(feature = "schermafdruk")]
                 if let Ok(paden) = std::env::var("JERA_DOC") {
@@ -231,11 +235,13 @@ fn main() {
     });
 }
 
-/// Haalt Jera naar voren. Een proef die beelden maakt, haalt niemand uit zijn werk.
+/// Haalt Jera naar voren. Een proef die beelden maakt of meet, haalt niemand uit zijn werk.
 pub fn naar_voren(cx: &App) {
-    if !cfg!(feature = "schermafdruk") || std::env::var_os("JERA_SHOT").is_none() {
-        cx.activate(true);
+    #[cfg(feature = "schermafdruk")]
+    if std::env::var_os("JERA_SHOT").is_some() || meet::aan() {
+        return;
     }
+    cx.activate(true);
 }
 
 /// Het icoon in het Dock, donker of licht zoals macOS.

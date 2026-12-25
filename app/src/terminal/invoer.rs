@@ -113,6 +113,11 @@ pub fn plak_bytes(tekst: &str, mode: TermMode) -> Vec<u8> {
     tekst.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
 }
 
+/// Of het programma klikken wil horen, met of zonder slepen erbij.
+pub fn vraagt_muis(mode: TermMode) -> bool {
+    mode.intersects(TermMode::MOUSE_MODE)
+}
+
 /// Of het programma het slepen met de muis wil volgen: dan selecteert het zelf.
 pub fn vraagt_slepen(mode: TermMode) -> bool {
     mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
@@ -280,5 +285,14 @@ mod tests {
         assert_eq!(sleep_bytes(sgr, (0, 1), (4, 3)), b"\x1b[<32;5;3M\x1b[<32;5;4M");
         assert_eq!(sleep_bytes(sgr, (0, 2), (4, 0)), b"\x1b[<32;5;2M\x1b[<32;5;1M");
         assert_eq!(sleep_bytes(sgr, (0, 2), (4, 2)), b"\x1b[<32;5;3M");
+    }
+
+    /// htop vraagt alleen om klikken (1000), Gebo ook om slepen (1002).
+    #[::core::prelude::v1::test]
+    fn klikken_zonder_slepen() {
+        for (codes, muis, slepen) in [("", false, false), ("\x1b[?1000h", true, false), ("\x1b[?1002h", true, true)] {
+            let mode = *term(codes, 20).mode();
+            assert_eq!((vraagt_muis(mode), vraagt_slepen(mode)), (muis, slepen), "{codes:?}");
+        }
     }
 }

@@ -415,9 +415,9 @@ impl Lezer {
                 mb,
                 merged_into,
                 alles_erin,
-                eigen,
-                op_origin,
-                oud,
+                eigen: eigen.into(),
+                op_origin: op_origin.into(),
+                oud: oud.into(),
                 meer,
                 uniek,
             });

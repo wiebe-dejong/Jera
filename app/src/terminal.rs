@@ -38,7 +38,7 @@ use crate::status::Gelezen;
 use crate::taal::t;
 use crate::thema::{self, Thema};
 use crate::venster::{knop_vak, menuvak};
-use invoer::{Toets, muis_bytes, plak_bytes, sleep_bytes, tekst_bytes, toets, vraagt_slepen, wiel_bytes};
+use invoer::{Toets, muis_bytes, plak_bytes, sleep_bytes, tekst_bytes, toets, vraagt_muis, vraagt_slepen, wiel_bytes};
 use link::{Link, link_at};
 use shell::Proxy;
 use tekenen::{Cursor, InWording, default_rgb, letter};
@@ -171,8 +171,8 @@ pub struct TerminalView {
     /// De linkerknop is ingedrukt na een klik in de terminal: de selectie volgt de muis,
     /// ook buiten het raster en buiten het venster.
     slepen: bool,
-    /// Het programma selecteert zelf (Codex, Gebo): het slepen gaat naar hem. De cel (kolom en
-    /// regel in beeld, vanaf 0) die hij het laatst kreeg.
+    /// Het programma vraagt om de muis (Codex, Gebo, htop): klikken en slepen gaan naar hem. De cel
+    /// (kolom en regel in beeld, vanaf 0) waar de muis het laatst was.
     doorgegeven: Option<(usize, usize)>,
     /// Waar de muis het laatst stond tijdens slepen.
     muis: Point<Pixels>,
@@ -351,10 +351,7 @@ impl TerminalView {
 
     fn on_term_event(&mut self, event: TermEvent, cx: &mut Context<Self>) {
         match event {
-            TermEvent::Wakeup => {
-                self.proxy.gezien();
-                cx.notify();
-            }
+            TermEvent::Wakeup => cx.notify(),
             // Antwoorden van de terminal op vragen van het programma.
             TermEvent::PtyWrite(text) => self.write(text.into_bytes()),
             TermEvent::ColorRequest(index, format) => {
@@ -574,7 +571,7 @@ impl TerminalView {
         self.muis = event.position;
         // Met ⇧ selecteert Jera zelf, zoals in andere terminals.
         let mode = *self.term.lock().mode();
-        if vraagt_slepen(mode) && !event.modifiers.shift {
+        if vraagt_muis(mode) && !event.modifiers.shift {
             if let Some(cel) = self.plek(event.position) {
                 self.term.lock().selection = None;
                 self.doorgegeven = Some(cel);
@@ -615,9 +612,11 @@ impl TerminalView {
         if let Some(van) = self.doorgegeven {
             // Het programma scrolt zelf mee zolang de muis bij de rand staat.
             let mode = *self.term.lock().mode();
-            if let Some(naar) = self.plek(event.position).filter(|naar| *naar != van && vraagt_slepen(mode)) {
+            if let Some(naar) = self.plek(event.position).filter(|naar| *naar != van) {
                 self.doorgegeven = Some(naar);
-                self.write(sleep_bytes(mode, van, naar));
+                if vraagt_slepen(mode) {
+                    self.write(sleep_bytes(mode, van, naar));
+                }
             }
             return;
         }
@@ -650,7 +649,7 @@ impl TerminalView {
     fn stop_slepen(&mut self) {
         if let Some(cel) = self.doorgegeven.take() {
             let mode = *self.term.lock().mode();
-            if vraagt_slepen(mode) {
+            if vraagt_muis(mode) {
                 self.write(muis_bytes(mode, 0, cel, true));
             }
         }
@@ -681,10 +680,17 @@ impl TerminalView {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Pas nu telt nieuwe uitvoer weer. Een sessie die niet in beeld is, meldt zich zo een keer en
+        // laat het venster daarna met rust.
+        self.proxy.gezien();
         let thema = thema::thema(window);
         self.thema = thema;
         let focus = self.focus.is_focused(window);
-        let knippert = focus && window.is_window_active();
+        #[allow(unused_mut)]
+        let mut vooraan = window.is_window_active();
+        #[cfg(feature = "schermafdruk")]
+        (vooraan |= crate::meet::vooraan());
+        let knippert = focus && vooraan;
         if knippert != self.knippert {
             self.knippert = knippert;
             self.knipper(cx);
@@ -716,6 +722,8 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(Self::on_key))
             .on_scroll(cx.listener(Self::on_scroll))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            // Een tik op het trackpad laat los voor het volgende beeld: dan luistert het venster nog niet.
+            .on_mouse_up(MouseButton::Left, cx.listener(|view, _, _, _| view.stop_slepen()))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
             .when(self.link.is_some(), |div| div.cursor_pointer())
@@ -980,6 +988,8 @@ fn paint(
     if plek.is_some() {
         slot(metrics).cursor = plek;
     }
+    #[cfg(feature = "schermafdruk")]
+    crate::meet::getekend(plek);
 }
 
 /// De cel onder de muis, en of de muis links of rechts in die cel staat. Buiten het raster

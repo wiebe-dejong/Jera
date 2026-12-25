@@ -6,7 +6,7 @@
 //! branches van, `acties` verandert iets `bericht` vraagt Claude om een commitbericht en `vertrouw`
 //! zegt of een repo vanzelf gelezen mag worden.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 mod acties;
 mod bericht;
@@ -86,9 +86,10 @@ pub struct Branch {
     pub merged_into: Option<Punt>,
     /// Alles van deze branch staat ook op zijn basis. Kwam er na de merge nog iets bij, dan niet.
     pub alles_erin: bool,
-    pub eigen: Vec<Commit>,
-    pub op_origin: Vec<Commit>,
-    pub oud: Vec<Commit>,
+    // Gedeeld met de `Lezer`: in een grote repo zijn dit tienduizenden commits.
+    pub eigen: Arc<[Commit]>,
+    pub op_origin: Arc<[Commit]>,
+    pub oud: Arc<[Commit]>,
     /// Onder `oud` staan nog oudere commits, die niet gelezen zijn.
     pub meer: bool,
     pub uniek: u32,
