@@ -97,25 +97,30 @@ pub fn wis() -> std::io::Result<()> {
     open_eigen(&bestand(), false).map(drop)
 }
 
-/// Haalt weg wat niet in een logboek hoort: de thuismap wordt `~`, en een wachtwoord in een link of
-/// een token wordt `***`.
+/// Haalt weg wat niet in een logboek hoort: de thuismap wordt `~`, en een wachtwoord in een link, een
+/// token, een privésleutel en de waarde achter een naam als `api_key` worden `***`.
 pub fn schoon(tekst: &str) -> String {
+    static GEHEIM: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
     let thuis = crate::thuis().display().to_string();
     let tekst = if thuis.len() > 1 { tekst.replace(&thuis, "~") } else { tekst.to_string() };
     let geheim = GEHEIM.get_or_init(|| {
         regex::Regex::new(concat!(
-            r"(?P<a>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@",
-            r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-|rnd_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_.\-]{8,}",
-            r#"|(?i:(?P<b>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key)(?:[_-][\w-]*)?["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s"',]+)"#,
+            r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z))",
+            r"|(?P<a>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@",
+            r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|rnd_|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_.\-]{8,}",
+            // De naam, in TypeScript ook met een type erachter, en dan de waarde tot het sluitende teken.
+            r#"|(?i:(?P<b>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)[\w-]*\\?["'`]?\s*(?::\s*\w+\s*)?(?:[:!]?={1,3}>?|:)\s*))"#,
+            r#"(?:\\"(?:[^"\\]|\\[^"])*(?:\\"|\z)|"(?:\\.|[^"\\\n])+"?|'(?:\\.|[^'\\\n])+'?|`(?:\\.|[^`\\])+`?)"#,
+            // Zonder aanhalingstekens tot de volgende spatie.
+            r#"|(?i:(?P<c>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)(?:[_-][\w-]*)?["']?\s*[:=]\s*)(?:(?:bearer|basic|token)\s+)?[^\s"',]+)"#,
         ))
     });
     match geheim {
-        Ok(geheim) => geheim.replace_all(&tekst, "$a$b***").into_owned(),
-        Err(_) => tekst,
+        Ok(geheim) => geheim.replace_all(&tekst, "$a$b$c***").into_owned(),
+        // Liever niets dan een geheim.
+        Err(_) => "***".into(),
     }
 }
-
-static GEHEIM: OnceLock<Result<regex::Regex, regex::Error>> = OnceLock::new();
 
 #[cfg(test)]
 mod tests {
@@ -134,6 +139,17 @@ mod tests {
             ("DB_PASSWORD=abc123def".into(), "DB_PASSWORD=***"),
             ("AWS_SECRET_ACCESS_KEY: abc123def".into(), "AWS_SECRET_ACCESS_KEY: ***"),
             ("van https://example.com/a?access_token=abc123 af".into(), "van https://example.com/a?access_token=*** af"),
+            ("Authorization: token abcdef12".into(), "Authorization: ***"),
+            ("stripe sk_live_abcdef12345 en AIzaabcdef12345".into(), "stripe *** en ***"),
+            ("api_key: \"abc met een \\\" erin\", poort 1".into(), "api_key: ***, poort 1"),
+            ("const apiKey: string = 'abc';".into(), "const apiKey: string = ***;"),
+            ("secret => `abc`".into(), "secret => ***"),
+            ("privateKey: \"abc".into(), "privateKey: ***"),
+            (r#"{\"password\": \"abc\", \"a\": 1}"#.into(), r#"{\"password\": ***, \"a\": 1}"#),
+            ("a\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nb".into(), "a\n***\nb"),
+            ("-----BEGIN PRIVATE KEY-----\nabc".into(), "***"),
+            ("naam: \"blijft\", password = \"\"".into(), "naam: \"blijft\", password = \"\""),
+            ("could not read Password for 'https://github.com': prompts disabled".into(), "could not read Password for 'https://github.com': prompts disabled"),
             ("te veel tokens: 12".into(), "te veel tokens: 12"),
             ("gewone fout: exit 128".into(), "gewone fout: exit 128"),
         ];
