@@ -281,7 +281,11 @@ impl GitPaneel {
             // na een panic halverwege klopt wat hij onthield misschien niet: de volgende keer begint hij leeg
             let mut lezer = slot(&lezer);
             let mut nu = std::mem::take(&mut *lezer);
+            #[cfg(feature = "schermafdruk")]
+            let begin = Instant::now();
             let gelezen = nu.lees(&root, diep);
+            #[cfg(feature = "schermafdruk")]
+            crate::meet::git_gelezen(begin.elapsed());
             *lezer = nu;
             gelezen
         };

@@ -686,7 +686,11 @@ impl Render for TerminalView {
         let thema = thema::thema(window);
         self.thema = thema;
         let focus = self.focus.is_focused(window);
-        let knippert = focus && window.is_window_active();
+        #[allow(unused_mut)]
+        let mut vooraan = window.is_window_active();
+        #[cfg(feature = "schermafdruk")]
+        (vooraan |= crate::meet::vooraan());
+        let knippert = focus && vooraan;
         if knippert != self.knippert {
             self.knippert = knippert;
             self.knipper(cx);
@@ -984,6 +988,8 @@ fn paint(
     if plek.is_some() {
         slot(metrics).cursor = plek;
     }
+    #[cfg(feature = "schermafdruk")]
+    crate::meet::getekend(plek);
 }
 
 /// De cel onder de muis, en of de muis links of rechts in die cel staat. Buiten het raster
