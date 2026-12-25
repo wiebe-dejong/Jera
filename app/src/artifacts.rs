@@ -240,8 +240,8 @@ const VERWIJDERT: &str = "delete_artifact";
 pub fn open(url: &str, cx: &mut App) {
     if url.starts_with("https://") || url.starts_with("http://") {
         cx.open_url(url);
-    } else if !crate::documenten::open(Path::new(url), cx) {
-        cx.open_with_system(Path::new(url));
+    } else {
+        crate::documenten::open_pad(Path::new(url), cx);
     }
 }
 
