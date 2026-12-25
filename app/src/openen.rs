@@ -11,7 +11,10 @@ use std::{
 };
 
 use gpui_kit::{
-    base::input::{Input, InputEvent, InputState},
+    base::{
+        FocusTrapElement,
+        input::{Input, InputEvent, InputState},
+    },
     prelude::FluentBuilder,
     *,
 };
@@ -23,7 +26,8 @@ use crate::opslag;
 use crate::programma;
 use crate::taal::t;
 use crate::thema::{self as t, Thema};
-use crate::venster::{knop_vak, naam};
+use crate::toegankelijk::{knop, veld_naam};
+use crate::venster::naam;
 
 actions!(jera, [OpenProject, NieuwProject]);
 
@@ -94,6 +98,8 @@ pub struct Openen {
     fout: Option<String>,
     gekozen: usize,
     scroll: ScrollHandle,
+    /// Tab blijft in het scherm zolang het open is.
+    focus: FocusHandle,
     _volg: Subscription,
 }
 
@@ -124,6 +130,7 @@ impl Openen {
             fout: None,
             gekozen: 0,
             scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
             _volg: volg,
         }
     }
@@ -149,6 +156,7 @@ impl Openen {
         self.veld.update(cx, |veld, cx| {
             veld.set_value("", window, cx);
             veld.set_placeholder(plaats, window, cx);
+            veld.set_accessibility(veld_naam(plaats));
             veld.focus(window, cx);
         });
         if stand == Stand::Github {
@@ -312,7 +320,7 @@ impl Openen {
     }
 
     /// Eén regel: de naam, en klein het pad eronder.
-    fn regel(&self, index: usize, regel: &Regel, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
+    fn regel(&self, index: usize, aantal: usize, regel: &Regel, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let onder = |sleutel: &str, gewoon: String| match self.stand_van.get(sleutel) {
             Some(None) => t("klonen", "cloning").to_string(),
             Some(Some(fout)) => fout.clone(),
@@ -331,11 +339,14 @@ impl Openen {
             Regel::Map(_) | Regel::Repo(_) | Regel::Adres(_) => None,
         };
         let gekozen = index == self.gekozen;
+        // De focus blijft in het zoekveld: een schermlezer vindt de regels hier.
+        let voor_lezer = |d: Stateful<Div>, naam: String| {
+            d.role(Role::ListBoxOption).aria_label(naam).aria_selected(gekozen).aria_position_in_set(index + 1).aria_size_of_set(aantal)
+        };
         // In de lijst van GitHub is "clone repository" de actieve regel.
         let actief = matches!(regel, Regel::Github) && self.stand == Stand::Github;
         if let Some(icoon) = icoon {
-            return div()
-                .id(("regel", index))
+            return voor_lezer(div().id(("regel", index)), titel.clone())
                 .flex()
                 .items_center()
                 .gap(px(t::GAP))
@@ -352,8 +363,7 @@ impl Openen {
                 .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)))
                 .into_any_element();
         }
-        div()
-            .id(("regel", index))
+        voor_lezer(div().id(("regel", index)), onder.iter().fold(titel.clone(), |naam, onder| format!("{naam}, {onder}")))
             .flex()
             .flex_col()
             .justify_center()
@@ -386,7 +396,7 @@ impl Openen {
             .h(px(t::H_RIJ + 8.0))
             .px(px(t::PAD))
             .child(div().flex_1().min_w_0().truncate().text_color(rgb(th.mute)).child(tekst))
-            .child(knop_vak(th).id("gh").child(woord).on_click(cx.listener(move |this, _, _, cx| match fout {
+            .child(knop(th, "gh", woord).on_click(cx.listener(move |this, _, _, cx| match fout {
                 GhFout::Ontbreekt => match programma::vind("brew") {
                     Some(brew) => cx.emit(OpenenEvent::Terminal { naam: "brew install gh", commando: format!("'{}' install gh", brew.display()) }),
                     None => cx.open_url("https://cli.github.com"),
@@ -408,9 +418,9 @@ impl Openen {
         let th = t::thema(window);
         let regels = self.regels(cx);
         let mut boven = div().flex_none();
-        let mut lijst = div().id("openen-lijst").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll);
+        let mut lijst = div().id("openen-lijst").role(Role::ListBox).aria_label(t("Mappen", "Folders")).flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll);
         for (index, regel) in regels.iter().enumerate() {
-            let rij = self.regel(index, regel, th, cx);
+            let rij = self.regel(index, regels.len(), regel, th, cx);
             if index < VAST {
                 boven = boven.child(rij);
             } else {
@@ -431,7 +441,8 @@ impl Openen {
         };
         let fout = self.github_fout.clone().filter(|_| github && !self.laadt).map(|fout| self.gh_regel(fout, th, cx));
         let lijst = lijst.children(leeg.map(|tekst| {
-            div().flex().items_center().h(px(t::H_RIJ)).px(px(t::PAD)).text_color(rgb(th.mute)).child(tekst)
+            let regel = div().id("openen-leeg").role(Role::Status).aria_label(tekst);
+            regel.flex().items_center().h(px(t::H_RIJ)).px(px(t::PAD)).text_color(rgb(th.mute)).child(tekst)
         }));
         let lijn = || div().flex_none().h(px(t::LIJN)).bg(rgb(th.line));
         let veld = div()
@@ -442,13 +453,15 @@ impl Openen {
             .h(px(t::H_RIJ + 8.0))
             .px(px(t::PAD))
             .child(div().flex_1().min_w_0().h_full().line_height(px(REGEL)).child(Input::new(&self.veld)))
-            .children(self.fout.clone().map(|fout| div().flex_none().max_w(px(320.0)).truncate().text_color(rgb(th.mute)).child(fout)));
+            .children(self.fout.clone().map(|fout| div().id("openen-fout").role(Role::Alert).aria_label(fout.clone()).flex_none().max_w(px(320.0)).truncate().text_color(rgb(th.mute)).child(fout)));
 
         let lijst_open = self.stand != Stand::Nieuw;
         let onder = lijst_open && (regels.len() > VAST || leeg.is_some());
         let hoogte = f32::from(window.viewport_size().height) - 2.0 * 64.0;
         div()
             .id("openen")
+            .role(Role::Dialog)
+            .aria_label(if self.stand == Stand::Nieuw { t("Nieuw project", "New project") } else { t("Openen", "Open") })
             .flex()
             .flex_col()
             .w(px(560.0))
@@ -461,17 +474,23 @@ impl Openen {
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" if this.stand == Stand::Github => this.zet_stand(Stand::Recent, window, cx),
-                    "escape" => cx.emit(OpenenEvent::Sluit),
+                    "escape" => {
+                        cx.stop_propagation();
+                        return cx.emit(OpenenEvent::Sluit);
+                    }
                     "up" => this.verschuif(-1, cx),
                     "down" => this.verschuif(1, cx),
                     _ => return,
                 }
+                // Ook vanaf de knop: Enter opent de gekozen regel.
+                this.veld.update(cx, |veld, cx| veld.focus(window, cx));
                 cx.stop_propagation();
             }))
             .when(lijst_open, |d| d.child(boven).child(lijn()))
             .child(veld)
             .children(fout.map(|fout| div().flex_none().border_t(px(t::LIJN)).border_color(rgb(th.line)).child(fout)))
             .when(onder, |d| d.child(lijn()).child(lijst))
+            .focus_trap("openen-val", &self.focus)
             .into_any_element()
     }
 
