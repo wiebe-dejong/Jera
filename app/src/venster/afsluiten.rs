@@ -38,13 +38,6 @@ fn stop_echt(cx: &mut App) {
     cx.quit();
 }
 
-/// Hoeveel sessies bezig zijn of op antwoord wachten.
-#[allow(dead_code)] // Voor de updater, die het voor een herstart vraagt.
-pub(crate) fn bezige_sessies(cx: &App) -> usize {
-    let jera = cx.try_global::<Hoofd>().and_then(|hoofd| hoofd.1.upgrade());
-    jera.map_or(0, |jera| jera.read(cx).niet_klaar().count())
-}
-
 /// Stelt de vraag als er iets loopt of niet bewaard is, en zegt of dat zo is.
 fn houd_tegen(cx: &mut App) -> bool {
     let Some(Hoofd(venster, jera)) = cx.try_global::<Hoofd>() else { return false };
@@ -94,7 +87,7 @@ impl Jera {
     }
 
     /// De sessies die door het afsluiten iets afbreken. Een sessie op de laptop loopt daar door.
-    fn niet_klaar(&self) -> impl Iterator<Item = &Sessie> {
+    pub(super) fn niet_klaar(&self) -> impl Iterator<Item = &Sessie> {
         self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| {
             s.laptop.is_none() && !self.wacht_op_claude(s) && matches!(s.status, Status::Bezig | Status::Antwoord | Status::Toestemming)
         })

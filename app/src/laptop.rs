@@ -477,11 +477,19 @@ fn haal_geheugen(van: &str, map: &Path) {
         .and_then(|_| kopieer(&[], &[van.to_string()], &format!("{}/", tijdelijk.display())))
         .and_then(|_| kopieer(&["--update", "--exclude=/MEMORY.md"], &[format!("{}/", tijdelijk.display())], &format!("{}/", map.display())));
     if klaar.is_ok() {
-        let lees = |pad: PathBuf| std::fs::read_to_string(pad).unwrap_or_default();
-        let hier = lees(map.join("MEMORY.md"));
+        // Een bestand dat er wel is maar niet te lezen valt, blijft zoals het is.
+        let hier = match std::fs::read_to_string(map.join("MEMORY.md")) {
+            Ok(tekst) => tekst,
+            Err(fout) if fout.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(fout) => {
+                noteer("geheugen lezen", Err::<(), _>(fout));
+                let _ = std::fs::remove_dir_all(tijdelijk);
+                return;
+            }
+        };
         // Een regel hoort bij een bestand: staat dat er hier al in, dan blijft de regel van hier.
         let doel = |regel: &str| regel.split_once("](").and_then(|(_, r)| r.split_once(')')).map(|(d, _)| format!("]({d})"));
-        let nieuw: Vec<String> = lees(tijdelijk.join("MEMORY.md"))
+        let nieuw: Vec<String> = std::fs::read_to_string(tijdelijk.join("MEMORY.md")).unwrap_or_default()
             .lines()
             .filter(|r| doel(r).is_some_and(|d| !hier.contains(&d)))
             .map(str::to_string)

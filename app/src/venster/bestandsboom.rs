@@ -163,11 +163,20 @@ impl Jera {
             Keuze::Plak => self.plak_in(plakbaar, map, false, cx),
             Keuze::InApp => cx.open_with_system(&pad),
             Keuze::Prullenmand => {
-                bewerk::prullenmand(&pad);
                 if tab.bestand.as_ref().is_some_and(|b| b.starts_with(&pad)) {
                     tab.bestand = None;
                 }
-                tab.ververs();
+                let root = tab.root.clone();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().spawn(async move { bewerk::prullenmand(&pad) }).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
+                            tab.ververs();
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
             }
         }
         cx.notify();
@@ -475,11 +484,7 @@ impl Jera {
                         .flex_none()
                         .size(px(t::ICOON))
                         .text_color(rgb(th.ok))
-                        .with_animation(
-                            SharedString::from(format!("plakt-{}", item.pad.display())),
-                            Animation::new(Duration::from_millis(1100)).repeat(),
-                            |s, d| s.with_transformation(Transformation::rotate(percentage(d))),
-                        ),
+                        .with_transformation(volgen::draai()),
                 )
             })
             .when(item.map, |d| {

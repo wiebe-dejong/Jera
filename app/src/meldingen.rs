@@ -66,7 +66,6 @@ pub fn kies(keuze: Keuze) {
 static MENU: OnceLock<fn(&mut App)> = OnceLock::new();
 
 /// Koppelt de keuzes in het menu. `menu` zet de menubalk opnieuw.
-#[allow(dead_code)] // `instellingen.rs` roept dit aan zodra het menu de keuzes heeft.
 pub fn init(menu: fn(&mut App), cx: &mut App) {
     let _ = MENU.set(menu);
     cx.on_action(move |_: &MeldingenUit, cx| (kies(Keuze::Uit), menu(cx)).1);
@@ -76,7 +75,6 @@ pub fn init(menu: fn(&mut App), cx: &mut App) {
 }
 
 /// De regel Meldingen voor het menu, met de drie keuzes. Houdt macOS ze tegen, dan staat dat eronder.
-#[allow(dead_code)] // Zie `init`.
 pub fn menu() -> MenuItem {
     let regel = |naam: &str, action: Box<dyn Action>, checked| MenuItem::Action {
         name: naam.to_string().into(),

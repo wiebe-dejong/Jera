@@ -108,8 +108,27 @@ impl Jera {
         });
         let nu = Bewaard { actief: self.actief, tabs: tabs.collect() };
         // Lukt het schrijven niet, dan probeert Jera het bij de volgende wijziging weer.
-        if !self.afsluiten && self.bewaard.as_ref() != Some(&nu) && herstart::bewaar(&herstart::bestand(), &nu).is_ok() {
+        if !self.afsluiten && self.bewaard.as_ref() != Some(&nu) && bewaard(&nu) {
             self.bewaard = Some(nu);
+        }
+    }
+}
+
+/// Bewaart de tabs. Lukt het niet, dan staat dat een keer in beeld, tot het weer lukt.
+fn bewaard(nu: &Bewaard) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static GEMELD: AtomicBool = AtomicBool::new(false);
+    match herstart::bewaar(&herstart::bestand(), nu) {
+        Ok(()) => {
+            GEMELD.store(false, Ordering::Relaxed);
+            true
+        }
+        Err(fout) => {
+            if !GEMELD.swap(true, Ordering::Relaxed) {
+                crate::logboek::noteer("sessies", &format!("bewaren: {fout}"));
+                crate::melden::meld(format!("{}: {}", t("Sessies niet bewaard", "Sessions not saved"), crate::bewerk::reden(&fout)));
+            }
+            false
         }
     }
 }

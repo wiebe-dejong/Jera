@@ -29,6 +29,7 @@ use Vorm::{Gevuld, Lijn, Vlak};
 /// De armen van U+2500 tot U+257F: links, rechts, boven, onder. 0 is geen, 1 dun, 2 dik, 3 dubbel.
 /// Streepjes, afgeronde hoeken en schuine lijnen staan op 0000, zie `lijnteken`.
 #[rustfmt::skip]
+#[allow(clippy::zero_prefixed_literal)] // Vier cijfers per teken, een per richting.
 const ARMEN: [u16; 128] = [
     1100, 2200, 0011, 0022, 0000, 0000, 0000, 0000, 0000, 0000, 0000, 0000, 0101, 0201, 0102, 0202,
     1001, 2001, 1002, 2002, 0110, 0210, 0120, 0220, 1010, 2010, 1020, 2020, 0111, 0211, 0121, 0112,

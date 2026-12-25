@@ -461,11 +461,6 @@ const PROC_PIDT_SHORTBSDINFO: i32 = 13;
 /// De status van een proces dat gestopt is, maar waar zijn ouder nog niet naar keek.
 const SZOMB: u32 = 5;
 
-/// Het pid van de ouder.
-pub fn ouder(pid: u32) -> Option<u32> {
-    pidinfo::<KortInfo>(pid, PROC_PIDT_SHORTBSDINFO).map(|info| info.ouder)
-}
-
 /// Alle processen die draaien.
 fn processen() -> Vec<KortInfo> {
     // Er kunnen er bij komen tussen het tellen en het lezen.

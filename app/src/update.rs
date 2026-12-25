@@ -21,7 +21,6 @@ use serde_json::json;
 use crate::{logboek::noteer, opslag};
 
 #[path = "venster/update_regel.rs"]
-#[allow(dead_code)] // De regel komt in de statusbalk van `venster.rs`.
 pub mod regel;
 
 /// De versie van deze build, uit `Cargo.toml`.
@@ -789,7 +788,7 @@ mod tests {
         let tekst = "# Changelog\n\n## [0.7.0] - Unreleased\n\n### Added\n\n- Later\n\n## [0.6.0] - 2027-01-02\n\n### Added\n\n- **Een** ding\n  met `code`\n\n## [0.5.10] - 2026-12-25\n\n- Oud\n\n## [0.5.9]\n";
         let zes = ("0.6.0".to_string(), vec![Regel::Kop("Added".into()), Regel::Punt("Een ding met code".into())]);
         let tien = ("0.5.10".to_string(), vec![Regel::Punt("Oud".into())]);
-        assert_eq!(notities(tekst, Some("0.5.10"), "0.6.0"), [zes.clone()]);
+        assert_eq!(notities(tekst, Some("0.5.10"), "0.6.0"), std::slice::from_ref(&zes));
         assert_eq!(notities(tekst, Some("0.5.8"), "0.6.0"), [zes.clone(), tien]);
         assert_eq!(notities(tekst, None, "0.6.0"), [zes]);
         assert_eq!(notities(tekst, None, "0.9.0"), []);

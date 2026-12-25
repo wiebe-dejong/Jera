@@ -218,6 +218,11 @@ impl TerminalView {
         view
     }
 
+    /// Waarmee `opnieuw` deze terminal start. Wat er nu draait, merkt er niets van.
+    pub fn zet_commando(&mut self, commando: String) {
+        self.commando = commando;
+    }
+
     /// Start het commando in een lege terminal, ook als er al een draaide die stopte.
     fn start(&mut self, cx: &mut Context<Self>) {
         let (events_tx, events_rx) = flume::unbounded();

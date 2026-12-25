@@ -7,6 +7,7 @@ use std::sync::{
 };
 
 use super::*;
+use crate::crash;
 use crate::meldingen::{self, Sein, Volger, Zicht};
 use crate::opslag::slot;
 
@@ -82,10 +83,13 @@ impl Jera {
                 let (gelezen, codex, terug) = cx
                     .background_executor()
                     .spawn(async move {
-                        let codex = draden.into_iter().map(|(id, draad)| (id, codex::gesprek(&draad))).collect();
-                        (lees_sessies(&mut lezer, pids), codex, lezer)
+                        crash::veilig(move || {
+                            let codex = draden.into_iter().map(|(id, draad)| (id, codex::gesprek(&draad))).collect();
+                            (lees_sessies(&mut lezer, pids), codex, lezer)
+                        })
                     })
-                    .await;
+                    .await
+                    .unwrap_or_default();
                 lezer = terug;
                 let elke = this.update_in(cx, |this, window, cx| {
                     this.zet_gesprekken(&gelezen, codex, cx);
@@ -119,7 +123,8 @@ impl Jera {
         let sessies = || actief.into_iter().flat_map(|tab| &tab.sessies);
         window.visibility() == WindowVisibility::Visible
             && !cx.reduce_motion()
-            && (self.tabs.iter().any(|tab| tab.sessies.iter().map(|s| s.status).min() == Some(Status::Bezig))
+            && (self.tabs.get(self.actief).is_some_and(|tab| self.stand == Stand::Bestanden && !tab.plakken.is_empty())
+                || self.tabs.iter().any(|tab| tab.sessies.iter().map(|s| s.status).min() == Some(Status::Bezig))
                 || sessies().any(|s| s.status == Status::Bezig || s.agents.iter().any(|a| a.stand == agents::Stand::Bezig)))
     }
 
@@ -217,8 +222,9 @@ impl Jera {
                 let Ok(terminals) = this.update(cx, |this, cx| this.terminals(cx)) else { break };
                 let (stand, gepubliceerd) = cx
                     .background_executor()
-                    .spawn(async move { (poorten::lees(&terminals), artifacts::lees(&terminals)) })
-                    .await;
+                    .spawn(async move { crash::veilig(|| (poorten::lees(&terminals), artifacts::lees(&terminals))) })
+                    .await
+                    .unwrap_or_default();
                 let elke = this.update_in(cx, |this, window, cx| {
                     if this.poorten != stand {
                         this.poorten = stand;
@@ -264,7 +270,7 @@ impl Jera {
                 for naam in namen {
                     let beeld = {
                         let naam = naam.clone();
-                        cx.background_executor().spawn(async move { poorten::plaatje(&naam) }).await
+                        cx.background_executor().spawn(async move { crash::veilig(|| poorten::plaatje(&naam)).flatten() }).await
                     };
                     let Some(beeld) = beeld else { continue };
                     let klaar = this.update_in(cx, |this, window, cx| {
@@ -324,6 +330,9 @@ impl Jera {
             };
             if let Some(gesprek) = gesprek.filter(|gesprek| *gesprek != sessie.gesprek) {
                 sessie.gesprek = gesprek;
+                // Stopt het programma met een fout, dan gaat `opnieuw` verder in dit gesprek.
+                let commando = sessie.soort.commando(sessie.gesprek.as_deref());
+                sessie.terminal.update(cx, |terminal, _| terminal.zet_commando(commando));
                 cx.notify();
             }
         }
@@ -332,6 +341,9 @@ impl Jera {
     pub(super) fn zet_status(&mut self, mut gelezen: HashMap<u32, SessieGelezen>, cx: &mut Context<Self>) {
         let open = self.gekozen_id();
         let mut veranderd = false;
+        // Een sessie die op de installatie van Claude Code wacht, staat stil: de lijst op haar plek zegt waarom.
+        let wachten_op_claude: Vec<usize> =
+            self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| self.wacht_op_claude(s)).map(|s| s.id).collect();
         let standen = &self.laptop_standen;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
             let terminal = sessie.terminal.read(cx);
@@ -350,7 +362,7 @@ impl Jera {
                 },
                 // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
                 Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
-                    Some((stand, agents, _)) => (Some(stand), agents),
+                    Some((stand, agents, _)) => (stand.or(gemeld).or(Some(Gelezen::Bezig)), agents),
                     None => (gemeld, Vec::new()),
                 },
                 // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
@@ -369,7 +381,7 @@ impl Jera {
                     if net || sessie.status == Status::NetKlaar { Status::NetKlaar } else { Status::Idle }
                 }
                 // De terminal is niet gestart: er draait niets.
-                None if pid.is_none() => Status::Idle,
+                None if pid.is_none() || wachten_op_claude.contains(&sessie.id) => Status::Idle,
                 None if sessie.gestart.elapsed() > START_DUUR => Status::Toestemming,
                 None => Status::Bezig,
             };
@@ -403,7 +415,7 @@ impl Jera {
 }
 
 /// De stand, de agents en het id van het gesprek.
-pub(super) type SessieGelezen = (Gelezen, Vec<Agent>, String);
+pub(super) type SessieGelezen = (Option<Gelezen>, Vec<Agent>, String);
 
 /// Wat de bestanden van Claude Code zeggen over de sessies met deze pids.
 pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, SessieGelezen> {

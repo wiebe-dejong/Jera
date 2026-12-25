@@ -32,7 +32,7 @@ mod titelbalk;
 mod volgen;
 
 #[allow(unused_imports)] // `bezige_sessies` is er voor de updater.
-pub(crate) use afsluiten::{bezige_sessies, stop};
+pub(crate) use afsluiten::stop;
 use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
@@ -40,7 +40,6 @@ use naamveld::{Doel, NaamVeld};
 pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use onderdelen::*;
 use sessielijst::titel;
-#[allow(unused_imports)] // Het menu opent er het venster voor de sleutel mee.
 pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::Soort;
 use soort::STARTCOMMANDO;
@@ -54,6 +53,7 @@ use crate::codex;
 use crate::gebo;
 use crate::gitpaneel::{self, GitPaneel};
 use crate::herstart::Bewaard;
+use crate::instellingen::{ToonBestanden, ToonGit, ToonPoorten};
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
@@ -607,6 +607,21 @@ impl Render for Jera {
             })
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
             .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
+            .on_action(cx.listener(|this, _: &ToonGit, _, cx| {
+                this.git_open = !this.git_open;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToonBestanden, _, cx| {
+                this.stand = if this.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden };
+                if let Some(tab) = this.tabs.get_mut(this.actief).filter(|_| this.stand == Stand::Bestanden) {
+                    tab.ververs();
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToonPoorten, _, cx| {
+                this.poorten_open = !this.poorten_open;
+                cx.notify();
+            }))
             .text_color(rgb(th.ink))
             .font_family(t::LETTER)
             .text_size(px(t::TEKST))
@@ -732,11 +747,12 @@ impl Jera {
     /// De regel onderaan rechts van de linkerkolom, op één lijn met de kop oud, met rechts de teller.
     fn statusbalk(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let teller = self.teller(th, cx);
+        let bezig = self.niet_klaar().count();
         div().flex_none().border_t(px(t::LIJN)).border_color(rgb(th.line)).child(
             div()
                 .flex()
                 .h(px(t::H_RIJ))
-                .child(div().flex_1())
+                .child(div().flex_1().min_w_0().child(crate::update::regel::UpdateRegel(bezig)))
                 .when_some(teller, |d, teller| d.child(lijn(th)).child(teller)),
         )
     }

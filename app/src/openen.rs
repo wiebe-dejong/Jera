@@ -770,7 +770,7 @@ impl GitHub {
     }
 
     fn uit_cache() -> Option<Self> {
-        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cache_pad()).ok()?).ok()?;
+        let json: serde_json::Value = opslag::lees_json(&cache_pad());
         let tekst = |v: &serde_json::Value| v.as_str().map(str::to_string);
         Some(GitHub {
             login: tekst(&json["login"])?,
@@ -871,7 +871,7 @@ mod tests {
         assert!(kloon_in(&format!("file://{}", map.join("nieuw").display()), &map.join("kopie"), true).unwrap_err().contains("not allowed"));
         assert_eq!(toegang(&map.join("weg")).unwrap_err(), "map niet gevonden");
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(map.join("nieuw"), std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(map.join("nieuw"), std::fs::Permissions::from_mode(0o0)).unwrap();
         assert_eq!(toegang(&map.join("nieuw")).unwrap_err(), "geen toegang tot deze map");
         std::fs::set_permissions(map.join("nieuw"), std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::remove_dir_all(map).unwrap();

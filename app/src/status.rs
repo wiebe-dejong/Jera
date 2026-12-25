@@ -48,7 +48,8 @@ pub enum Gelezen {
 
 /// Eén sessiebestand: de stand, en waar de agents van de sessie staan.
 pub struct Bestand {
-    pub gelezen: Gelezen,
+    /// Leeg als Claude Code iets meldt wat Jera niet kent.
+    pub gelezen: Option<Gelezen>,
     pub id: String,
     pub cwd: PathBuf,
 }
@@ -90,7 +91,7 @@ impl Lezer {
             }
             let id = json["sessionId"].as_str().unwrap_or_default().to_string();
             let cwd = PathBuf::from(json["cwd"].as_str().unwrap_or_default());
-            uit.insert(proces.ouder, Bestand { gelezen: gelezen(&json), id, cwd });
+            uit.insert(proces.ouder, Bestand { gelezen: stand(&json), id, cwd });
         }
         uit
     }

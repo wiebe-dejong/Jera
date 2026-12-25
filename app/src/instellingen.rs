@@ -150,6 +150,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("tab", NoAction, Some("Terminal")),
         KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
     ]);
+    crate::meldingen::init(menu, cx);
     menu(cx);
 }
 
@@ -191,7 +192,8 @@ fn menu(cx: &mut App) {
                 keuze("Nederlands", TaalNederlands, !taal::engels()),
                 keuze("English", TaalEngels, taal::engels()),
             ])),
-            // HIER KOMT MELDINGEN: een submenu met uit, wachten en ook klaar, zoals Taal hierboven.
+            crate::meldingen::menu(),
+            MenuItem::action(t("Render-sleutel…", "Render key…"), crate::venster::RenderSleutel),
             MenuItem::separator(),
             MenuItem::os_submenu(t("Voorzieningen", "Services"), SystemMenuType::Services),
             MenuItem::separator(),
