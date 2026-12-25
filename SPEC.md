@@ -88,7 +88,7 @@ Gemeten op 2026-11-04:
 | Uiterlijk, tab | Een vlak in de titelbalk, met een streep boven de actieve tab | 2026-11-14 |
 | Uiterlijk, status | Een icoon per sessie, zonder woorden: bezig is een groen draaiend boogje, wacht op antwoord een geel vraagteken, wacht op toestemming een rood slot, net klaar een groen vinkje, idle een grijs streepje | 2026-11-14 |
 | Uiterlijk, letter | JetBrains Mono overal, 12.5 px | 2026-11-14 |
-| Uiterlijk, accent | Groen | 2026-11-14 |
+| Uiterlijk, accent | Lichtblauw `#a8d5e5` in donker, groen `#0a6b4b` in licht; de waarden staan in `stijl/design-system/tokens.json`. Vervangt groen in allebei | 2026-11-15 |
 | Uiterlijk, vorm | Rechte hoeken | 2026-11-14 |
 | Uiterlijk, dichtheid | Rijen van 26 px | 2026-11-14 |
 | Uiterlijk, sessieregel | Het icoon voor de titel. De gekozen sessie is een vlak met een streep in accent links | 2026-11-14 |
