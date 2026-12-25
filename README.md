@@ -32,7 +32,7 @@ Jera is not signed with an Apple Developer ID. If macOS stops it, see [Troublesh
   <img src="docs/jera-light.png" alt="The Jera window: sessions with their status on the left, a Claude Code session in the middle, the git panel on the right">
 </picture>
 
-**Sessions with a status.** Each git repo is a tab, and its sessions are grouped by folder. A session has the title Claude Code gives it, and an icon:
+**Sessions with a status.** Each project folder is a tab, and its sessions are grouped by folder. A session has the title Claude Code gives it, and an icon:
 
 | Icon | Status |
 |---|---|
@@ -89,13 +89,15 @@ Optional: the [GitHub CLI](https://cli.github.com) (`gh`), to pick from your Git
 
 ## Keyboard shortcuts
 
-The full list is under Help › Keyboard Shortcuts.
+Help › Keyboard Shortcuts lists most of them.
 
 | Keys | |
 |---|---|
 | ⌘O, ⌘N | open a folder, new project |
 | ⌘J | from the terminal to the sessions, and back |
 | ⇧⌘E, ⇧⌘G, ⇧⌘P | files, git, ports |
+| ⌃⌘F | full screen |
+| ⌘C, ⌘V, ⌘A | copy, paste and select all in the terminal |
 | ⌘F, ⌘K | find in the terminal, clear its history |
 | ⌘+, ⌘-, ⌘0 | larger, smaller and normal text |
 | ⇧↩ | new line in Claude Code |
@@ -112,6 +114,8 @@ Inside the terminal, Tab and the arrow keys belong to the program that runs ther
 | ⌫ | close the tab of a project |
 | esc | close, or back to the terminal |
 
+While committing: ↩ commits, ⇧↩ starts a new line, and esc closes.
+
 In the window with documents: ⌘S saves, ⌘E switches between reading and editing, ⌘W closes a tab, and ⇧⌘[ and ⇧⌘] go to the previous and next tab.
 
 ## Where your data is
@@ -122,6 +126,8 @@ Everything Jera keeps is on your Mac, in `~/Library/Application Support/Jera`:
 |---|---|
 | `sessies.json`, `recent.json` | your tabs and sessions, and the folders you opened |
 | `instellingen.json` | your settings |
+| `github.json` | your GitHub name, organizations and repos, once Jera has read them through `gh` |
+| `laptop.json` | the sessions that are on your [second Mac](#a-second-mac) |
 | `logboek/` | the log, with errors and starts, in at most two files of about 1 MB |
 | `crash.txt` | what went wrong if Jera crashed |
 | `update/` | an update that is ready |
@@ -140,6 +146,14 @@ Jera has no account, no server of its own, and no analytics or telemetry.
 - Which programs of yours listen on a port, with their command, folder and the variables that say which session started them. If Docker has ports open, it asks `docker ps`.
 - `PATH` and `CLAUDE_CONFIG_DIR`, by starting your shell in the background.
 
+### It changes
+
+Only when you ask for it:
+
+- Files in your projects, from the file tree and the document window.
+- Your repos, from the git panel. If you fill in your name and email while committing, they go in your global git config.
+- With a second Mac: the conversation of a session you move is renamed in `~/.claude` while it is there. When you bring it back, the conversation and what Claude added to its memory of the project are put in `~/.claude`.
+
 ### It sends
 
 | To | When | What |
@@ -147,10 +161,10 @@ Jera has no account, no server of its own, and no analytics or telemetry.
 | GitHub | after the start and every 4 hours | a question for the latest version of Jera, and the download if there is one. There is no setting for this |
 | The remote of your repo | when you open the git panel, and every 5 minutes while it is open | `git fetch` |
 | The remote of your repo | when you choose to push, pull, delete a branch or clone | git |
-| GitHub, through `gh` | when you choose from your repos, or publish a project | your list of repos and owners, or a new private repo |
+| GitHub, through `gh` | when you choose from your repos, publish a project, or open the git panel of a repo without a remote | a login check, a request for your repos and owners, or a new private repo |
 | Anthropic, through `claude -p` | when you open the commit view, and when you change the ticks | see below |
 | Render | only with an API key: after the start, and then every minute while Jera is in front, or every 10 seconds during a deploy | questions about your services and deploys, with your key. Jera changes nothing there |
-| Your second Mac | only if you [set one up](#a-second-mac) | the sessions you move there |
+| Your second Mac | only if you [set one up](#a-second-mac) | the sessions you move there, with their code and Claude's memory of the project |
 
 Links open in your browser. The install buttons download from Anthropic, Homebrew or Apple. Claude Code and everything else you run in a session has its own traffic, and Jera does not change that.
 
@@ -188,7 +202,7 @@ curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/verwijd
 
 It asks before it moves the app to the Trash, and asks separately about your tabs, settings, log and Render key. It never touches `~/.claude` or your projects.
 
-By hand: move `Jera.app` and `~/Library/Application Support/Jera` to the Trash, and delete `Jera: Render` in Keychain Access if you used a Render key.
+By hand: move `Jera.app` and `~/Library/Application Support/Jera` to the Trash. Delete the hidden folder `.Jera-update` next to where `Jera.app` was, and `~/Library/Preferences/local.jera.plist`. If you used a Render key, delete `Jera: Render` in Keychain Access.
 
 ## Troubleshooting
 
@@ -218,7 +232,9 @@ If you have another Mac that is always on, a session can continue there while th
 { "laptop": "my-other-mac" }
 ```
 
-The menu of a Claude Code session then has `move to remote`, and later `bring back`. The conversation, the commits and the uncommitted work go along over ssh. Files that git ignores and `.env` files stay here. The other Mac needs git, a logged-in Claude Code and a running tmux. Set `laptop_tmux` if tmux is not in `/opt/homebrew/bin`, and `laptop_map` for the folder where the work goes, instead of `~/jera-remote`.
+The menu of a Claude Code session in a git repo then has `move to remote`, and later `bring back`. The repo needs at least one commit. The conversation, Claude's memory of the project, the commits and the uncommitted work go along over ssh. Files that git ignores stay here, and so do new `.env` files and changes in them; a `.env` file that is committed goes along as it was committed. On the other Mac the session runs with Claude Code's Remote Control on, so you can also follow it from the Claude app.
+
+The other Mac needs git, a logged-in Claude Code and a running tmux. Set `laptop_tmux` to the full path of tmux if it is not `/opt/homebrew/bin/tmux`, and `laptop_map` to the folder for the work, relative to the home folder there, instead of `jera-remote`.
 
 ## Building it yourself
 
