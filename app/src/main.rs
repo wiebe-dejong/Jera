@@ -214,7 +214,10 @@ fn main() {
             }
         })
         .detach();
-        cx.activate(true);
+        // Een proef die beelden maakt, haalt niemand uit zijn werk.
+        if !cfg!(feature = "schermafdruk") || std::env::var_os("JERA_SHOT").is_none() {
+            cx.activate(true);
+        }
     });
 }
 
