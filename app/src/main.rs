@@ -72,7 +72,7 @@ const LETTERS: [&[u8]; 5] = [
 fn main() {
     // `--version` noemt de versie. De updater vraagt die aan een nieuwe build voor hij hem neerzet.
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("{}", update::VERSIE);
+        println!("{}", update::versie());
         return;
     }
 
@@ -174,6 +174,7 @@ fn main() {
             })
         })
         .expect("venster openen");
+        update::venster_open(cx);
         // Jera stopt als het hoofdvenster dichtgaat, niet als Documenten dichtgaat.
         cx.on_window_closed(move |cx, venster| {
             if venster == hoofd.window_id() {

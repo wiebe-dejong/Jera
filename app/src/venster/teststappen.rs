@@ -14,6 +14,7 @@ impl Jera {
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
     /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
     /// klikt op de vaste tab van de Jera-sessie. "laptop" brengt de gekozen sessie naar de laptop, "terug" haalt haar terug.
+    /// "update ..." toont een staat van de updater, zie `test_stap` in `update_regel.rs`.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -51,6 +52,7 @@ impl Jera {
                 let zoek = stap[5..].to_string();
                 self.openen.update(cx, |openen, cx| openen.test_zoek(zoek, window, cx));
             }
+            _ if stap.starts_with("update ") => crate::update::regel::test_stap(&stap[7..], cx),
             "github" => self.openen.update(cx, |openen, cx| openen.test_github(window, cx)),
             _ if stap.starts_with("dag ") => self.wissel_dag(stap[4..].to_string(), cx),
             _ if stap.starts_with("hervat ") => {
