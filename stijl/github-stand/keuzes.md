@@ -1,6 +1,5 @@
 # Stijl GitHub-stand
 
-Bord: https://claude.ai/artifact/11Kro3ksMefEwMVrR3wa7A
 Bron: `keuzebord.html` hiernaast. Gaat over `Vorm::Wolk` en `teken_branch()` in `app/src/gitpaneel.rs`.
 
 ## Stand na ronde 3

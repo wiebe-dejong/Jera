@@ -52,7 +52,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - Het proces houdt zijn sessiebestand open: `lsof -p <pid>` toont het pad, met het sessie-id in de naam ✓.
 - `~/.codex/logs_2.sqlite`, tabel `logs`: `process_uuid` is `pid:<pid>:<uuid>`, met `thread_id` erbij ✓.
 - De keten is shell → `node …/bin/codex` → `codex` ✓: met de installatie via npm zit er een proces tussen de shell en Codex.
-- **Het id in de titel** ✓ 0.179.0 (2026-12-24): met `-c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'` staat het achteraan, afgekapt na 29 tekens: `Antwoord alleen met ja | hidde-harness | 01a2a8cf-9da8-78d3-ba9e-10ca8...`. Het staat er al voor de eerste opdracht, en wisselt meteen bij `/new`. Zo weet Jera welk gesprek in welke sessie loopt; het hele id staat in de naam van het sessiebestand, dat pas bij de eerste opdracht komt.
+- **Het id in de titel** ✓ 0.179.0 (2026-12-24): met `-c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'` staat het achteraan, afgekapt na 29 tekens: `Antwoord alleen met ja | webshop | 01a2a8cf-9da8-78d3-ba9e-10ca8...`. Het staat er al voor de eerste opdracht, en wisselt meteen bij `/new`. Zo weet Jera welk gesprek in welke sessie loopt; het hele id staat in de naam van het sessiebestand, dat pas bij de eerste opdracht komt.
 - **Open bestanden zijn niet genoeg** ✓ 0.179.0: na `/new` houdt het proces ook het vorige sessiebestand open, en dat van een subagent staat ernaast. De eerste regel van dat van een subagent heeft `source.subagent`, en in `session_id` het id van de hoofdsessie.
 
 ### Naam, model, oude sessies

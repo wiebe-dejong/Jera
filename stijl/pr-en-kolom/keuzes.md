@@ -1,6 +1,6 @@
 # PR en kolom: keuzes
 
-Bord: https://claude.ai/artifact/WkjjYE5eSDJeTbDx8nPbih · bron: `keuzebord.html`. Gaat over `pijl()` en `teken_branch()` in `app/src/gitpaneel.rs` (het teken op de merge) en over `kolom()` in `app/src/venster.rs` (de linkerkolom).
+Bron: `keuzebord.html`. Gaat over `pijl()` en `teken_branch()` in `app/src/gitpaneel.rs` (het teken op de merge) en over `kolom()` in `app/src/venster.rs` (de linkerkolom).
 
 ## Stand na ronde 2 (2026-11-20)
 

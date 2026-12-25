@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-26 # Apple silicon
+    timeout-minutes: 60
+    defaults:
+      run:
+        # rustup leest rust-toolchain.toml uit de map waarin je staat.
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/rust-toolchain.toml', 'app/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: Rust
+        run: rustup toolchain install
+      - name: Scripts
+        run: for f in *.sh proef/*.sh proef/bin/gh; do sh -n "$f" || exit 1; done
+      - name: Test
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --features schermafdruk -- -D warnings
+      - name: Build
+        run: cargo build --locked --features schermafdruk
