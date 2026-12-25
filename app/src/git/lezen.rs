@@ -248,9 +248,9 @@ impl Lezer {
             }
             g.onder(best(i), &mut m1);
             let mut kans: Vec<(i64, usize, Nr)> = Vec::new();
-            for c in 0..namen.len() {
-                let c_vast = is_vast(namen[c].0);
-                if c == i || (is_vast(n) && !c_vast) || (!c_vast && namen[c].2.is_none()) {
+            for (c, ander) in namen.iter().enumerate() {
+                let c_vast = is_vast(ander.0);
+                if c == i || (is_vast(n) && !c_vast) || (!c_vast && ander.2.is_none()) {
                     continue;
                 }
                 // de eerste gedeelde commit op de hoofdlijn van c

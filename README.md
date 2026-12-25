@@ -114,4 +114,4 @@ Every design decision is recorded in [`SPEC.md`](SPEC.md).
 
 ## License
 
-[MIT](LICENSE). The bundled fonts and icons keep their own licenses: JetBrains Mono (OFL), GitLab, Catppuccin, and Zed/Lucide icons, each with its license file in [`app/`](app/).
+[MIT](LICENSE). The bundled fonts and icons keep their own licenses: JetBrains Mono (OFL), GitLab, Catppuccin, and Lucide and Catppuccin icons, each with its license file in [`app/`](app/).

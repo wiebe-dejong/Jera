@@ -62,7 +62,7 @@ fn stijl(th: &Thema) -> TextViewStyle {
 fn bron(uri: &SharedUri, map: &Path, mute: u32) -> ImageSource {
     let tekst = uri.as_ref();
     if tekst.starts_with("//") || tekst.contains("://") && !tekst.starts_with("file://") {
-        let svg = include_str!("../../iconen/zed/image.svg").replace("black", &format!("#{mute:06x}"));
+        let svg = include_str!("../../iconen/zwartwit/image.svg").replace("black", &format!("#{mute:06x}"));
         return ImageSource::Image(std::sync::Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())));
     }
     ImageSource::Resource(Resource::Path(pad(tekst.trim_start_matches("file://"), map).into()))
