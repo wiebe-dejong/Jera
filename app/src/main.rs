@@ -18,6 +18,7 @@ mod git;
 mod gitpaneel;
 mod herstart;
 mod instellingen;
+mod klaar;
 mod laptop;
 mod logboek;
 mod openen;
@@ -134,6 +135,7 @@ fn main() {
         let bounds = Bounds::centered(None, maat, cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(venster::KLEINST),
             titlebar: Some(TitlebarOptions {
                 title: Some("Jera".into()),
                 appears_transparent: true,

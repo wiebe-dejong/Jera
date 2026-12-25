@@ -1,13 +1,14 @@
 //! De sessies van een tab in de linkerkolom, met hun agents, het menu van een sessie en het blok oud.
 
 use super::naar_laptop::{LAPTOP, WERELDBOL};
+use super::naast::NAAST;
 use super::*;
 use crate::taal;
 
 /// Een sessie die ik in de lijst versleep.
 #[derive(Clone)]
-struct GesleepteSessie {
-    id: usize,
+pub(super) struct GesleepteSessie {
+    pub(super) id: usize,
     map: PathBuf,
     titel: String,
 }
@@ -224,6 +225,7 @@ impl Jera {
                             }),
                         ),
                 );
+            let naast = tab.naast_sessie().map(|s| s.id);
             let rijen = tab.sessies.iter().enumerate().filter(|(_, s)| s.map == map).map(
                 |(index, sessie)| {
                     let gekozen = index == tab.gekozen;
@@ -244,8 +246,8 @@ impl Jera {
                             d.bg(rgb(th.sel)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent))
                         })
                         .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
-                        // Zolang het menu van deze sessie open is, heeft de regel het vlak `sel`.
-                        .when(self.sessie_menu.is_some_and(|(m, _)| m == id), |d| d.bg(rgb(th.sel)))
+                        // De sessie in de tweede terminal heeft het vlak `sel`, en ook een sessie zolang haar menu open is.
+                        .when(naast == Some(id) || self.sessie_menu.is_some_and(|(m, _)| m == id), |d| d.bg(rgb(th.sel)))
                         .child({
                             let woord = sessie.status.woord();
                             div()
@@ -367,7 +369,7 @@ impl Jera {
     /// Kiest sessie `index` van de tab.
     pub(super) fn kies_sessie(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get_mut(self.actief) {
-            tab.gekozen = index;
+            tab.kies(index);
         }
         self.focus(window, cx);
         cx.notify();
@@ -517,7 +519,7 @@ impl Jera {
                         this.plus_menu = None;
                         cx.notify();
                     }))
-                    .children(self.start_regels(Soort::ALLE.into_iter(), map, None, th, cx)),
+                    .children(self.start_regels(Soort::ALLE.into_iter().filter(|s| s.beschikbaar()), map, None, th, cx)),
             ),
         )
         .with_priority(1)
@@ -539,9 +541,13 @@ impl Jera {
             true => self.kan_naar_laptop(sessie).then_some((WERELDBOL, t("naar remote", "move to remote"))),
             false => Some((LAPTOP, t("haal terug", "bring back"))),
         };
+        // Alleen als er al een andere sessie in beeld is, en deze nog niet.
+        let ernaast = self.tabs.get(self.actief).is_some_and(|tab| {
+            self.gekozen_id().is_some_and(|gekozen| gekozen != id) && tab.naast_sessie().is_none_or(|naast| naast.id != id)
+        });
         let vervang = match sessie.terminal.read(cx).getypt || !hier || onderweg {
             true => Vec::new(),
-            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort), &sessie.map, Some(id), th, cx),
+            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort && s.beschikbaar()), &sessie.map, Some(id), th, cx),
         };
         Some(
             deferred(
@@ -556,6 +562,13 @@ impl Jera {
                         .child(info(t("looptijd", "runtime"), duur(sessie.gestart.elapsed())))
                         .child(scheiding(th))
                         .when(!vervang.is_empty(), |d| d.children(vervang).child(scheiding(th)))
+                        .when(ernaast, |d| d.child(
+                            regel("ernaast")
+                                .hover(|d| d.bg(rgb(th.sel)))
+                                .child(actie_icoon(NAAST, th))
+                                .child(t("open ernaast", "open beside"))
+                                .on_click(cx.listener(move |this, _, window, cx| this.open_ernaast(id, window, cx))),
+                        ))
                         .child(
                             regel("naam wijzigen")
                                 .hover(|d| d.bg(rgb(th.sel)))

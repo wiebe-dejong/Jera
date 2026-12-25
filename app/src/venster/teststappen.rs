@@ -12,8 +12,12 @@ impl Jera {
     /// Openen, "nieuw" opent het met het naamveld, "zoek tekst" typt in het veld, "github" toont de
     /// repo's van GitHub. "agents" klapt
     /// de agents van de gekozen sessie open of dicht. "sessiemenu" opent
-    /// het menu van de gekozen sessie, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
+    /// het menu van de gekozen sessie, "sessiemenu N" dat van sessie N, "plusmenu" dat van de + van de hoofdmap, "sluit" sluit de actieve tab, of vraagt dat eerst. "thuis"
     /// klikt op de vaste tab van de Jera-sessie. "laptop" brengt de gekozen sessie naar de laptop, "terug" haalt haar terug.
+    /// "doe claude", "doe login" en "doe git" klikken op de knop in de lijst van de eerste start,
+    /// "ernaast N" opent sessie N in de tweede terminal, "uitbeeld" sluit de gekozen terminal, "tab N" kiest tab N,
+    /// "sluitvenster" sluit het venster zoals het rode knopje, en "stop" stopt Jera zoals het menu. "map pad" kiest die map zoals Openen, en "staat woord" print
+    /// wat Jera weet over de eerste start, met dat woord ervoor.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -34,6 +38,11 @@ impl Jera {
                 self.wissel_agents(id, sessie.agents_open.unwrap_or(true), cx);
             }
             "sessiemenu" => self.sessie_menu = self.gekozen_id().map(|id| (id, point(px(160.0), px(110.0)))),
+            _ if stap.starts_with("sessiemenu ") => {
+                let nummer: usize = stap[11..].parse().unwrap_or(0);
+                let id = self.tabs.get(self.actief).and_then(|tab| tab.sessies.get(nummer)).map(|sessie| sessie.id);
+                self.sessie_menu = id.map(|id| (id, point(px(160.0), px(110.0))));
+            }
             "plusmenu" => {
                 self.plus_menu = self.tabs.get(self.actief).map(|tab| (tab.root.clone(), point(px(160.0), px(110.0))))
             }
@@ -45,6 +54,36 @@ impl Jera {
             "thuis" => self.open_thuis(window, cx),
             "laptop" => self.gekozen_id().into_iter().for_each(|id| self.naar_laptop(id, window, cx)),
             "terug" => self.gekozen_id().into_iter().for_each(|id| self.haal_terug(id, window, cx)),
+            "doe claude" => self.doe_stap(eerste_start::Stap::Claude, window, cx),
+            "doe login" => self.doe_stap(eerste_start::Stap::Login, window, cx),
+            "doe git" => self.doe_stap(eerste_start::Stap::Git, window, cx),
+            "stop" => window.dispatch_action(Box::new(crate::instellingen::Stop), cx),
+            _ if stap.starts_with("staat ") => eprintln!("staat {}: {}", &stap[6..], self.test_staat()),
+            _ if stap.starts_with("map ") => {
+                let map = PathBuf::from(&stap[4..]);
+                self.openen.update(cx, |_, cx| cx.emit(OpenenEvent::Gekozen(map)));
+            }
+            // Zoals het rode knopje. Pas na deze stap, want macOS vraagt het venster dan meteen iets.
+            "sluitvenster" => cx.spawn(async |_, _| {
+                use objc2::{msg_send, runtime::AnyObject};
+                let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+                let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+                // Veilig: op de main thread, en een venster kent `performClose:`.
+                unsafe {
+                    let vensters: *mut AnyObject = msg_send![&*app, windows];
+                    let venster: *mut AnyObject = msg_send![vensters, firstObject];
+                    let _: () = msg_send![venster, performClose: std::ptr::null_mut::<AnyObject>()];
+                }
+            }).detach(),
+            "uitbeeld" => self.gekozen_id().into_iter().for_each(|id| self.sluit_paneel(id, window, cx)),
+            _ if stap.starts_with("ernaast ") => {
+                let id = stap[8..].parse().ok().and_then(|n: usize| Some(self.tabs.get(self.actief)?.sessies.get(n)?.id));
+                id.into_iter().for_each(|id| self.open_ernaast(id, window, cx));
+            }
+            _ if stap.starts_with("tab ") => {
+                self.actief = stap[4..].parse().unwrap_or(0).min(self.tabs.len().saturating_sub(1));
+                self.focus(window, cx);
+            }
             "openen" => self.toon_openen(false, window, cx),
             "nieuw" => self.toon_openen(true, window, cx),
             _ if stap.starts_with("zoek ") => {
@@ -103,7 +142,7 @@ impl Jera {
                 if let (Some(n), Some(tab)) =
                     (stap.strip_prefix("kies ").and_then(|n| n.parse().ok()), self.tabs.get_mut(self.actief))
                 {
-                    tab.gekozen = n;
+                    tab.kies(n);
                     self.focus(window, cx);
                 }
             }
