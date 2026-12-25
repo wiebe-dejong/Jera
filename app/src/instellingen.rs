@@ -3,7 +3,7 @@
 
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use gpui_kit::*;
@@ -45,6 +45,27 @@ pub fn bewaar_breedtes(kolom: Option<f32>, git: Option<f32>) {
     bewaar("breedte_git", git);
 }
 
+/// De grootte van de letter in de terminals, als bits van een `f32`. 0 is de gewone.
+static LETTER: AtomicU32 = AtomicU32::new(0);
+
+pub fn lettergrootte() -> f32 {
+    match LETTER.load(Ordering::Relaxed) {
+        0 => crate::thema::TEKST,
+        bits => f32::from_bits(bits),
+    }
+}
+
+/// Maakt de letter in de terminals `stap` groter, of zonder stap weer gewoon.
+pub fn zet_lettergrootte(stap: Option<f32>, cx: &mut App) {
+    let nieuw = stap.map(|stap| (lettergrootte() + stap).clamp(LETTER_MIN, LETTER_MAX)).filter(|g| *g != crate::thema::TEKST);
+    LETTER.store(nieuw.map_or(0, f32::to_bits), Ordering::Relaxed);
+    bewaar("lettergrootte", nieuw);
+    cx.refresh_windows();
+}
+
+const LETTER_MIN: f32 = 7.5;
+const LETTER_MAX: f32 = 32.5;
+
 /// Zet `sleutel` op `waarde`; de andere instellingen blijven staan.
 fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
     let mut json = lees();
@@ -62,6 +83,8 @@ fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
 pub fn init(cx: &mut App) {
     let json = lees();
     ZED.store(json["iconen"] != "kleur", Ordering::Relaxed);
+    let letter = json["lettergrootte"].as_f64().map(|g| (g as f32).clamp(LETTER_MIN, LETTER_MAX));
+    LETTER.store(letter.map_or(0, f32::to_bits), Ordering::Relaxed);
     taal::zet_engels(match json["taal"].as_str() {
         Some("nl") => false,
         Some("en") => true,
