@@ -19,7 +19,10 @@ gpui-pre-platform = { version = "=0.3.12", features = ["test-support"], optional
 image = { version = "0.25", default-features = false, features = ["png"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSImage", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSError", "NSString"] }
+# Meldingen van macOS, zie `meldingen.rs`. `block2` is voor de functies die macOS terugroept.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+block2 = "0.6"
 csv = "1.4.0"
 # Haalt geheimen uit het logboek, zie `logboek.rs`.
 regex = "1"

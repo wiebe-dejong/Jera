@@ -1,7 +1,7 @@
 //! De status van een sessie, gelezen uit `~/.claude/sessions/<pid>.json` van Claude Code.
 //! Het formaat staat niet in de documentatie; de meting staat in `research/sessies.md`.
 
-use std::{collections::HashMap, path::PathBuf, process::Command};
+use std::{collections::HashMap, path::PathBuf};
 
 use crate::claude;
 use crate::taal::t;
@@ -83,19 +83,14 @@ impl Lezer {
         uit
     }
 
-    /// De ouder van `pid`. `ps` draait alleen als er een onbekend pid bij komt.
+    /// De ouder van `pid`.
     fn ouder(&mut self, pid: u32) -> Option<u32> {
-        if !self.ouders.contains_key(&pid) {
-            let uit = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output().ok()?;
-            self.ouders = String::from_utf8_lossy(&uit.stdout)
-                .lines()
-                .filter_map(|regel| {
-                    let mut delen = regel.split_whitespace().map(|d| d.parse().ok());
-                    Some((delen.next()??, delen.next()??))
-                })
-                .collect();
+        if let Some(ouder) = self.ouders.get(&pid) {
+            return Some(*ouder);
         }
-        self.ouders.get(&pid).copied()
+        let ouder = crate::poorten::ouder(pid)?;
+        self.ouders.insert(pid, ouder);
+        Some(ouder)
     }
 }
 

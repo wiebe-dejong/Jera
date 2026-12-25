@@ -3418,6 +3418,7 @@ name = "jera"
 version = "0.5.10"
 dependencies = [
  "alacritty_terminal",
+ "block2 0.6.2",
  "calamine",
  "chrono",
  "csv",
@@ -3432,6 +3433,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
  "polling",
  "regex",
  "self_update",
