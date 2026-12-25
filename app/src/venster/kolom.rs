@@ -165,7 +165,18 @@ impl Jera {
     /// De vraag of de tab dicht mag terwijl er sessies draaien, met die sessies.
     pub(super) fn sluit_vraag(&self, root: &Path, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let tab = self.tabs.iter().find(|tab| tab.root == root)?;
-        let rijen = tab.sessies.iter().map(|sessie| {
+        let kop = match crate::taal::engels() {
+            true => format!("Close {}?", naam(&tab.root)),
+            false => format!("{} sluiten?", naam(&tab.root)),
+        };
+        let sessies: Vec<&Sessie> = tab.sessies.iter().collect();
+        Some(self.vraag_vak(kop, &sessies, false, t("Toch sluiten", "Close anyway"), th, cx))
+    }
+
+    /// De Dialoog uit het design system: de vraag, de sessies waar het om gaat, en met `project` hun
+    /// project erachter. Escape of een klik ernaast annuleert, Enter gaat door.
+    pub(super) fn vraag_vak(&self, kop: String, sessies: &[&Sessie], project: bool, toch: &'static str, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
+        let rijen = sessies.iter().map(|sessie| {
             div()
                 .flex()
                 .items_center()
@@ -174,86 +185,77 @@ impl Jera {
                 .px(px(t::PAD))
                 .child(icoon(sessie.status, ("vraagdraai", sessie.id), th))
                 .child(div().flex_1().min_w_0().truncate().child(titel(sessie, cx)))
+                .when(project, |d| {
+                    d.child(div().flex_none().max_w(px(140.0)).truncate().text_color(rgb(th.mute)).child(naam(&repo_root(&sessie.map))))
+                })
         });
-        let root = root.to_path_buf();
-        Some(
-            deferred(
-                div()
-                    .id("sluit-achter")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .occlude()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.sluiten = None;
-                            cx.notify();
-                        }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .w(px(420.0))
-                            .bg(rgb(th.bg))
-                            .border(px(t::LIJN))
-                            .border_color(rgb(th.line_strong))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .h(px(t::H_TITELBALK))
-                                    .px(px(t::PAD))
-                                    .bg(rgb(th.bar))
-                                    .border_b(px(t::LIJN))
-                                    .border_color(rgb(th.line))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(match crate::taal::engels() {
-                                        true => format!("Close {}?", naam(&tab.root)),
-                                        false => format!("{} sluiten?", naam(&tab.root)),
-                                    }),
-                            )
-                            .child(div().py(px(8.0)).children(rijen))
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .gap(px(8.0))
-                                    .p(px(t::PAD))
-                                    .border_t(px(t::LIJN))
-                                    .border_color(rgb(th.line))
-                                    .child(knop_vak(th).id("annuleren").child(t("Annuleren", "Cancel")).on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            this.sluiten = None;
-                                            cx.notify();
-                                        },
-                                    )))
-                                    .child(
-                                        // De hoofdknop: vlak in `ink`, tekst in `bg`.
-                                        div()
-                                            .id("toch-sluiten")
-                                            .flex()
-                                            .items_center()
-                                            .h(px(t::H_KNOP))
-                                            .px(px(8.0))
-                                            .border(px(t::LIJN))
-                                            .bg(rgb(th.ink))
-                                            .border_color(rgb(th.ink))
-                                            .text_color(rgb(th.bg))
-                                            .font_weight(FontWeight::BOLD)
-                                            .child(t("Toch sluiten", "Close anyway"))
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.sluit_tab(root.clone(), window, cx)
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
-            .with_priority(3),
+        let rijen: Vec<Div> = rijen.collect();
+        deferred(
+            div()
+                .id("sluit-achter")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.antwoord(false, window, cx)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w(px(420.0))
+                        .bg(rgb(th.bg))
+                        .border(px(t::LIJN))
+                        .border_color(rgb(th.line_strong))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .h(px(t::H_TITELBALK))
+                                .px(px(t::PAD))
+                                .bg(rgb(th.bar))
+                                .border_b(px(t::LIJN))
+                                .border_color(rgb(th.line))
+                                .font_weight(FontWeight::BOLD)
+                                .child(div().min_w_0().truncate().child(kop)),
+                        )
+                        .child(div().id("vraag-sessies").max_h(px(8.0 * t::H_RIJ + 16.0)).overflow_y_scroll().py(px(8.0)).children(rijen))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.0))
+                                .p(px(t::PAD))
+                                .border_t(px(t::LIJN))
+                                .border_color(rgb(th.line))
+                                .child(
+                                    knop_vak(th)
+                                        .id("annuleren")
+                                        .child(t("Annuleren", "Cancel"))
+                                        .on_click(cx.listener(|this, _, window, cx| this.antwoord(false, window, cx))),
+                                )
+                                .child(
+                                    // De hoofdknop: vlak in `ink`, tekst in `bg`.
+                                    div()
+                                        .id("toch")
+                                        .flex()
+                                        .items_center()
+                                        .h(px(t::H_KNOP))
+                                        .px(px(8.0))
+                                        .border(px(t::LIJN))
+                                        .bg(rgb(th.ink))
+                                        .border_color(rgb(th.ink))
+                                        .text_color(rgb(th.bg))
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(toch)
+                                        .on_click(cx.listener(|this, _, window, cx| this.antwoord(true, window, cx))),
+                                ),
+                        ),
+                ),
         )
+        .with_priority(3)
+        .into_any_element()
     }
 }

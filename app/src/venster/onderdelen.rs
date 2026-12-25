@@ -68,11 +68,7 @@ pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> Any
     let maat = px(t::ICOON);
     let beeld = |data: &[u8]| svg().data(data).flex_none().size(maat).text_color(rgb(kleur(status, th)));
     match status {
-        Status::Bezig => beeld(BOOG)
-            .with_animation(id, Animation::new(Duration::from_millis(1100)).repeat(), |s, d| {
-                s.with_transformation(Transformation::rotate(percentage(d)))
-            })
-            .into_any_element(),
+        Status::Bezig => beeld(BOOG).with_transformation(volgen::draai()).id(id).into_any_element(),
         Status::Antwoord => div()
             .flex()
             .flex_none()

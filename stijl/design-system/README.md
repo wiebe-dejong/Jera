@@ -60,16 +60,7 @@ Elke sessie toont één icoon van `icoon` groot, voor de titel, zonder woord. He
 
 ## App-iconen
 
-Jera, Hidde, Isa en Masie zijn één familie. Maten in een vlak van 1024, gekozen met `stijl/icoon/maten.html`:
-
-| | Dikte | Hoogte | Tussen < en > |
-|---|---|---|---|
-| Jera | 62 | 634 | 36 |
-| Hidde | 67 | 635 | |
-| Isa | 79 | 626 | |
-| Masie | gevuld | 627 | |
-
-Masie is een schijf van 635, even breed als de ring van Hidde, met een hap van 372 breed en 459 hoog, waarvan het midden 97 onder dat van de schijf ligt. Gekozen met `stijl/icoon/masie.html`.
+Maten van het teken in een vlak van 1024: dikte 62, hoogte 634, en 36 tussen < en >.
 
 - Het teken staat in het midden: boven en onder evenveel ruimte, links en rechts ook.
 - Donker is `#F4F5F0` op `#1D3A2A`, licht is omgekeerd.
@@ -99,8 +90,23 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Voorstel: Openen, het scherm waarin ik een project kies of een nieuw maak. Al gebouwd in de app.
 - Voorstel: Statusbalk, de rij onderaan rechts van de linkerkolom: `h-rij` hoog, op `bg`, met een lijn erboven, op één lijn met de kop `oud`. Rechts de teller: `poorten`, `browsers` en `artifacts` met hun aantal; een soort met 0 staat er niet. Een klik opent het Poortenpaneel als lade boven de teller, over de terminal, rechts tegen de rand. Gekozen op het bord in `stijl/server/`. Al gebouwd in de app.
 - Kaartje in de kolom (gekozen op 8 december 2026, `stijl/slepen/`): na het loslaten van een bestand uit Finder, onder in de linkerkolom boven `oud`, met een lijn in `line-strong` erboven. Een kop van `h-rij` op `bar` met een vinkje in `ok`, `pad gekopieerd` en het kruis; daaronder op `bg` het pad, de map in `mute` en de naam vet. Na vijf seconden weg, niet zolang de muis erop staat.
+- Voorstel: Poortenpaneel, de lade is 460 breed, zodat er van een commando iets te lezen blijft. De knop Stoppen wordt `Stopt…` in `mute`, en na vijf seconden Forceren als het proces niet wil stoppen; lukt het niet, dan staat er even `Mislukt`. Al gebouwd in de app.
+- Voorstel: UpdateRegel, links in de Statusbalk, alleen als er iets te melden is. Een tekst in `mute` (`Jera 0.6.0 staat klaar`, `Jera 0.6.0 ophalen 43%`, of wat er misging), een Knop die erbij hoort (`herstarten`, `opnieuw`, `kopieer installatiecommando`, `wat is er nieuw`) en een kruis bij wat weg mag. De vraag bij het herstarten en de notities van een versie staan in een Dialoog. Gebouwd in `app/src/venster/update_regel.rs`.
 - Voorstel: Documenten, het venster dat markdown, tabellen, json, afbeeldingen en pdf toont. Al gebouwd in de app.
 - Voorstel: de rijen met een staat of een fout bovenaan het GitPaneel, zie daar. Al gebouwd in de app.
 - Voorstel: CommitView, wat er in het git-paneel staat zolang ik commit: de bestanden met een vinkje, het bericht en `commit` en `commit en push`. Al gebouwd in de app.
+- Voorstel: Eindregel, de rij onder een terminal waarvan het programma met een fout stopte of niet startte: `h-rij` hoog, met een lijn erboven. Links in `mute` `gestopt met code 1` of `niet gestart`, rechts de knoppen `opnieuw` en `sluiten`. Enter is `opnieuw`. De uitvoer blijft erboven staan. Al gebouwd in de app.
+- Voorstel: Zoekveld in de terminal (⌘F), rechtsboven over de terminal, in het vak van het Contextmenu: `zoek` in `mute`, het invoerveld, en `niets` in `mute` als er niets gevonden is. De vondst staat in de kleur van een selectie. Al gebouwd in de app.
+- Voorstel: Meldingregel, wat er misging en geen eigen plek in beeld heeft: onderaan over de hele breedte, `h-rij` hoog op `bar`, met een lijn erboven. Een punt in `bad` of `warn`, de tekst, rechts de Knoppen (`Toon in Finder`, `Melden`) en het kruis. Hooguit drie onder elkaar; hij blijft staan tot het kruis. Al gebouwd in de app.
+- Voorstel: Probleem melden, een eigen venster met de tekst die iemand kan delen, om te bewerken, en onderaan `Logboek openen`, `Logboek wissen`, `Kopiëren` en `Open GitHub`. Al gebouwd in de app.
+- Voorstel: Sneltoetsen, een eigen venster met per groep de actie links en de toetsen rechts in `mute`, in rijen van `h-rij`. Al gebouwd in de app.
+- Voorstel: alleen lezen in Documenten: regels zonder opmaak, met de reden in `mute` in de titelbalk (`alleen lezen, geen UTF-8`). Al gebouwd in de app.
+- Voorstel: RenderRegel, aanvulling: het boogje in `ok` zolang een deploy bezig is, en een streepje in `mute` voor een gepauzeerde service of een status die niet zeker is. Onder de muis de status, met in `mute` de commit die live staat. Al gebouwd in de app.
+- Voorstel: Dialoog met een veld, voor de API-sleutel van Render: de kop `Render`, het label `API-sleutel` boven een veld met bolletjes, een fout in `bad` eronder. Links `Sleutel maken bij Render`, of `Verwijderen` in `bad` als er een sleutel is; rechts `Annuleren` en `Bewaren`. Al gebouwd in de app.
+- Voorstel: Sessieregel van buiten Jera: het statusicoon, de titel en rechts de knop `Overnemen`; geen vlak onder de muis, want er is geen terminal te kiezen. Zonder knop als de sessie in een andere Jera of zonder terminal draait. Al gebouwd in de app.
+- Voorstel: EersteStart, een lijst op de plek van de terminal zolang er iets ontbreekt. Per regel van `h-rij` een icoon, de naam in `ink`, de staat in `mute` en de Knop die het oplost: `Claude Code`, `login`, `git` en `project`. Het icoon is het boogje voor bezig, het vinkje voor in orde en het streepje voor de rest. Onder de lijst staat de terminal waarin een knop zijn commando draait, met het commando en een kruis erboven. Al gebouwd in de app.
+- Voorstel: Tweede terminal. Twee terminals naast elkaar met een lijn in `line` ertussen, die te verslepen is. Boven elk een kop van `h-rij`: het statusicoon, de titel en een kruis; de titel van de gekozen sessie is vet in `ink`, de andere is `mute`. In de sessielijst heeft de sessie ernaast het vlak `sel`, zonder streep. Zolang ik een sessie sleep, staat er waar ze komt een vlak in `bar` met een gestreepte rand in `accent`. Al gebouwd in de app.
+- Voorstel: de Dialoog bij het stoppen van Jera noemt het aantal sessies dat niet klaar is, en per sessie het project in `mute`. Er zijn hoogstens acht regels te zien, de rest scrolt. Al gebouwd in de app.
+- Voorstel: Tab, bij veel tabs: ze schuiven, de gekozen tab blijft in beeld en `+ map` blijft staan. Een naam wordt hoogstens 180 px breed. Al gebouwd in de app.
 - Verander niets aan een onderdeel zonder nieuwe keuze.
 - Bouw een nieuw scherm uit bestaande onderdelen. Is er een nieuw onderdeel nodig, voeg het dan eerst hier toe als voorstel.

@@ -13,13 +13,17 @@ use gpui_kit::{
     *,
 };
 
+mod afsluiten;
 mod bestandsboom;
+mod eerste_start;
 mod herstel;
 mod kolom;
 mod naar_laptop;
 mod naamveld;
+mod naast;
 mod onderdelen;
 mod poortenpaneel;
+mod render_regel;
 mod sessielijst;
 mod soort;
 #[cfg(feature = "schermafdruk")]
@@ -27,6 +31,8 @@ mod teststappen;
 mod titelbalk;
 mod volgen;
 
+#[allow(unused_imports)] // `bezige_sessies` is er voor de updater.
+pub(crate) use afsluiten::stop;
 use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
@@ -34,6 +40,7 @@ use naamveld::{Doel, NaamVeld};
 pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, boog, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use onderdelen::*;
 use sessielijst::titel;
+pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::Soort;
 use soort::STARTCOMMANDO;
 
@@ -46,6 +53,7 @@ use crate::codex;
 use crate::gebo;
 use crate::gitpaneel::{self, GitPaneel};
 use crate::herstart::Bewaard;
+use crate::instellingen::{ToonBestanden, ToonGit, ToonPoorten};
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
 use crate::oud::{self, Oud};
@@ -66,6 +74,8 @@ const MIN_KOLOM: f32 = 200.0;
 const MIN_TERMINAL: f32 = 240.0;
 /// Zoveel aan elke kant van de lijn naast een paneel pakt de muis hem vast.
 const GREEP: f32 = 4.0;
+/// Kleiner wordt het venster niet: de linkerkolom op zijn smalst met twee terminals ernaast.
+pub(crate) const KLEINST: Size<Pixels> = size(px(MIN_KOLOM + 2.0 * MIN_TERMINAL), px(400.0));
 
 /// Zo vaak leest Jera de sessiebestanden.
 const STATUS_ELKE: Duration = Duration::from_millis(500);
@@ -90,6 +100,8 @@ enum Stand {
 enum Rand {
     Kolom,
     Git,
+    /// Tussen de twee terminals.
+    Naast,
 }
 
 struct Sessie {
@@ -123,6 +135,11 @@ struct Tab {
     root: PathBuf,
     sessies: Vec<Sessie>,
     gekozen: usize,
+    /// De sessie in de tweede terminal, en of die links van de gekozen staat, zie `naast.rs`.
+    naast: Option<usize>,
+    naast_links: bool,
+    /// Het deel van de breedte voor de linker terminal.
+    deel: f32,
     /// De mappen die openstaan in Bestanden, met wat erin staat. De hoofdmap staat eerst open.
     open: HashMap<PathBuf, Vec<Item>>,
     /// Het bestand dat ik het laatst heb geopend.
@@ -139,7 +156,7 @@ struct Tab {
 impl Tab {
     fn new(root: PathBuf, git: Entity<GitPaneel>) -> Self {
         let open = HashMap::from([(root.clone(), lees_map(&root))]);
-        Self { root, sessies: Vec::new(), gekozen: 0, open, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new() }
+        Self { root, sessies: Vec::new(), gekozen: 0, naast: None, naast_links: false, deel: 0.5, open, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new() }
     }
 
     /// Leest de open mappen opnieuw. Een map die er niet meer is, gaat dicht.
@@ -169,6 +186,13 @@ pub struct Jera {
     plus_menu: Option<(PathBuf, Point<Pixels>)>,
     /// De tab met deze hoofdmap wacht op het antwoord of hij dicht mag.
     sluiten: Option<PathBuf>,
+    /// Jera wacht op het antwoord of het mag stoppen.
+    stoppen: bool,
+    /// Wat er ontbreekt, voor de lijst van de eerste start.
+    start: eerste_start::Start,
+    /// Hoe ver de tabs in de titelbalk geschoven zijn, en voor welke tab, hoeveel tabs en welke breedtes.
+    tabs_rol: ScrollHandle,
+    tabs_voor: (usize, usize, Pixels, Pixels),
     naam_veld: Option<NaamVeld>,
     openen: Entity<Openen>,
     openen_open: bool,
@@ -193,6 +217,10 @@ pub struct Jera {
     afsluiten: bool,
     /// Het getal dat nu op het Dock-icoon staat.
     dock_getal: Option<usize>,
+    /// De services van het project bij Render.
+    render: Entity<render_regel::RenderRegel>,
+    /// De Claude-sessies buiten deze Jera, en het overnemen ervan.
+    buiten: sessielijst::VanBuiten,
 }
 
 impl Jera {
@@ -217,6 +245,13 @@ impl Jera {
                 this.openen_open = false;
                 this.kies_map(window, cx);
             }
+            OpenenEvent::Terminal { naam, commando } => {
+                this.openen_open = false;
+                let map = this.tabs.get(this.actief).map_or_else(crate::thuis, |tab| tab.root.clone());
+                // Mislukt het, dan blijft de melding staan tot een Enter.
+                let commando = format!("echo '$ {naam}'; {commando} || read -r");
+                this.voeg_sessie_toe(map, Soort::Terminal, &commando, None, window, cx).naam = Some(naam.to_string());
+            }
             OpenenEvent::Sluit => {
                 this.openen_open = false;
                 this.focus(window, cx);
@@ -224,6 +259,8 @@ impl Jera {
             }
         })
         .detach();
+        Self::volg_afsluiten(window, cx);
+        Self::volg_start(window, cx);
         let (b_kolom, b_git) = crate::instellingen::breedtes();
         Self {
             tabs: Vec::new(),
@@ -238,6 +275,10 @@ impl Jera {
             sessie_menu: None,
             plus_menu: None,
             sluiten: None,
+            stoppen: false,
+            start: eerste_start::Start::default(),
+            tabs_rol: ScrollHandle::new(),
+            tabs_voor: Default::default(),
             naam_veld: None,
             openen,
             openen_open: false,
@@ -252,11 +293,16 @@ impl Jera {
             bewaard: None,
             afsluiten: false,
             dock_getal: None,
+            render: cx.new(|cx| render_regel::RenderRegel::new(window, cx)),
+            buiten: sessielijst::VanBuiten::volg(cx),
         }
     }
 
     /// Opent het scherm Openen, met een naamveld als het om een nieuw project gaat.
     pub fn toon_openen(&mut self, nieuw: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !nieuw && self.wacht_met_openen() {
+            return;
+        }
         self.openen.update(cx, |openen, cx| openen.toon(nieuw, window, cx));
         self.openen_open = true;
         cx.notify();
@@ -388,7 +434,7 @@ impl Jera {
                 }
             }
         }
-        if let Some(terminal) = self.gekozen_terminal() {
+        if let Some(terminal) = self.hulp_terminal().or(self.gekozen_terminal()) {
             let focus = terminal.read(cx).focus.clone();
             window.focus(&focus, cx);
         }
@@ -402,8 +448,15 @@ impl Jera {
             let root = tab.root.clone();
             self.laad_oud(root, cx);
             let tab = &mut self.tabs[index];
+            // Stopt de gekozen sessie, dan houdt die ernaast de hele breedte.
+            let ernaast = tab.naast_sessie().filter(|s| pos == tab.gekozen || s.id == id).map(|s| s.id);
             tab.sessies.remove(pos);
-            if tab.gekozen > pos || tab.gekozen >= tab.sessies.len() {
+            if ernaast.is_some() {
+                tab.naast = None;
+            }
+            if let Some(plek) = tab.sessies.iter().position(|s| pos == tab.gekozen && Some(s.id) == ernaast) {
+                tab.gekozen = plek;
+            } else if tab.gekozen > pos || tab.gekozen >= tab.sessies.len() {
                 tab.gekozen = tab.gekozen.saturating_sub(1);
             }
             break;
@@ -425,6 +478,12 @@ impl Jera {
     /// Vervangt de sessie `id` door een van deze soort, in dezelfde map en op dezelfde plek in de lijst.
     fn vervang_sessie(&mut self, id: usize, soort: Soort, window: &mut Window, cx: &mut Context<Self>) {
         let Some(map) = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id).map(|s| s.map.clone()) else { return };
+        // Staat ze in de tweede terminal, dan komt de nieuwe daar ook.
+        if let Some(tab) = self.tabs.get_mut(self.actief) {
+            if let Some(plek) = tab.naast_sessie().filter(|s| s.id == id).and_then(|s| tab.sessies.iter().position(|ander| ander.id == s.id)) {
+                tab.kies(plek);
+            }
+        }
         // De nieuwe sessie komt achteraan in de tab; daarna neemt ze de plek van de oude.
         self.start_soort(map, soort, window, cx);
         let tab = &mut self.tabs[self.actief];
@@ -471,39 +530,14 @@ impl Jera {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paden))) = paden.await else { return };
             let Some(map) = paden.into_iter().next() else { return };
-            let _ = this.update_in(cx, |this, window, cx| this.start(map, window, cx));
+            let m = map.clone();
+            let mag = cx.background_executor().spawn(async move { crate::openen::toegang(&m) }).await;
+            let _ = this.update_in(cx, |this, window, cx| match mag {
+                Ok(()) => this.start(map, window, cx),
+                Err(fout) => drop(window.prompt(PromptLevel::Warning, &naam(&map), Some(&fout), &["OK"], cx)),
+            });
         })
         .detach();
-    }
-
-    fn render_regel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_none()
-            .h(px(t::H_RENDER))
-            .border_b(px(t::LIJN))
-            .border_color(rgb(th.line))
-            .child(div().flex_1().min_w_0())
-            .child(lijn(th))
-            .child(
-                div()
-                    .id("git")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .px(px(t::TAB_PAD))
-                    .pt(px(t::STREEP))
-                    .border_b(px(t::STREEP))
-                    .border_color(transparent_black())
-                    .text_color(rgb(th.mute))
-                    .when(self.git_open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))
-                    .when(!self.git_open, |d| d.hover(|d| d.text_color(rgb(th.ink))))
-                    .child("git")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.git_open = !this.git_open;
-                        cx.notify();
-                    })),
-            )
     }
 }
 
@@ -514,10 +548,21 @@ impl Render for Jera {
             window.set_window_title(&naam(&tab.root));
         }
         let b_kolom = self.kolom_breedte(window);
-        let terminal = self.gekozen_terminal().cloned();
+        let lijst = self.eerste_start(th, cx);
+        let terminal = match self.tabs.get(self.actief) {
+            Some(tab) if lijst.is_none() => self.panelen(tab, th, cx),
+            _ => None,
+        };
+        // De gekozen tab schuift in beeld als hij verandert, of de ruimte ervoor.
+        // De ruimte is pas na het tekenen bekend, dus dan volgt nog een keer.
+        let voor = (self.actief, self.tabs.len(), window.viewport_size().width, self.tabs_rol.bounds().size.width);
+        if std::mem::replace(&mut self.tabs_voor, voor) != voor {
+            self.rol_naar_tab();
+            window.request_animation_frame();
+        }
         // Een tab zonder sessies blijft open, met in plaats van de terminal een knop voor een nieuwe.
         let leeg = match (&terminal, self.tabs.get(self.actief)) {
-            (None, Some(tab)) => {
+            (None, Some(tab)) if lijst.is_none() => {
                 let root = tab.root.clone();
                 Some(lege_staat(
                     th,
@@ -547,10 +592,36 @@ impl Render for Jera {
             .flex_col()
             .bg(rgb(th.bg))
             // Samen horen deze twee het loslaten overal, ook buiten het venster.
-            .capture_any_mouse_up(cx.listener(|this, _, _, _| this.bewaar_breedtes()))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.bewaar_breedtes()))
+            .capture_any_mouse_up(cx.listener(|this, _, _, cx| this.bewaar_breedtes(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.bewaar_breedtes(cx)))
+            // Zolang er een vraag openstaat gaan de toetsen daarheen, niet naar de sessie.
+            .when(self.stoppen || self.sluiten.is_some(), |d| {
+                d.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    match e.keystroke.key.as_str() {
+                        "escape" => this.antwoord(false, window, cx),
+                        "enter" => this.antwoord(true, window, cx),
+                        _ => {}
+                    }
+                    cx.stop_propagation();
+                }))
+            })
             .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.toon_openen(false, window, cx)))
             .on_action(cx.listener(|this, _: &NieuwProject, window, cx| this.toon_openen(true, window, cx)))
+            .on_action(cx.listener(|this, _: &ToonGit, _, cx| {
+                this.git_open = !this.git_open;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToonBestanden, _, cx| {
+                this.stand = if this.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden };
+                if let Some(tab) = this.tabs.get_mut(this.actief).filter(|_| this.stand == Stand::Bestanden) {
+                    tab.ververs();
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToonPoorten, _, cx| {
+                this.poorten_open = !this.poorten_open;
+                cx.notify();
+            }))
             .text_color(rgb(th.ink))
             .font_family(t::LETTER)
             .text_size(px(t::TEKST))
@@ -591,7 +662,7 @@ impl Render for Jera {
                                     .flex()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(div().flex_1().min_w_0().children(terminal).children(leeg))
+                                    .child(div().flex().flex_1().min_w_0().children(terminal).children(leeg).children(lijst))
                                     .children(self.rechts(th, window, cx)),
                             )
                             .child(self.statusbalk(th, cx)),
@@ -604,6 +675,7 @@ impl Render for Jera {
             .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, cx)))
             .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, cx)))
             .children(self.sluiten.as_deref().and_then(|root| self.sluit_vraag(root, th, cx)))
+            .children(self.stop_vraag(th, cx))
             .when(self.openen_open, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
             })
@@ -629,13 +701,19 @@ impl Jera {
     }
 
     fn kolom_breedte(&self, window: &Window) -> f32 {
-        let ruimte = f32::from(window.viewport_size().width) - MIN_TERMINAL;
+        let ruimte = f32::from(window.viewport_size().width) - self.min_terminals();
         begrens(self.b_kolom.unwrap_or(t::B_KOLOM), MIN_KOLOM, ruimte)
+    }
+
+    /// Wat er voor de terminals overblijft: een of twee keer de smalste.
+    fn min_terminals(&self) -> f32 {
+        let twee = self.tabs.get(self.actief).is_some_and(|tab| tab.naast_sessie().is_some());
+        if twee { 2.0 * MIN_TERMINAL } else { MIN_TERMINAL }
     }
 
     fn git_breedte(&self, git: &Entity<GitPaneel>, window: &Window, cx: &App) -> f32 {
         let vanzelf = git.read(cx).breedte();
-        let ruimte = f32::from(window.viewport_size().width) - self.kolom_breedte(window) - MIN_TERMINAL;
+        let ruimte = f32::from(window.viewport_size().width) - self.kolom_breedte(window) - self.min_terminals();
         begrens(self.b_git.unwrap_or(vanzelf), gitpaneel::SMALST, ruimte)
     }
 
@@ -651,25 +729,30 @@ impl Jera {
                 self.b_git = Some(f32::from(vak.right() - x).round());
                 self.b_git = Some(self.git_breedte(&git, window, cx));
             }
+            // Die rekent met het vak van de terminals, zie `panelen`.
+            Rand::Naast => return,
         }
         self.rand_gesleept = true;
         cx.notify();
     }
 
-    fn bewaar_breedtes(&mut self) {
+    fn bewaar_breedtes(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.rand_gesleept) {
             crate::instellingen::bewaar_breedtes(self.b_kolom, self.b_git);
+            // De verdeling van twee terminals staat bij de tab, zie `bewaar_sessies`.
+            cx.notify();
         }
     }
 
     /// De regel onderaan rechts van de linkerkolom, op één lijn met de kop oud, met rechts de teller.
     fn statusbalk(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let teller = self.teller(th, cx);
+        let bezig = self.niet_klaar().count();
         div().flex_none().border_t(px(t::LIJN)).border_color(rgb(th.line)).child(
             div()
                 .flex()
                 .h(px(t::H_RIJ))
-                .child(div().flex_1())
+                .child(div().flex_1().min_w_0().child(crate::update::regel::UpdateRegel(bezig)))
                 .when_some(teller, |d, teller| d.child(lijn(th)).child(teller)),
         )
     }

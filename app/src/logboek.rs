@@ -2,9 +2,11 @@
 //! nooit wat er in een terminal staat, de inhoud van een bestand, een titel of een prompt.
 
 use std::{
-    io::Write,
-    path::PathBuf,
+    io::{Read, Seek, SeekFrom, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 use crate::opslag;
@@ -13,6 +15,9 @@ use crate::opslag;
 const MAX: u64 = 1 << 20;
 /// Langer dan dit wordt een regel niet.
 const MAX_REGEL: usize = 2000;
+/// Dezelfde fout komt binnen deze tijd niet nog een keer in het logboek: wat Jera steeds opnieuw
+/// leest, zou het anders vullen.
+const HERHAAL: Duration = Duration::from_secs(600);
 
 pub fn map() -> PathBuf {
     crate::gegevens().join("logboek")
@@ -33,16 +38,63 @@ pub fn noteer(onderdeel: &str, tekst: &str) {
     if cfg!(test) {
         return;
     }
-    static SLOT: Mutex<()> = Mutex::new(());
-    let _slot = opslag::slot(&SLOT);
-    let pad = bestand();
-    let _ = std::fs::create_dir_all(map());
-    if std::fs::metadata(&pad).is_ok_and(|m| m.len() > MAX) {
-        let _ = std::fs::rename(&pad, map().join("jera.1.log"));
+    static LAATST: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+    let mut laatst = opslag::slot(&LAATST);
+    laatst.retain(|(_, wanneer)| wanneer.elapsed() < HERHAAL);
+    let kenmerk = format!("{onderdeel}: {tekst}");
+    if laatst.iter().any(|(eerder, _)| *eerder == kenmerk) {
+        return;
     }
-    if let Ok(mut bestand) = std::fs::OpenOptions::new().create(true).append(true).open(pad) {
+    laatst.push((kenmerk, Instant::now()));
+    // Tot hier vast: twee regels tegelijk schrijven of wisselen van bestand gaat zo ook goed.
+    let pad = bestand();
+    if std::fs::metadata(&pad).is_ok_and(|m| m.len() > MAX) {
+        let _ = std::fs::rename(&pad, vorige());
+    }
+    if let Ok(mut bestand) = open_eigen(&pad, true) {
         let _ = bestand.write_all(regel.as_bytes());
     }
+}
+
+/// Het logboek van voor het huidige, zie `MAX`.
+fn vorige() -> PathBuf {
+    map().join("jera.1.log")
+}
+
+/// Opent een bestand dat alleen ik mag lezen, met zijn map: erachter schrijven, of leeg beginnen.
+pub fn open_eigen(pad: &Path, erachter: bool) -> std::io::Result<std::fs::File> {
+    if let Some(map) = pad.parent() {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(map)?;
+    }
+    let bestand = std::fs::OpenOptions::new().create(true).write(true).append(erachter).truncate(!erachter).mode(0o600).open(pad)?;
+    // Een bestand van een eerdere versie kan nog ruimere rechten hebben.
+    bestand.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    Ok(bestand)
+}
+
+/// De laatste `aantal` regels.
+pub fn staart(aantal: usize) -> String {
+    let mut tekst = String::new();
+    for pad in [vorige(), bestand()] {
+        let Ok(mut bestand) = std::fs::File::open(pad) else { continue };
+        let lang = bestand.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut bytes = Vec::new();
+        let vanaf = lang.saturating_sub((aantal * MAX_REGEL) as u64);
+        if bestand.seek(SeekFrom::Start(vanaf)).is_ok() && bestand.read_to_end(&mut bytes).is_ok() {
+            tekst.push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+    let regels: Vec<&str> = tekst.lines().collect();
+    regels[regels.len().saturating_sub(aantal)..].join("\n")
+}
+
+/// Maakt het logboek leeg.
+pub fn wis() -> std::io::Result<()> {
+    match std::fs::remove_file(vorige()) {
+        Err(fout) if fout.kind() != std::io::ErrorKind::NotFound => return Err(fout),
+        _ => {}
+    }
+    open_eigen(&bestand(), false).map(drop)
 }
 
 /// Haalt weg wat niet in een logboek hoort: de thuismap wordt `~`, en een wachtwoord in een link of

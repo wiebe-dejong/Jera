@@ -106,7 +106,7 @@ Wat Jera van Claude Code en Codex wel ziet en van OpenCode nog niet, en hoe dat 
 
 - **De database** is te lezen zonder iets bij OpenCode te veranderen, maar het schema verandert vaak; Jera moet dan meegroeien.
 - **De server** geeft alles live, met het adres en wachtwoord uit `service.json`, maar dat is een API die Jera erbij moet leren.
-- **Een plugin** in `.opencode/plugins/` zou bij elke gebeurtenis iets kunnen wegschrijven, zoals het sessiebestand van Claude Code. Daar moet iets in de projectmap of de instellingen van Wiebe bij, en volgens de meting is het niet nodig.
+- **Een plugin** in `.opencode/plugins/` zou bij elke gebeurtenis iets kunnen wegschrijven, zoals het sessiebestand van Claude Code. Daar moet iets in de projectmap of de instellingen van de gebruiker bij, en volgens de meting is het niet nodig.
 - **Volgens de meting voegt een fork niets toe.** Status en naam komen uit de terminal. Met een zelfgekozen `--session ses_…` weet Jera welke sessie in de terminal draait, en dan staan oude sessies, agents en het model onder dat id in de database. Het enige wat anders is dan bij Claude Code: de processen van een sessie hangen onder de gedeelde server, dus de poorten vindt Jera via `OPENCODE_SESSION_ID` over alle processen van die server, niet via de pty.
 
 ## Bronnen

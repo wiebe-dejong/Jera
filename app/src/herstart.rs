@@ -23,6 +23,18 @@ pub struct Tab {
     pub root: PathBuf,
     pub gekozen: usize,
     pub sessies: Vec<Sessie>,
+    pub naast: Option<Naast>,
+}
+
+/// De tweede terminal, naast die van de gekozen sessie.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Naast {
+    /// Welke sessie van de tab.
+    pub sessie: usize,
+    /// Ze staat links van de gekozen sessie.
+    pub links: bool,
+    /// Het deel van de breedte voor de linker terminal.
+    pub deel: f32,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -61,7 +73,11 @@ pub fn bewaar(pad: &Path, bewaard: &Bewaard) -> io::Result<()> {
                     json!({ "map": s.map, "soort": soort, "gesprek": s.gesprek, "naam": s.naam })
                 })
                 .collect();
-            json!({ "root": tab.root, "gekozen": tab.gekozen, "sessies": sessies })
+            let mut json = json!({ "root": tab.root, "gekozen": tab.gekozen, "sessies": sessies });
+            if let Some(naast) = &tab.naast {
+                json["naast"] = json!({ "sessie": naast.sessie, "links": naast.links, "deel": naast.deel });
+            }
+            json
         })
         .collect();
     opslag::schrijf(pad, json!({ "actief": bewaard.actief, "tabs": tabs }).to_string().as_bytes())
@@ -80,9 +96,23 @@ pub fn lees(pad: &Path) -> Bewaard {
             let gesprek = tekst("gesprek").filter(|id| is_id(id));
             Some(Sessie { map: map(&s["map"])?, soort, gesprek, naam: tekst("naam") })
         });
-        Some(Tab { root, gekozen, sessies })
+        Some(Tab { root, gekozen, naast: naast(tab, gekozen), sessies })
     });
     Bewaard { actief, tabs }
+}
+
+/// De tweede terminal. Valt een van de twee sessies weg, dan is er geen tweede meer.
+fn naast(tab: &Value, gekozen: usize) -> Option<Naast> {
+    let json = &tab["naast"];
+    let plek = json["sessie"].as_u64()? as usize;
+    let sessies = tab["sessies"].as_array()?;
+    let leesbaar = |s: &Value| map(&s["map"]).is_some() && SOORTEN.iter().any(|(woord, _)| s["soort"] == **woord);
+    if !leesbaar(sessies.get(plek)?) || !leesbaar(sessies.get(tab["gekozen"].as_u64()? as usize)?) {
+        return None;
+    }
+    let sessie = sessies[..plek].iter().filter(|s| leesbaar(s)).count();
+    let deel = json["deel"].as_f64().filter(|deel| (0.0..=1.0).contains(deel)).unwrap_or(0.5) as f32;
+    (sessie != gekozen).then(|| Naast { sessie, links: json["links"] == true, deel })
 }
 
 /// Wat er van een lijst te lezen is, en waar het gekozen onderdeel daarin nu staat.
@@ -136,8 +166,8 @@ mod tests {
         let bewaard = Bewaard {
             actief: 1,
             tabs: vec![
-                Tab { root: map.join("b"), gekozen: 0, sessies: vec![] },
-                Tab { root: map.join("a"), gekozen: 3, sessies },
+                Tab { root: map.join("b"), gekozen: 0, sessies: vec![], naast: None },
+                Tab { root: map.join("a"), gekozen: 3, sessies, naast: Some(Naast { sessie: 1, links: true, deel: 0.25 }) },
             ],
         };
         // De gegevensmap bestaat de eerste keer nog niet.
@@ -156,17 +186,40 @@ mod tests {
         let pad = map.join("sessies.json");
         let claude = |map: &PathBuf| sessie(map.clone(), Soort::Claude, None);
         let tabs = vec![
-            Tab { root: weg.clone(), gekozen: 0, sessies: vec![claude(&weg)] },
+            Tab { root: weg.clone(), gekozen: 0, sessies: vec![claude(&weg)], naast: None },
             // De gekozen sessie blijft gekozen als er een voor haar wegvalt.
-            Tab { root: a.clone(), gekozen: 2, sessies: vec![claude(&a), claude(&weg), claude(&b)] },
-            Tab { root: b.clone(), gekozen: 0, sessies: vec![claude(&weg)] },
+            Tab { root: a.clone(), gekozen: 2, sessies: vec![claude(&a), claude(&weg), claude(&b)], naast: None },
+            Tab { root: b.clone(), gekozen: 0, sessies: vec![claude(&weg)], naast: None },
         ];
         bewaar(&pad, &Bewaard { actief: 1, tabs }).unwrap();
         let verwacht = vec![
-            Tab { root: a.clone(), gekozen: 1, sessies: vec![claude(&a), claude(&b)] },
-            Tab { root: b, gekozen: 0, sessies: vec![] },
+            Tab { root: a.clone(), gekozen: 1, sessies: vec![claude(&a), claude(&b)], naast: None },
+            Tab { root: b, gekozen: 0, sessies: vec![], naast: None },
         ];
         assert_eq!(lees(&pad), Bewaard { actief: 0, tabs: verwacht });
+        std::fs::remove_dir_all(map).unwrap();
+    }
+
+    /// Een oud bestand kent `naast` niet, en de tweede terminal schuift mee als er een sessie wegvalt.
+    #[test]
+    fn tweede_terminal() {
+        let map = proefmap("naast");
+        let (a, weg) = (map.join("a"), map.join("weg"));
+        let pad = map.join("sessies.json");
+        let regel = |map: &PathBuf| json!({ "map": map, "soort": "claude" });
+        let lees_naast = |sessies: Vec<Value>, naast: Value| {
+            let tab = json!({ "root": a, "gekozen": 2, "sessies": sessies, "naast": naast });
+            std::fs::write(&pad, json!({ "actief": 0, "tabs": [tab] }).to_string()).unwrap();
+            lees(&pad).tabs.remove(0).naast
+        };
+        let alle = vec![regel(&a), regel(&a), regel(&a)];
+        assert_eq!(lees_naast(alle.clone(), Value::Null), None);
+        assert_eq!(lees_naast(alle.clone(), json!({ "sessie": 2 })), None);
+        assert_eq!(lees_naast(alle.clone(), json!({ "sessie": 9 })), None);
+        assert_eq!(lees_naast(alle, json!({ "sessie": 0, "deel": 7 })), Some(Naast { sessie: 0, links: false, deel: 0.5 }));
+        let eerste_weg = vec![regel(&weg), regel(&a), regel(&a)];
+        assert_eq!(lees_naast(eerste_weg.clone(), json!({ "sessie": 1, "links": true })), Some(Naast { sessie: 0, links: true, deel: 0.5 }));
+        assert_eq!(lees_naast(eerste_weg, json!({ "sessie": 0 })), None);
         std::fs::remove_dir_all(map).unwrap();
     }
 
@@ -189,7 +242,7 @@ mod tests {
             sessie(a.clone(), Soort::Claude, None),
             sessie(a.clone(), Soort::Codex, Some("01a2")),
         ];
-        assert_eq!(lees(&pad), Bewaard { actief: 0, tabs: vec![Tab { root: a, gekozen: 0, sessies: lijst }] });
+        assert_eq!(lees(&pad), Bewaard { actief: 0, tabs: vec![Tab { root: a, gekozen: 0, sessies: lijst, naast: None }] });
         std::fs::remove_dir_all(map).unwrap();
     }
 }

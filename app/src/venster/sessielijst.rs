@@ -1,13 +1,95 @@
 //! De sessies van een tab in de linkerkolom, met hun agents, het menu van een sessie en het blok oud.
 
 use super::naar_laptop::{LAPTOP, WERELDBOL};
+use super::naast::NAAST;
+use super::render_regel::{Dialoog, hoofdknop};
 use super::*;
+use crate::buiten::{self, Buiten, Niet};
 use crate::taal;
+
+/// Zo vaak kijkt Jera naar de sessies van buiten.
+const BUITEN_ELKE: Duration = Duration::from_secs(1);
+
+/// De Claude-sessies die buiten deze Jera draaien, in de mappen van de open tabs.
+#[derive(Default)]
+pub(super) struct VanBuiten {
+    pub(super) sessies: Vec<Buiten>,
+    /// Deze sessie is bezig: overnemen wacht op een antwoord.
+    vraag: Option<Buiten>,
+    /// Het pid van de sessie die nu stopt.
+    onderweg: Option<u32>,
+}
+
+impl VanBuiten {
+    /// Leest ze steeds opnieuw, op de achtergrond.
+    pub(super) fn volg(cx: &mut Context<Jera>) -> Self {
+        crate::claude::zoek_map();
+        cx.spawn(async move |this: WeakEntity<Jera>, cx: &mut AsyncApp| {
+            let mut lezer = buiten::Lezer::default();
+            loop {
+                let Ok(roots) = this.update(cx, |this, _| this.tabs.iter().map(|tab| tab.root.clone()).collect::<Vec<_>>()) else { break };
+                let (sessies, terug) = cx
+                    .background_executor()
+                    .spawn(async move { (lezer.lees(&roots, repo_root), lezer) })
+                    .await;
+                lezer = terug;
+                let klaar = this.update(cx, |this, cx| {
+                    if this.buiten.sessies != sessies {
+                        this.buiten.sessies = sessies;
+                        cx.notify();
+                    }
+                });
+                if klaar.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(BUITEN_ELKE).await;
+            }
+        })
+        .detach();
+        Self::default()
+    }
+}
+
+/// Het icoon en het woord van een sessie van buiten. Kent Jera de status niet, dan zegt ze dat.
+fn buiten_status(sessie: &Buiten) -> (Status, &'static str) {
+    let status = match sessie.stand {
+        Some(Gelezen::Bezig) => Status::Bezig,
+        Some(Gelezen::Antwoord) => Status::Antwoord,
+        Some(Gelezen::Toestemming) => Status::Toestemming,
+        Some(Gelezen::Klaar) => Status::Idle,
+        None => return (Status::Idle, t("status onbekend", "status unknown")),
+    };
+    (status, status.woord())
+}
+
+/// Een regel van het blok oud: het kopje van een dag, en of die dicht is, of de sessie op die plek.
+enum OudRegel {
+    Dag(String, bool),
+    Sessie(usize),
+}
+
+/// De regels van het blok oud die nu open zijn.
+fn oud_regels(tab: &Tab) -> Vec<OudRegel> {
+    let mut regels = Vec::new();
+    let mut vorige: Option<(String, bool)> = None;
+    for (index, oud) in tab.oud.iter().enumerate() {
+        let dag = dag(oud.tijd);
+        if vorige.as_ref().is_none_or(|(v, _)| *v != dag) {
+            let dicht = tab.oud_dicht.contains(&dag);
+            regels.push(OudRegel::Dag(dag.clone(), dicht));
+            vorige = Some((dag, dicht));
+        }
+        if vorige.as_ref().is_some_and(|(_, dicht)| !dicht) {
+            regels.push(OudRegel::Sessie(index));
+        }
+    }
+    regels
+}
 
 /// Een sessie die ik in de lijst versleep.
 #[derive(Clone)]
-struct GesleepteSessie {
-    id: usize,
+pub(super) struct GesleepteSessie {
+    pub(super) id: usize,
     map: PathBuf,
     titel: String,
 }
@@ -176,11 +258,116 @@ impl Jera {
             return;
         }
         let oud = tab.oud.remove(index);
+        self.start_gesprek(oud.map, oud.soort, Some(oud.id), window, cx);
+    }
+
+    /// Start een sessie die verdergaat in `gesprek`.
+    fn start_gesprek(&mut self, map: PathBuf, soort: Soort, gesprek: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.volgende_id;
-        self.start_met(oud.map, oud.soort, &oud.soort.commando(Some(&oud.id)), window, cx);
+        self.start_met(map, soort, &soort.commando(gesprek.as_deref()), window, cx);
         if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id) {
-            sessie.gesprek = Some(oud.id);
+            sessie.gesprek = gesprek;
         }
+    }
+
+    /// Stopt een sessie van buiten en zet haar gesprek hier voort. Doet ze iets, dan vraagt Jera het
+    /// eerst, tenzij dat al gebeurd is (`toch`).
+    pub(super) fn neem_over(&mut self, sessie: Buiten, toch: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !sessie.over || self.buiten.onderweg.is_some() {
+            return;
+        }
+        cx.notify();
+        if !toch && !sessie.rust {
+            self.buiten.vraag = Some(sessie);
+            return;
+        }
+        self.buiten.vraag = None;
+        self.buiten.onderweg = Some(sessie.pid);
+        cx.spawn_in(window, async move |this, cx| {
+            let (sessie, uit) = cx
+                .background_executor()
+                .spawn(async move {
+                    let uit = buiten::stop(&sessie, toch);
+                    (sessie, uit)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.buiten.onderweg = None;
+                match uit {
+                    Ok(gesprek) => {
+                        this.buiten.sessies.retain(|s| s.pid != sessie.pid);
+                        this.start_gesprek(sessie.map, Soort::Claude, gesprek, window, cx);
+                    }
+                    Err(Niet::Bezig) => this.buiten.vraag = Some(sessie),
+                    Err(Niet::Fout(fout)) => {
+                        crate::logboek::noteer("overnemen", &fout);
+                        Self::meld(t("Niet overgenomen", "Not taken over"), &fout, window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// De regel van een sessie van buiten. Er is geen terminal van, dus een klik kiest haar niet.
+    fn buiten_rij(&self, sessie: &Buiten, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (status, woord) = buiten_status(sessie);
+        let knop = || t("Overnemen", "Take over");
+        let doel = sessie.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(t::GAP))
+            .h(px(t::H_RIJ))
+            .px(px(t::PAD))
+            .when(status == Status::Idle, |d| d.text_color(rgb(th.mute)))
+            .child(
+                div()
+                    .id(("buiten-status", sessie.pid))
+                    .flex_none()
+                    .child(icoon(status, ("buiten-draai", sessie.pid), th))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into()),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(sessie.titel.clone()))
+            .when(sessie.over, |d| {
+                d.child(match self.buiten.onderweg {
+                    Some(_) => knop_uit(th).child(knop()).into_any_element(),
+                    None => knop_vak(th)
+                        .id(("overnemen", sessie.pid))
+                        .child(knop())
+                        .on_click(cx.listener(move |this, _, window, cx| this.neem_over(doel.clone(), false, window, cx)))
+                        .into_any_element(),
+                })
+            })
+    }
+
+    /// De vraag of een sessie die bezig is mag stoppen op haar oude plek.
+    fn neem_over_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let sessie = self.buiten.vraag.clone()?;
+        let rij = div()
+            .flex()
+            .items_center()
+            .gap(px(t::GAP))
+            .h(px(t::H_RIJ))
+            .px(px(t::PAD))
+            .child(icoon(buiten_status(&sessie).0, "overnemen-draai", th))
+            .child(div().flex_1().min_w_0().truncate().child(sessie.titel.clone()));
+        let sluit = |this: &mut Self, cx: &mut Context<Self>| {
+            this.buiten.vraag = None;
+            cx.notify();
+        };
+        Some(
+            Dialoog::new(t("Sessie overnemen?", "Take over session?"), cx.listener(move |this, _: &MouseDownEvent, _, cx| sluit(this, cx)))
+                .inhoud(div().py(px(8.0)).child(rij))
+                .knop(knop_vak(th).id("niet-overnemen").child(t("Annuleren", "Cancel")).on_click(cx.listener(move |this, _, _, cx| sluit(this, cx))))
+                .knop(
+                    hoofdknop(th)
+                        .id("toch-overnemen")
+                        .child(t("Toch overnemen", "Take over anyway"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.neem_over(sessie.clone(), true, window, cx))),
+                ),
+        )
     }
 
     /// De sessies van de tab, per map: de hoofdmap eerst, dan de submappen.
@@ -188,7 +375,8 @@ impl Jera {
     /// Daarna staat Bestanden open met het nieuwe bestand gekozen, en het pad vanaf de hoofdmap
     /// op het klembord.
     pub(super) fn sessielijst(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut mappen: Vec<&Path> = tab.sessies.iter().map(|s| s.map.as_path()).collect();
+        let buiten: Vec<&Buiten> = self.buiten.sessies.iter().filter(|s| s.root == tab.root).collect();
+        let mut mappen: Vec<&Path> = tab.sessies.iter().map(|s| s.map.as_path()).chain(buiten.iter().map(|s| s.map.as_path())).collect();
         mappen.sort_by_key(|map| (*map != tab.root, map.to_path_buf()));
         mappen.dedup();
 
@@ -224,6 +412,7 @@ impl Jera {
                             }),
                         ),
                 );
+            let naast = tab.naast_sessie().map(|s| s.id);
             let rijen = tab.sessies.iter().enumerate().filter(|(_, s)| s.map == map).map(
                 |(index, sessie)| {
                     let gekozen = index == tab.gekozen;
@@ -244,8 +433,8 @@ impl Jera {
                             d.bg(rgb(th.sel)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent))
                         })
                         .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
-                        // Zolang het menu van deze sessie open is, heeft de regel het vlak `sel`.
-                        .when(self.sessie_menu.is_some_and(|(m, _)| m == id), |d| d.bg(rgb(th.sel)))
+                        // De sessie in de tweede terminal heeft het vlak `sel`, en ook een sessie zolang haar menu open is.
+                        .when(naast == Some(id) || self.sessie_menu.is_some_and(|(m, _)| m == id), |d| d.bg(rgb(th.sel)))
                         .child({
                             let woord = sessie.status.woord();
                             div()
@@ -305,6 +494,9 @@ impl Jera {
                         .children([false, true].map(|onder| self.neerzetvlak(sessie, onder, th, cx)))
                 },
             );
+            let rijen: Vec<AnyElement> = rijen.map(IntoElement::into_any_element).collect();
+            let van_buiten = buiten.iter().filter(|s| s.map == map).map(|s| self.buiten_rij(s, th, cx).into_any_element());
+            let rijen: Vec<AnyElement> = rijen.into_iter().chain(van_buiten).collect();
             let (sel, map_buf) = (th.sel, map.to_path_buf());
             div()
                 .id(SharedString::from(format!("groep-{}", map.display())))
@@ -323,10 +515,12 @@ impl Jera {
                     this.plak_in(paden.paths().to_vec(), map_buf.clone(), true, cx)
                 }))
         });
+        let groepen: Vec<AnyElement> = groepen.map(IntoElement::into_any_element).collect();
         div()
             .id("sessielijst")
             .min_h_full()
             .children(groepen)
+            .children(self.neem_over_vraag(th, cx))
     }
 
     /// De bovenste of onderste helft van een sessie met haar agents. Een andere sessie uit dezelfde
@@ -367,7 +561,7 @@ impl Jera {
     /// Kiest sessie `index` van de tab.
     pub(super) fn kies_sessie(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get_mut(self.actief) {
-            tab.gekozen = index;
+            tab.kies(index);
         }
         self.focus(window, cx);
         cx.notify();
@@ -411,64 +605,51 @@ impl Jera {
             .child(t("oud", "old"))
             .child(div().ml(px(2.0)).child(tab.oud.len().to_string()))
             .on_click(cx.listener(|this, _, _, cx| this.wissel_oud(cx)));
-        let mut lijst = div().id("oud-lijst").overflow_y_scroll();
-        let mut regels = 0;
-        if tab.oud_open {
-            let mut vorige = None;
-            for (index, oud) in tab.oud.iter().enumerate() {
-                let dag = dag(oud.tijd);
-                let dicht = tab.oud_dicht.contains(&dag);
-                if vorige.as_ref() != Some(&dag) {
-                    regels += 1;
-                    let d = dag.clone();
-                    lijst = lijst.child(
-                        div()
-                            .id(SharedString::from(format!("dag-{dag}")))
-                            .flex()
-                            .items_center()
-                            .h(px(t::H_RIJ))
-                            .pl(px(t::PAD))
-                            .text_size(px(t::KLEIN))
-                            .text_color(rgb(th.mute))
-                            .hover(|d| d.bg(rgb(th.sel)))
-                            .child(div().flex_1().child(dag.clone()))
-                            // Rechts, onder de + van de mappen in de sessielijst.
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_center()
-                                    .w(px(B_PLUS))
-                                    .child(pijl(if dicht { PIJL_DICHT } else { PIJL_OPEN }, th)),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| this.wissel_dag(d.clone(), cx))),
-                    );
-                    vorige = Some(dag);
-                }
-                if dicht {
-                    continue;
-                }
-                regels += 1;
-                lijst = lijst.child(
-                    div()
-                        .id(("hervat", index))
-                        .flex()
-                        .items_center()
-                        .gap(px(t::GAP))
-                        .h(px(t::H_RIJ))
-                        .px(px(t::PAD))
-                        .hover(|d| d.bg(rgb(th.sel)))
-                        .child(svg().data(oud.soort.icoon()).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
-                        .child(div().flex_1().min_w_0().truncate().child(oud.titel.clone()))
-                        .on_click(cx.listener(move |this, _, window, cx| this.hervat(index, window, cx))),
-                );
-            }
-        }
+        let regels = if tab.oud_open { oud_regels(tab).len() } else { 0 };
+        // Alleen de regels in beeld worden getekend: er kunnen er honderden zijn.
+        let lijst = uniform_list(
+            "oud-lijst",
+            regels,
+            cx.processor(|this, zichtbaar: std::ops::Range<usize>, window, cx| {
+                let th = t::thema(window);
+                let Some(tab) = this.tabs.get(this.actief) else { return Vec::new() };
+                let regels = oud_regels(tab).into_iter().skip(zichtbaar.start).take(zichtbaar.len());
+                regels.map(|regel| this.oud_rij(tab, regel, th, cx)).collect()
+            }),
+        );
         div()
             .flex_none()
             .border_t(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(kop)
             .when(regels > 0, |d| d.child(lijst.h(px(t::H_RIJ * regels.min(OUD_ZICHTBAAR) as f32))))
+    }
+
+    fn oud_rij(&self, tab: &Tab, regel: OudRegel, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
+        let rij = || div().flex().items_center().w_full().h(px(t::H_RIJ)).hover(|d| d.bg(rgb(th.sel)));
+        match regel {
+            OudRegel::Dag(dag, dicht) => rij()
+                .id(SharedString::from(format!("dag-{dag}")))
+                .pl(px(t::PAD))
+                .text_size(px(t::KLEIN))
+                .text_color(rgb(th.mute))
+                .child(div().flex_1().child(dag.clone()))
+                // Rechts, onder de + van de mappen in de sessielijst.
+                .child(div().flex().justify_center().w(px(B_PLUS)).child(pijl(if dicht { PIJL_DICHT } else { PIJL_OPEN }, th)))
+                .on_click(cx.listener(move |this, _, _, cx| this.wissel_dag(dag.clone(), cx)))
+                .into_any_element(),
+            OudRegel::Sessie(index) => {
+                let oud = &tab.oud[index];
+                rij()
+                    .id(("hervat", index))
+                    .gap(px(t::GAP))
+                    .px(px(t::PAD))
+                    .child(svg().data(oud.soort.icoon()).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
+                    .child(div().flex_1().min_w_0().truncate().child(oud.titel.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| this.hervat(index, window, cx)))
+                    .into_any_element()
+            }
+        }
     }
 
     /// Een regel per soort, met het icoon van zijn merk in `ink`. Een klik start die soort in `map`;
@@ -517,7 +698,7 @@ impl Jera {
                         this.plus_menu = None;
                         cx.notify();
                     }))
-                    .children(self.start_regels(Soort::ALLE.into_iter(), map, None, th, cx)),
+                    .children(self.start_regels(Soort::ALLE.into_iter().filter(|s| s.beschikbaar()), map, None, th, cx)),
             ),
         )
         .with_priority(1)
@@ -539,9 +720,13 @@ impl Jera {
             true => self.kan_naar_laptop(sessie).then_some((WERELDBOL, t("naar remote", "move to remote"))),
             false => Some((LAPTOP, t("haal terug", "bring back"))),
         };
+        // Alleen als er al een andere sessie in beeld is, en deze nog niet.
+        let ernaast = self.tabs.get(self.actief).is_some_and(|tab| {
+            self.gekozen_id().is_some_and(|gekozen| gekozen != id) && tab.naast_sessie().is_none_or(|naast| naast.id != id)
+        });
         let vervang = match sessie.terminal.read(cx).getypt || !hier || onderweg {
             true => Vec::new(),
-            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort), &sessie.map, Some(id), th, cx),
+            false => self.start_regels(Soort::ALLE.into_iter().filter(|s| *s != soort && s.beschikbaar()), &sessie.map, Some(id), th, cx),
         };
         Some(
             deferred(
@@ -556,6 +741,13 @@ impl Jera {
                         .child(info(t("looptijd", "runtime"), duur(sessie.gestart.elapsed())))
                         .child(scheiding(th))
                         .when(!vervang.is_empty(), |d| d.children(vervang).child(scheiding(th)))
+                        .when(ernaast, |d| d.child(
+                            regel("ernaast")
+                                .hover(|d| d.bg(rgb(th.sel)))
+                                .child(actie_icoon(NAAST, th))
+                                .child(t("open ernaast", "open beside"))
+                                .on_click(cx.listener(move |this, _, window, cx| this.open_ernaast(id, window, cx))),
+                        ))
                         .child(
                             regel("naam wijzigen")
                                 .hover(|d| d.bg(rgb(th.sel)))

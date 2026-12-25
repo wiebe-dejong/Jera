@@ -1,6 +1,6 @@
 # Git-paneel acties: keuzes
 
-Bord: https://claude.ai/artifact/1niZcnFTnXRY6A8Rp5Wn1Q · bron: `keuzebord.html`. Gaat over `app/src/gitpaneel.rs` en `app/src/git.rs`.
+Bron: `keuzebord.html`. Gaat over `app/src/gitpaneel.rs` en `app/src/git.rs`.
 
 ## Stand na ronde 5 (2026-11-15)
 

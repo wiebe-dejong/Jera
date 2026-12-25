@@ -10,7 +10,8 @@ use crate::venster::Jera;
 /// JERA_TYPE=stap|stap typt de stappen een voor een in de gekozen sessie, vanaf acht seconden.
 /// In een stap staat \\r voor Enter en \\e voor Escape. Een stap met @ ervoor gaat naar
 /// `Jera::test_stap`. "muis x y" zet de muis op die plek, "klik x y" klikt daar en "toets x"
-/// drukt die toets in zoals het toetsenbord. "sleep x y x y" sleept van de ene plek naar de
+/// drukt die toets in zoals het toetsenbord. "code n" en "code n option" geven toets n van het
+/// toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen. "sleep x y x y" sleept van de ene plek naar de
 /// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
 /// daarheen zonder los te laten.
 pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
@@ -59,6 +60,13 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 None => step,
             };
             let step = match step {
+                Some(stap) if stap.starts_with("code ") => {
+                    let mut delen = stap[5..].split(' ');
+                    if let Some(code) = delen.next().and_then(|code| code.parse().ok()) {
+                        toetscode(code, delen.next() == Some("option"));
+                    }
+                    None
+                }
                 Some(stap) if stap.starts_with("toets ") => {
                     if let Ok(toets) = Keystroke::parse(Box::leak(stap[6..].to_string().into_boxed_str())) {
                         let _ = cx.update(|window, cx| window.dispatch_keystroke(toets, cx));
@@ -125,17 +133,20 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                     }
                     None => {}
                 }
-                if let Some(path) = shot {
-                    match window.render_to_image() {
-                        Ok(image) => {
-                            // Eerst ernaast, zodat wie de afbeelding leest nooit een halve krijgt.
-                            let tijdelijk = format!("{path}.tmp.png");
-                            if image.save(&tijdelijk).is_ok() {
-                                let _ = std::fs::rename(&tijdelijk, &path);
-                            }
+            });
+            // Zelf tekenen: slaapt het scherm of is het venster bedekt, dan doet macOS dat niet.
+            let _ = cx.update(|window, cx| {
+                let Some(path) = shot else { return };
+                window.draw(cx).clear(cx);
+                match window.render_to_image() {
+                    Ok(image) => {
+                        // Eerst ernaast, zodat wie de afbeelding leest nooit een halve krijgt.
+                        let tijdelijk = format!("{path}.tmp.png");
+                        if image.save(&tijdelijk).is_ok() {
+                            let _ = std::fs::rename(&tijdelijk, &path);
                         }
-                        Err(fout) => eprintln!("schermafdruk: {fout}"),
                     }
+                    Err(fout) => eprintln!("schermafdruk: {fout}"),
                 }
             });
             if gedaan.is_err() {
@@ -144,4 +155,35 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
         }
     })
     .detach();
+}
+
+/// Geeft een toets aan het venster zoals macOS dat doet, zonder hem naar andere apps te sturen.
+fn toetscode(code: u16, option: bool) {
+    use objc2::{class, encode::{Encoding, RefEncode}, msg_send, runtime::AnyObject};
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct CGEvent(c_void);
+    // Veilig: zo heet het type in de aanroep van AppKit.
+    unsafe impl RefEncode for CGEvent {
+        const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventCreateKeyboardEvent(bron: *const c_void, code: u16, neer: bool) -> *mut CGEvent;
+        fn CGEventSetFlags(event: *mut CGEvent, vlaggen: u64);
+    }
+    // Veilig: op de main thread, met een venster dat bestaat zolang de testhulp loopt.
+    unsafe {
+        let event = CGEventCreateKeyboardEvent(std::ptr::null(), code, true);
+        CGEventSetFlags(event, if option { 1 << 19 } else { 0 });
+        let event: *mut AnyObject = msg_send![class!(NSEvent), eventWithCGEvent: event];
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let vensters: *mut AnyObject = msg_send![app, windows];
+        let venster: *mut AnyObject = msg_send![vensters, firstObject];
+        let vlak: *mut AnyObject = msg_send![venster, firstResponder];
+        // Ook als een andere app vooraan staat.
+        let invoer: *mut AnyObject = msg_send![vlak, inputContext];
+        let _: () = msg_send![invoer, activate];
+        let _: () = msg_send![vlak, keyDown: event];
+    }
 }

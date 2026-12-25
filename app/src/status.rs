@@ -1,7 +1,10 @@
 //! De status van een sessie, gelezen uit `~/.claude/sessions/<pid>.json` van Claude Code.
 //! Het formaat staat niet in de documentatie; de meting staat in `research/sessies.md`.
 
-use std::{collections::HashMap, path::PathBuf, process::Command};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 use crate::claude;
 use crate::taal::t;
@@ -45,57 +48,52 @@ pub enum Gelezen {
 
 /// Eén sessiebestand: de stand, en waar de agents van de sessie staan.
 pub struct Bestand {
-    pub gelezen: Gelezen,
+    /// Leeg als Claude Code iets meldt wat Jera niet kent.
+    pub gelezen: Option<Gelezen>,
     pub id: String,
     pub cwd: PathBuf,
 }
 
-/// De stand in een sessiebestand.
-pub fn gelezen(json: &serde_json::Value) -> Gelezen {
-    match (json["status"].as_str(), json["waitingFor"].as_str()) {
+/// De stand in een sessiebestand. `None` als er iets staat wat Jera niet kent.
+pub fn stand(json: &serde_json::Value) -> Option<Gelezen> {
+    match (json["status"].as_str()?, json["waitingFor"].as_str()) {
+        ("busy", _) => Some(Gelezen::Bezig),
         // shell: Claude is klaar, er draait alleen nog een shell op de achtergrond.
-        (Some("idle" | "shell"), _) => Gelezen::Klaar,
-        (Some("waiting"), Some("permission prompt")) => Gelezen::Toestemming,
-        (Some("waiting"), _) => Gelezen::Antwoord,
-        _ => Gelezen::Bezig,
+        ("idle" | "shell", _) => Some(Gelezen::Klaar),
+        ("waiting", Some("permission prompt")) => Some(Gelezen::Toestemming),
+        ("waiting", _) => Some(Gelezen::Antwoord),
+        _ => None,
     }
+}
+
+/// De stand, met bezig voor wat Jera niet kent: dan doet ze niets waar een sessie last van heeft.
+pub fn gelezen(json: &serde_json::Value) -> Gelezen {
+    stand(json).unwrap_or(Gelezen::Bezig)
 }
 
 /// Leest de sessiebestanden. De sleutel is het pid van de ouder van Claude,
 /// bij een sessie van Jera de shell die de terminal start.
 #[derive(Default)]
 pub struct Lezer {
-    ouders: HashMap<u32, u32>,
+    /// De onbekende woorden voor een status die al in het logboek staan.
+    onbekend: HashSet<String>,
 }
 
 impl Lezer {
     pub fn lees(&mut self) -> HashMap<u32, Bestand> {
         let mut uit = HashMap::new();
         for json in claude::sessies() {
-            let Some(pid) = json["pid"].as_u64().map(|p| p as u32) else { continue };
-            let gelezen = gelezen(&json);
-            if let Some(ouder) = self.ouder(pid) {
-                let id = json["sessionId"].as_str().unwrap_or_default().to_string();
-                let cwd = PathBuf::from(json["cwd"].as_str().unwrap_or_default());
-                uit.insert(ouder, Bestand { gelezen, id, cwd });
+            let Some(proces) = json["pid"].as_u64().and_then(|pid| claude::proces(pid as u32)) else { continue };
+            if let Some(woord) = json["status"].as_str().filter(|_| stand(&json).is_none()) {
+                if self.onbekend.insert(woord.to_string()) {
+                    crate::logboek::noteer("status", &format!("Claude Code meldt een onbekende status: {woord}"));
+                }
             }
+            let id = json["sessionId"].as_str().unwrap_or_default().to_string();
+            let cwd = PathBuf::from(json["cwd"].as_str().unwrap_or_default());
+            uit.insert(proces.ouder, Bestand { gelezen: stand(&json), id, cwd });
         }
         uit
-    }
-
-    /// De ouder van `pid`. `ps` draait alleen als er een onbekend pid bij komt.
-    fn ouder(&mut self, pid: u32) -> Option<u32> {
-        if !self.ouders.contains_key(&pid) {
-            let uit = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output().ok()?;
-            self.ouders = String::from_utf8_lossy(&uit.stdout)
-                .lines()
-                .filter_map(|regel| {
-                    let mut delen = regel.split_whitespace().map(|d| d.parse().ok());
-                    Some((delen.next()??, delen.next()??))
-                })
-                .collect();
-        }
-        self.ouders.get(&pid).copied()
     }
 }
 
@@ -106,7 +104,14 @@ mod tests {
     #[test]
     fn shell_op_de_achtergrond_is_klaar() {
         for (status, verwacht) in [("busy", Gelezen::Bezig), ("shell", Gelezen::Klaar), ("idle", Gelezen::Klaar)] {
-            assert_eq!(gelezen(&serde_json::json!({ "status": status })), verwacht, "{status}");
+            assert_eq!(stand(&serde_json::json!({ "status": status })), Some(verwacht), "{status}");
+        }
+    }
+
+    #[test]
+    fn een_onbekende_status_is_geen_zekerheid() {
+        for json in [serde_json::json!({ "status": "dromen" }), serde_json::json!({ "status": 3 }), serde_json::json!({})] {
+            assert_eq!((stand(&json), gelezen(&json)), (None, Gelezen::Bezig));
         }
     }
 }

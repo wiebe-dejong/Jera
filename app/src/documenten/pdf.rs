@@ -29,6 +29,9 @@ const MARGE: f32 = 24.0;
 pub fn lees(pad: &Path) -> Result<Vec<(f32, f32)>, String> {
     let fout = || t("Kan deze pdf niet lezen.", "Cannot read this pdf.").to_string();
     let doc = document(pad).ok_or_else(fout)?;
+    if !CGPDFDocument::is_unlocked(Some(&doc)) {
+        return Err(t("Deze pdf heeft een wachtwoord.", "This pdf has a password.").into());
+    }
     let aantal = CGPDFDocument::number_of_pages(Some(&doc));
     let maten: Vec<(f32, f32)> =
         (1..=aantal).filter_map(|n| CGPDFDocument::page(Some(&doc), n)).map(|pagina| maat(&pagina)).collect();
@@ -46,6 +49,9 @@ fn document(pad: &Path) -> Option<CFRetained<CGPDFDocument>> {
 fn maat(pagina: &CGPDFPage) -> (f32, f32) {
     let vak = CGPDFPage::box_rect(Some(pagina), CGPDFBox::CropBox);
     let (b, h) = (vak.size.width as f32, vak.size.height as f32);
+    // Een kapotte pagina kan geen maat hebben, of een onmogelijke; dan staat er een leeg vel.
+    let heel = |n: f32| n.is_finite() && n >= 1.0;
+    let (b, h) = if heel(b) && heel(h) && (0.02..50.0).contains(&(h / b)) { (b, h) } else { (595.0, 842.0) };
     match CGPDFPage::rotation_angle(Some(pagina)).rem_euclid(360) {
         90 | 270 => (h, b),
         _ => (b, h),
@@ -138,7 +144,7 @@ impl Pdf {
         let pad = self.pad.clone();
         let versie = self.versie;
         cx.spawn(async move |this, cx| {
-            let beeld = cx.background_executor().spawn(async move { teken(&pad, index) }).await;
+            let beeld = cx.background_executor().spawn(async move { crate::crash::veilig(|| teken(&pad, index)).flatten() }).await;
             let _ = this.update(cx, |pdf, cx| {
                 if pdf.versie != versie {
                     return;
