@@ -22,6 +22,7 @@ impl Jera {
     /// "ernaast N" opent sessie N in de tweede terminal, "uitbeeld" sluit de gekozen terminal, "tab N" kiest tab N,
     /// "sluitvenster" sluit het venster zoals het rode knopje, en "stop" stopt Jera zoals het menu. "map pad" kiest die map zoals Openen, en "staat woord" print
     /// wat Jera weet over de eerste start, met dat woord ervoor.
+    /// "update ..." toont een staat van de updater, zie `test_stap` in `update_regel.rs`.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -113,6 +114,7 @@ impl Jera {
                 let zoek = stap[5..].to_string();
                 self.openen.update(cx, |openen, cx| openen.test_zoek(zoek, window, cx));
             }
+            _ if stap.starts_with("update ") => crate::update::regel::test_stap(&stap[7..], cx),
             "github" => self.openen.update(cx, |openen, cx| openen.test_github(window, cx)),
             _ if stap.starts_with("dag ") => self.wissel_dag(stap[4..].to_string(), cx),
             _ if stap.starts_with("hervat ") => {

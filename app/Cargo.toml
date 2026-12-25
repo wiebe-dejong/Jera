@@ -37,6 +37,9 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 [features]
 # Alleen om te testen: bewaart het venster als afbeelding, zie `main::testhulp`.
 schermafdruk = ["dep:gpui-pre", "dep:gpui-pre-platform"]
+# Alleen om te testen: de updater neemt zijn bron en sleutel uit de omgeving, zie `update::proef`.
+# `uitbrengen.sh` weigert een build hiermee.
+updateproef = []
 
 [lints.clippy]
 # Een geneste `if` leest hier vaak beter dan een lange keten.

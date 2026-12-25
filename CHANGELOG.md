@@ -1,0 +1,102 @@
+# Changelog
+
+What changed in Jera, per version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.6.0] - Unreleased
+
+### Added
+
+- Updates download in the background. The window opens right away, a line at the bottom tells you when a new version is ready, and you choose when to restart. Without a click it is put in place the next time Jera starts.
+- The previous version is kept. If a new one does not start, Jera goes back to it.
+- What's new: these notes, after every update.
+- A log of errors, on your Mac only, without passwords or tokens.
+- An uninstall script.
+
+### Changed
+
+- Jera finds `claude`, `git` and other tools through your own shell, also when you open it from Finder.
+- The installer checks everything first and leaves the installed Jera in place until the new one is there.
+
+### Fixed
+
+- A damaged settings or sessions file is set aside instead of overwritten.
+- Jera no longer triggers the macOS installer for the command line tools.
+
+## [0.5.10] - 2026-12-25
+
+### Fixed
+
+- Selecting text in Codex, Gebo and OpenCode scrolls along at the edge of the terminal.
+
+## [0.5.9] - 2026-12-25
+
+### Added
+
+- Past Codex, Antigravity and Gebo conversations are listed with the old sessions.
+
+## [0.5.8] - 2026-12-24
+
+### Changed
+
+- The menu of a session says "move to remote" instead of "move to laptop".
+
+## [0.5.7] - 2026-12-24
+
+### Added
+
+- Tabs and sessions come back after a restart, each in its own conversation.
+- The Dock icon counts the sessions that wait for you.
+- Servers, agent browsers and artifacts are listed with the session that started them, also for Codex, Antigravity, Gebo and a terminal.
+
+## [0.5.6] - 2026-12-24
+
+### Fixed
+
+- Closing a session really stops it, also with Codex, Antigravity and Gebo.
+
+## [0.5.5] - 2026-12-22
+
+### Fixed
+
+- macOS asks for the microphone when a program in the terminal wants to use it.
+
+## [0.5.4] - 2026-12-21
+
+### Added
+
+- Drag the line next to the left column or the git panel to resize it.
+- The git panel scrolls down to the first commit.
+
+### Changed
+
+- Gebo takes the place of OpenCode.
+
+## [0.5.3] - 2026-12-21
+
+### Added
+
+- OpenCode sessions, with their status and name.
+- Update all: bring every branch of a project up to date in one go.
+- Drag the columns of a table in Documents to resize them.
+
+### Changed
+
+- The scroll wheel goes to a program that asks for the mouse, and a selection scrolls along past the edge.
+- An Antigravity session gets the name of its conversation.
+
+## [0.5.2] - 2026-12-08
+
+### Changed
+
+- Drop a file from Finder anywhere in the window. Its path stays in view for five seconds.
+
+## [0.5.1] - 2026-12-08
+
+### Added
+
+- A save button in Documents as soon as you change something.
+- Drag sessions to reorder them, and mark one as unread.
+
+### Fixed
+
+- A session with only a background shell counts as done.
