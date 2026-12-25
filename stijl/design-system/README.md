@@ -92,5 +92,7 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Kaartje in de kolom (gekozen op 8 december 2026, `stijl/slepen/`): na het loslaten van een bestand uit Finder, onder in de linkerkolom boven `oud`, met een lijn in `line-strong` erboven. Een kop van `h-rij` op `bar` met een vinkje in `ok`, `pad gekopieerd` en het kruis; daaronder op `bg` het pad, de map in `mute` en de naam vet. Na vijf seconden weg, niet zolang de muis erop staat.
 - Voorstel: Documenten, het venster dat markdown, tabellen, json, afbeeldingen en pdf toont. Al gebouwd in de app.
 - Voorstel: CommitView, wat er in het git-paneel staat zolang ik commit: de bestanden met een vinkje, het bericht en `commit` en `commit en push`. Al gebouwd in de app.
+- Voorstel: Eindregel, de rij onder een terminal waarvan het programma met een fout stopte of niet startte: `h-rij` hoog, met een lijn erboven. Links in `mute` `gestopt met code 1` of `niet gestart`, rechts de knoppen `opnieuw` en `sluiten`. Enter is `opnieuw`. De uitvoer blijft erboven staan. Al gebouwd in de app.
+- Voorstel: Zoekveld in de terminal (⌘F), rechtsboven over de terminal, in het vak van het Contextmenu: `zoek` in `mute`, het invoerveld, en `niets` in `mute` als er niets gevonden is. De vondst staat in de kleur van een selectie. Al gebouwd in de app.
 - Verander niets aan een onderdeel zonder nieuwe keuze.
 - Bouw een nieuw scherm uit bestaande onderdelen. Is er een nieuw onderdeel nodig, voeg het dan eerst hier toe als voorstel.
