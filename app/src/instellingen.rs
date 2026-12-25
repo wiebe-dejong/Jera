@@ -12,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use crate::documenten::{Bewaar, SluitTab};
+use crate::documenten::{Bewaar, SluitTab, Wissel};
 use crate::openen::{NieuwProject, OpenProject};
 use crate::taal::{self, t};
 use crate::{logboek, melden};
@@ -24,6 +24,8 @@ actions!(jera, [
 
 // Voor het hoofdvenster. Zonder `on_action` in `venster.rs` staan ze grijs in het menu.
 actions!(jera, [ToonGit, ToonBestanden, ToonPoorten]);
+// Zo ook deze, die `Hoofd` in `melden.rs` doet.
+actions!(jera, [ZoekTerminal, LettersGroter, LettersKleiner, LettersGewoon, NaarTerminal]);
 
 const WEBSITE: &str = "https://github.com/wiebe-dejong/Jera";
 
@@ -146,7 +148,6 @@ pub fn init(cx: &mut App) {
     straks::<ProbleemMelden>(cx, |cx| melden::open(None, cx));
     straks::<LogboekTonen>(cx, melden::toon_logboek);
     straks::<Sneltoetsen>(cx, sneltoetsen::open);
-    straks::<WatIsNieuw>(cx, |cx| cx.open_url(&format!("{WEBSITE}/releases")));
     straks::<Website>(cx, |cx| cx.open_url(WEBSITE));
     melden::init(cx);
     cx.bind_keys([
@@ -158,6 +159,12 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-shift-g", ToonGit, None),
         KeyBinding::new("cmd-shift-e", ToonBestanden, None),
         KeyBinding::new("cmd-shift-p", ToonPoorten, None),
+        KeyBinding::new("cmd-j", NaarTerminal, None),
+        KeyBinding::new("cmd-f", ZoekTerminal, Some("Terminal")),
+        KeyBinding::new("cmd-=", LettersGroter, Some("Terminal")),
+        KeyBinding::new("cmd-+", LettersGroter, Some("Terminal")),
+        KeyBinding::new("cmd--", LettersKleiner, Some("Terminal")),
+        KeyBinding::new("cmd-0", LettersGewoon, Some("Terminal")),
         KeyBinding::new("cmd-o", OpenProject, None),
         KeyBinding::new("cmd-n", NieuwProject, None),
         // GPUI Kit maakt van Tab en Shift-Tab een focussprong; in de terminal gaan ze naar de sessie.
@@ -224,6 +231,7 @@ fn menu(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action(t("Sluit tab", "Close Tab"), SluitTab),
             MenuItem::action(t("Opslaan", "Save"), Bewaar),
+            MenuItem::action(t("Lezen of bewerken", "Read or Edit"), Wissel),
         ]),
         Menu::new(t("Bewerken", "Edit")).items([
             bewerken(t("Herstel", "Undo"), Box::new(Undo), OsAction::Undo),
@@ -233,11 +241,18 @@ fn menu(cx: &mut App) {
             bewerken(t("Kopieer", "Copy"), Box::new(Copy), OsAction::Copy),
             bewerken(t("Plak", "Paste"), Box::new(Paste), OsAction::Paste),
             bewerken(t("Selecteer alles", "Select All"), Box::new(SelectAll), OsAction::SelectAll),
+            MenuItem::separator(),
+            MenuItem::action(t("Zoek in terminal", "Find in Terminal"), ZoekTerminal),
         ]),
         Menu::new(t("Weergave", "View")).items([
             MenuItem::action("Git", ToonGit),
             MenuItem::action(t("Bestanden", "Files"), ToonBestanden),
             MenuItem::action(t("Poorten", "Ports"), ToonPoorten),
+            MenuItem::action(t("Naar terminal en terug", "To Terminal and Back"), NaarTerminal),
+            MenuItem::separator(),
+            MenuItem::action(t("Letters groter", "Larger Text"), LettersGroter),
+            MenuItem::action(t("Letters kleiner", "Smaller Text"), LettersKleiner),
+            MenuItem::action(t("Letters normaal", "Normal Text Size"), LettersGewoon),
             MenuItem::separator(),
             MenuItem::action(t("Schermvullende weergave", "Full Screen"), VolledigScherm),
         ]),

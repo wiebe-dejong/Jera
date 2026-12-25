@@ -2,9 +2,10 @@
 
 use gpui_kit::*;
 
-use crate::melden::{Sluit, venster_kop, venster_opties};
+use crate::melden::{Escape, Sluit, venster_kop, venster_opties};
 use crate::taal::t;
 use crate::thema as t;
+use crate::toegankelijk::{rol, schuif};
 
 /// Het open venster.
 struct Venster(AnyWindowHandle);
@@ -19,7 +20,9 @@ pub fn open(cx: &mut App) {
         }
     }
     let rijen: usize = groepen().iter().map(|(_, rijen)| rijen.len() + 1).sum();
-    let hoog = t::H_TITELBALK + 16.0 + rijen as f32 * t::H_RIJ;
+    // Op een klein scherm schuift de lijst.
+    let scherm = cx.primary_display().map_or(900.0, |scherm| f32::from(scherm.visible_bounds().size.height));
+    let hoog = (t::H_TITELBALK + 16.0 + rijen as f32 * t::H_RIJ).min(scherm);
     let options = venster_opties(t("Sneltoetsen", "Keyboard Shortcuts"), size(px(420.0), px(hoog)), cx);
     let geopend = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
@@ -28,7 +31,9 @@ pub fn open(cx: &mut App) {
             window.focus(&focus, cx);
             #[cfg(feature = "schermafdruk")]
             crate::melden::schiet("JERA_SHOT_SNELTOETSEN", window, cx);
-            Sneltoetsen { focus }
+            #[cfg(feature = "schermafdruk")]
+            crate::toegankelijk::bewaar_boom("JERA_SHOT_BOOM_SNELTOETSEN", window, cx);
+            Sneltoetsen { focus, greep: ScrollHandle::new() }
         })
     });
     match geopend {
@@ -53,16 +58,21 @@ fn groepen() -> [Groep; 4] {
             (t("Bestanden", "Files"), "⇧⌘E"),
             (t("Poorten", "Ports"), "⇧⌘P"),
             (t("Schermvullende weergave", "Full screen"), "⌃⌘F"),
+            (t("Naar terminal en terug", "To terminal and back"), "⌘J"),
         ]),
         ("Terminal", vec![
             (t("Kopiëren", "Copy"), "⌘C"),
             (t("Plakken", "Paste"), "⌘V"),
             (t("Alles selecteren", "Select all"), "⌘A"),
+            (t("Zoeken", "Find"), "⌘F"),
             (t("Geschiedenis wissen", "Clear history"), "⌘K"),
+            (t("Letters groter, kleiner, normaal", "Text larger, smaller, normal"), "⌘+  ⌘-  ⌘0"),
+            (t("Bladeren", "Scroll"), "⇧PageUp  ⇧PageDown"),
             (t("Link of bestand openen", "Open link or file"), t("⌘-klik", "⌘-click")),
         ]),
         (t("Documenten", "Documents"), vec![
             (t("Opslaan", "Save"), "⌘S"),
+            (t("Lezen of bewerken", "Read or edit"), "⌘E"),
             (t("Tab sluiten", "Close tab"), "⌘W"),
             (t("Vorige tab", "Previous tab"), "⇧⌘["),
             (t("Volgende tab", "Next tab"), "⇧⌘]"),
@@ -72,26 +82,41 @@ fn groepen() -> [Groep; 4] {
 
 struct Sneltoetsen {
     focus: FocusHandle,
+    greep: ScrollHandle,
 }
 
 impl Render for Sneltoetsen {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = t::thema(window);
+        let hoog = window.viewport_size().height - px(t::H_TITELBALK);
         let regel = || div().flex().flex_none().items_center().h(px(t::H_RIJ)).px(px(t::PAD));
         let rijen = groepen().into_iter().flat_map(|(kop, rijen)| {
             let rijen = rijen.into_iter().map(move |(wat, toets)| {
-                regel().child(div().flex_1().child(wat)).child(div().text_color(rgb(th.mute)).child(toets))
+                regel()
+                    .id(SharedString::from(format!("{kop} {wat}")))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{wat}, {toets}"))
+                    .child(div().flex_1().child(wat))
+                    .child(div().text_color(rgb(th.mute)).child(toets))
             });
-            std::iter::once(regel().font_weight(FontWeight::BOLD).child(kop)).chain(rijen.collect::<Vec<_>>())
+            let kop = regel().id(kop).role(Role::Heading).aria_label(kop).font_weight(FontWeight::BOLD).child(kop);
+            std::iter::once(kop).chain(rijen.collect::<Vec<_>>())
         });
         t::vlak(div(), th)
             .key_context("Los")
             .track_focus(&self.focus)
             .on_action(|_: &Sluit, window, _| window.remove_window())
+            .on_action(|_: &Escape, window, _| window.remove_window())
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                if let Some(rol) = rol(&e.keystroke, hoog) {
+                    schuif(&this.greep, rol);
+                    cx.notify();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
             .child(venster_kop(t("Sneltoetsen", "Keyboard Shortcuts"), th))
-            .child(div().id("rijen").flex_1().min_h_0().overflow_y_scroll().py(px(8.0)).children(rijen))
+            .child(div().id("rijen").role(Role::List).flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.greep).py(px(8.0)).children(rijen))
     }
 }

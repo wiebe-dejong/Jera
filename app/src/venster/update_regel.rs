@@ -7,10 +7,12 @@ use gpui_kit::{prelude::FluentBuilder, *};
 
 use super::{Regel, Staat, Waarom};
 use crate::{
+    dialoog::{self, Dialoog},
     opslag,
     taal::{engels, t},
     thema::{self as t, Thema},
-    venster::{knop_uit, knop_vak},
+    toegankelijk::{Bedien, knop, rol, schuif, zichtbaar},
+    venster::knop_uit,
 };
 
 /// Wat er over het venster staat: niets, de vraag of de notities.
@@ -45,7 +47,7 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
         Staat::Rust if nieuws.is_empty() => return None,
         Staat::Rust => (
             format!("Jera {}", super::versie()),
-            Some(knop_vak(th).id("update-nieuws").child(t("wat is er nieuw", "what's new")).on_click(|_, _, cx| open(NOTITIES, cx))),
+            Some(knop(th, "update-nieuws", t("wat is er nieuw", "what's new")).on_click(|_, _, cx| open(NOTITIES, cx))),
         ),
         Staat::Ophalen(versie, deel) => (
             format!("Jera {versie} {}{}", t("ophalen", "downloading"), deel.map(|deel| format!(" {deel}%")).unwrap_or_default()),
@@ -53,7 +55,7 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
         ),
         Staat::Klaar(versie) => (
             format!("Jera {versie} {}", t("staat klaar", "is ready")),
-            Some(knop_vak(th).id("update-herstart").child(t("herstarten", "restart")).on_click(move |_, _, cx| klik_herstart(bezig, cx))),
+            Some(knop(th, "update-herstart", t("herstarten", "restart")).on_click(move |_, _, cx| klik_herstart(bezig, cx))),
         ),
         Staat::Mislukt(versie, waarom) => (
             format!("Jera {versie}: {}", woord(*waarom)),
@@ -63,14 +65,14 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
                     Some(knop_uit(th).id("update-gekopieerd").child(t("gekopieerd", "copied")))
                 }
                 Waarom::Rechten | Waarom::AlleenLezen => {
-                    Some(knop_vak(th).id("update-commando").child(t("kopieer installatiecommando", "copy install command")).on_click(
+                    Some(knop(th, "update-commando", t("kopieer commando", "copy command")).on_click(
                         |_, _, cx| {
                             super::kopieer_commando(cx);
                             open(GEKOPIEERD, cx);
                         },
                     ))
                 }
-                _ => Some(knop_vak(th).id("update-opnieuw").child(t("opnieuw", "try again")).on_click(|_, _, cx| {
+                _ => Some(knop(th, "update-opnieuw", t("opnieuw", "try again")).on_click(|_, _, cx| {
                     super::opnieuw();
                     cx.refresh_windows();
                 })),
@@ -88,6 +90,7 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
             .text_color(rgb(th.mute))
             .hover(|d| d.text_color(rgb(th.ink)))
             .child("×")
+            .bedien(Role::Button, t("Sluiten", "Close"), th)
             .on_click(|_, _, cx| {
                 match super::staat() {
                     Staat::Rust => super::nieuws_gezien(),
@@ -96,11 +99,7 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
                 open(DICHT, cx);
             })
     });
-    let over = match open_nu {
-        VRAAG if matches!(staat, Staat::Klaar(_)) => Some(vraag(bezig, th, window)),
-        NOTITIES => Some(notities(&nieuws, th, window)),
-        _ => None,
-    };
+    let over = (open_nu == VRAAG && matches!(staat, Staat::Klaar(_))).then(|| vraag(bezig, th));
     Some(
         div()
             .flex()
@@ -109,7 +108,16 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
             .min_w_0()
             .pl(px(t::PAD))
             .gap(px(t::GAP))
-            .child(div().min_w_0().truncate().text_color(rgb(th.mute)).child(tekst))
+            .child(
+                div()
+                    .id("update-tekst")
+                    .role(Role::Status)
+                    .aria_label(tekst.clone())
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(th.mute))
+                    .child(tekst),
+            )
             .children(knop)
             .children(weg)
             .children(over)
@@ -119,11 +127,11 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
 
 fn woord(waarom: Waarom) -> &'static str {
     match waarom {
-        Waarom::Verbinding => t("ophalen mislukt, geen verbinding", "download failed, no connection"),
+        Waarom::Verbinding => t("geen verbinding", "no connection"),
         Waarom::Vol => t("te weinig schijfruimte", "not enough disk space"),
-        Waarom::Rechten => t("geen schrijfrecht in de map van Jera", "no write access to Jera's folder"),
-        Waarom::AlleenLezen => t("Jera staat op een alleen-lezen plek", "Jera is in a read-only place"),
-        Waarom::Handtekening => t("handtekening klopt niet, niet geplaatst", "signature does not match, not installed"),
+        Waarom::Rechten => t("geen schrijfrecht", "no write access"),
+        Waarom::AlleenLezen => t("alleen-lezen plek", "read-only location"),
+        Waarom::Handtekening => t("handtekening klopt niet", "signature does not match"),
         Waarom::StartNiet => t("start niet op deze Mac", "does not start on this Mac"),
         Waarom::Anders => t("plaatsen mislukt", "install failed"),
     }
@@ -138,52 +146,88 @@ fn klik_herstart(bezig: usize, cx: &mut App) {
 }
 
 /// De vraag of Jera nu mag herstarten, met het aantal sessies dat dan stopt.
-fn vraag(bezig: usize, th: &'static Thema, window: &Window) -> AnyElement {
+fn vraag(bezig: usize, th: &Thema) -> Dialoog {
     let aantal = match (engels(), bezig) {
         (false, 1) => "1 sessie is nog niet klaar".into(),
         (false, n) => format!("{n} sessies zijn nog niet klaar"),
         (true, 1) => "1 session is not done yet".into(),
         (true, n) => format!("{n} sessions are not done yet"),
     };
-    let knoppen = [
-        knop_vak(th).id("update-annuleren").child(t("Annuleren", "Cancel")).on_click(|_, _, cx| open(DICHT, cx)),
-        hoofdknop(th).id("update-toch").child(t("Toch herstarten", "Restart anyway")).on_click(|_, _, cx| {
+    Dialoog::new(t("Jera herstarten?", "Restart Jera?"), |_, _, cx| open(DICHT, cx))
+        .inhoud(div().when(bezig > 0, |d| d.p(px(t::PAD)).child(aantal)))
+        .knop(knop(th, "update-annuleren", t("Annuleren", "Cancel")).on_click(|_, _, cx| open(DICHT, cx)))
+        .knop(dialoog::hoofd(th, "update-toch", t("Toch herstarten", "Restart anyway")).on_click(|_, _, cx| {
             open(DICHT, cx);
             super::herstart(cx);
-        }),
-    ];
-    dialoog(t("Jera herstarten?", "Restart Jera?").into(), div().when(bezig > 0, |d| d.p(px(t::PAD)).child(aantal)), knoppen.into(), th, window)
+        }))
 }
 
-fn notities(nieuws: &[(String, Vec<Regel>)], th: &'static Thema, window: &Window) -> AnyElement {
-    let versies = nieuws.iter().map(|(versie, regels)| {
+/// Toont de notities, ook als er niets klaarstaat.
+pub fn toon_notities(cx: &mut App) {
+    open(NOTITIES, cx);
+}
+
+/// De notities over het hoofdvenster, zolang ze open zijn: wat er nieuw is sinds de vorige versie, of
+/// anders wat er in deze versie zit.
+#[derive(IntoElement)]
+pub struct Notities;
+
+impl RenderOnce for Notities {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        div().when(OPEN.load(Ordering::Relaxed) == NOTITIES, |d| d.child(notities(window, cx)))
+    }
+}
+
+fn notities(window: &mut Window, cx: &mut App) -> Dialoog {
+    let th = t::thema(window);
+    let mut nieuws = opslag::slot(&super::BEELD).nieuws.clone();
+    if nieuws.is_empty() {
+        nieuws = super::notities(super::WIJZIGINGEN, None, super::versie());
+    }
+    let meer = nieuws.len() > 1;
+    let versies = nieuws.into_iter().map(|(versie, regels)| {
         div()
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .when(nieuws.len() > 1, |d| d.child(div().font_weight(FontWeight::BOLD).child(versie.clone())))
-            .children(regels.iter().map(|regel| match regel {
-                Regel::Kop(kop) => div().pt(px(4.0)).text_color(rgb(th.mute)).child(kop_woord(kop)),
+            .when(meer, |d| d.child(div().font_weight(FontWeight::BOLD).child(versie)))
+            .children(regels.into_iter().map(|regel| match regel {
+                Regel::Kop(kop) => div().pt(px(4.0)).text_color(rgb(th.mute)).child(kop_woord(&kop)),
                 Regel::Punt(punt) => div()
                     .flex()
                     .gap(px(t::GAP))
                     .child(div().flex_none().text_color(rgb(th.mute)).child("-"))
-                    .child(div().flex_1().min_w_0().child(punt.clone())),
+                    .child(div().flex_1().min_w_0().child(punt)),
             }))
     });
+    let greep = window.use_keyed_state("notities-rol", cx, |_, cx| (ScrollHandle::new(), cx.focus_handle().tab_stop(true)));
+    let (greep, focus) = greep.read(cx).clone();
+    let (schuift, hoog) = (greep.clone(), window.viewport_size().height * 0.6);
     let tekst = div()
         .id("update-notities")
+        .role(Role::Document)
+        .aria_label(t("Wat is er nieuw", "What's new"))
+        .track_focus(&focus)
+        .when(zichtbaar(&focus, window), |d| crate::toegankelijk::ring(d, th))
+        .on_key_down(move |e, window, cx| {
+            if let Some(rol) = rol(&e.keystroke, hoog) {
+                schuif(&schuift, rol);
+                cx.stop_propagation();
+                window.refresh();
+            }
+        })
         .flex()
         .flex_col()
         .gap(px(t::PAD))
-        .max_h(window.viewport_size().height * 0.6)
+        .max_h(hoog)
         .overflow_y_scroll()
+        .track_scroll(&greep)
         .p(px(t::PAD))
         .whitespace_normal()
         .children(versies);
-    let sluit = knop_vak(th).id("update-sluit").child(t("Sluiten", "Close")).on_click(|_, _, cx| sluit_notities(cx));
-    let kop = format!("{} Jera {}", t("Nieuw in", "New in"), super::versie());
-    dialoog(kop, tekst, vec![sluit], th, window)
+    Dialoog::new(format!("{} Jera {}", t("Nieuw in", "New in"), super::versie()), |_, _, cx| sluit_notities(cx))
+        .inhoud(tekst)
+        .knop(knop(th, "update-sluit", t("Sluiten", "Close")).on_click(|_, _, cx| sluit_notities(cx)))
 }
 
 /// De koppen van `CHANGELOG.md` in de gekozen taal; de punten eronder zijn Engels.
@@ -200,61 +244,6 @@ fn kop_woord(kop: &str) -> SharedString {
 fn sluit_notities(cx: &mut App) {
     super::nieuws_gezien();
     open(DICHT, cx);
-}
-
-/// De hoofdknop uit het design system: vlak in `ink`, tekst in `bg`.
-fn hoofdknop(th: &Thema) -> Div {
-    knop_uit(th).bg(rgb(th.ink)).border_color(rgb(th.ink)).text_color(rgb(th.bg)).font_weight(FontWeight::BOLD)
-}
-
-/// Een Dialoog midden over het venster, zoals die bij het sluiten van een tab. Een klik ernaast sluit hem.
-fn dialoog(kop: String, inhoud: impl IntoElement, knoppen: Vec<Stateful<Div>>, th: &Thema, window: &Window) -> AnyElement {
-    let maat = window.viewport_size();
-    let vak = div()
-        .flex()
-        .flex_col()
-        .w(px(420.0))
-        .bg(rgb(th.bg))
-        .border(px(t::LIJN))
-        .border_color(rgb(th.line_strong))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .h(px(t::H_TITELBALK))
-                .px(px(t::PAD))
-                .bg(rgb(th.bar))
-                .border_b(px(t::LIJN))
-                .border_color(rgb(th.line))
-                .font_weight(FontWeight::BOLD)
-                .child(kop),
-        )
-        .child(inhoud)
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(8.0))
-                .p(px(t::PAD))
-                .border_t(px(t::LIJN))
-                .border_color(rgb(th.line))
-                .children(knoppen),
-        );
-    let achter = div()
-        .id("update-achter")
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(maat.width)
-        .h(maat.height)
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| match OPEN.load(Ordering::Relaxed) {
-            NOTITIES => sluit_notities(cx),
-            _ => open(DICHT, cx),
-        })
-        .child(vak);
-    deferred(anchored().position(point(px(0.0), px(0.0))).child(achter)).with_priority(3).into_any_element()
 }
 
 /// Voor de testhulp: "update klaar", "update ophalen", "update nieuws", "update vraag" en de rest
