@@ -31,6 +31,8 @@ pub(super) struct CommitView {
     branch: String,
     map: PathBuf,
     bestanden: Vec<Wijziging>,
+    /// De bestanden zijn gelezen, of dat mislukte.
+    gelezen: bool,
     /// De paden zonder vinkje: die gaan niet mee.
     uit: HashSet<String>,
     invoer: Entity<TextareaState>,
@@ -108,6 +110,7 @@ impl GitPaneel {
             branch: naam,
             map: map.clone(),
             bestanden: Vec::new(),
+            gelezen: false,
             uit: HashSet::new(),
             invoer: invoer.clone(),
             wie: None,
@@ -123,7 +126,7 @@ impl GitPaneel {
         self.lees_bestanden(window, cx);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let (naam, mail) = cx.background_executor().spawn(async move { git::naam_en_mail(&map) }).await;
+            let Some((naam, mail)) = cx.background_executor().spawn(async move { crate::crash::veilig(|| git::naam_en_mail(&map)) }).await else { return };
             if naam.is_some() && mail.is_some() {
                 return;
             }
@@ -151,9 +154,10 @@ impl GitPaneel {
         let Some(view) = &self.commit else { return };
         let (map, invoer) = (view.map.clone(), view.invoer.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let gelezen = cx.background_executor().spawn(async move { git::wijzigingen(&map) }).await;
+            let gelezen = cx.background_executor().spawn(async move { veilig(|| git::wijzigingen(&map)) }).await;
             let _ = this.update(cx, |p, cx| {
                 let Some(view) = p.commit.as_mut().filter(|v| v.invoer == invoer) else { return };
+                view.gelezen = true;
                 match gelezen {
                     Ok(bestanden) => view.bestanden = bestanden,
                     Err(fout) => {
@@ -191,14 +195,14 @@ impl GitPaneel {
     pub(super) fn commit_taak(&mut self, cx: &mut Context<Self>) -> Option<Taak> {
         let view = self.commit.as_mut().filter(|v| v.compleet(cx))?;
         let bericht = view.invoer.read(cx).value().trim().to_string();
-        let (gekozen, map) = (view.gekozen(), view.map.clone());
+        let (gekozen, map, branch) = (view.gekozen(), view.map.clone(), view.branch.clone());
         let wie = view.wie(cx);
         view.stop_claude();
         Some(Box::new(move || {
             if let Some([naam, mail]) = wie {
                 git::zet_naam_en_mail(&map, &naam, &mail)?;
             }
-            git::commit(&map, &bericht, &gekozen)
+            git::commit(&map, &branch, &bericht, &gekozen)
         }))
     }
 
@@ -230,16 +234,16 @@ impl GitPaneel {
             let gekozen = loop {
                 let nu = this.read_with(cx, |p, _| {
                     let view = p.commit.as_ref().filter(|v| v.invoer == invoer && v.ronde == ronde)?;
-                    Some((view.map.clone(), view.gekozen(), view.bestanden.is_empty()))
+                    Some((view.map.clone(), view.gekozen(), view.gelezen))
                 });
                 match nu {
-                    Ok(Some((_, _, true))) => cx.background_executor().timer(WACHT).await,
-                    Ok(Some((map, gekozen, false))) => break (!gekozen.is_empty()).then_some((map, gekozen)),
+                    Ok(Some((_, _, false))) => cx.background_executor().timer(WACHT).await,
+                    Ok(Some((map, gekozen, true))) => break (!gekozen.is_empty()).then_some((map, gekozen)),
                     _ => return,
                 }
             };
             let bericht = match gekozen {
-                Some((map, gekozen)) => cx.background_executor().spawn(async move { git::bericht(&map, &gekozen, &stop) }).await.map(Some),
+                Some((map, gekozen)) => cx.background_executor().spawn(async move { veilig(|| git::bericht(&map, &gekozen, &stop)) }).await.map(Some),
                 None => Ok(None),
             };
             let _ = this.update_in(cx, |p, window, cx| {

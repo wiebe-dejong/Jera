@@ -116,7 +116,7 @@ fn terugzetten_met_een_conflict_bewaart_een_kopie() {
     assert_eq!(branch(&r, "main").geparkeerd, 0);
     // met een conflict open: geen checkout, en geen commit
     assert!(checkout(&map, "x").is_err());
-    assert_eq!(commit(&map, "half", &kies(&map, &["a.txt"])).unwrap_err().soort, Soort::Conflict);
+    assert_eq!(commit(&map, "main", "half", &kies(&map, &["a.txt"])).unwrap_err().soort, Soort::Conflict);
     assert_eq!(stashes(&map), "On main: jera conflict");
     weg(&map);
 }
@@ -202,8 +202,8 @@ fn geen_checkout_en_geen_halve_commit_tijdens_een_merge() {
     schrijf(&map, "a.txt", "nog iets\n");
     assert_eq!(lees(&map).tussen, Some(Tussen::Merge));
     assert_eq!(checkout(&map, "x").unwrap_err().soort, Soort::Bezig);
-    assert_eq!(commit(&map, "deel", &kies(&map, &["a.txt"])).unwrap_err().soort, Soort::Deel);
-    commit(&map, "samen", &kies(&map, &["a.txt", "x.txt"])).unwrap();
+    assert_eq!(commit(&map, "main", "deel", &kies(&map, &["a.txt"])).unwrap_err().soort, Soort::Deel);
+    commit(&map, "main", "samen", &kies(&map, &["a.txt", "x.txt"])).unwrap();
     assert_eq!(g(&map, &["rev-list", "--parents", "-n1", "HEAD"]).split(' ').count(), 3);
     assert!(staat(&map).is_empty());
     weg(&map);
@@ -220,7 +220,7 @@ fn commit_neemt_alleen_de_gekozen_bestanden_mee() {
     schrijf(&map, "blijft.txt", "x\n");
     assert_eq!(staat(&map), ["M a.txt", "D b.txt", "A app/[id]/nieuw.txt", "A blijft.txt"]);
 
-    commit(&map, "deel", &kies(&map, &["a.txt", "b.txt", "app/[id]/nieuw.txt"])).unwrap();
+    commit(&map, "main", "deel", &kies(&map, &["a.txt", "b.txt", "app/[id]/nieuw.txt"])).unwrap();
     assert_eq!(staat(&map), ["A blijft.txt"]);
     assert_eq!(g(&map, &["show", "--name-status", "--format=", "HEAD"]), "M\ta.txt\nA\tapp/[id]/nieuw.txt\nD\tb.txt");
     weg(&map);
@@ -235,9 +235,9 @@ fn commit_met_vreemde_namen() {
     }
     schrijf(&map, "gewoon.ster", "blijft\n");
     // de eerste commit van de repo, met een bericht dat op een optie en op commentaar lijkt
-    commit(&map, "--amend", &kies(&map, &namen)).unwrap();
+    commit(&map, "main", "--amend", &kies(&map, &namen)).unwrap();
     assert_eq!(staat(&map), ["A gewoon.ster"]);
-    commit(&map, "#12 rest", &kies(&map, &["gewoon.ster"])).unwrap();
+    commit(&map, "main", "#12 rest", &kies(&map, &["gewoon.ster"])).unwrap();
     assert_eq!(g(&map, &["log", "--format=%s"]), "#12 rest\n--amend");
     weg(&map);
 }
@@ -248,14 +248,155 @@ fn commit_van_hernoemde_bestanden() {
     schrijf(&map, "klein.txt", "een heel eigen inhoud\n");
     commit_pad(&map, "klein", &["klein.txt"]);
     g(&map, &["mv", "a.txt", "b.txt"]);
-    commit(&map, "naam", &kies(&map, &["b.txt"])).unwrap();
+    commit(&map, "main", "naam", &kies(&map, &["b.txt"])).unwrap();
     assert!(staat(&map).is_empty());
     // alleen andere hoofdletters
     g(&map, &["mv", "klein.txt", "Klein.txt"]);
     schrijf(&map, "b.txt", "blijft\n");
-    commit(&map, "hoofdletter", &kies(&map, &["Klein.txt"])).unwrap();
+    commit(&map, "main", "hoofdletter", &kies(&map, &["Klein.txt"])).unwrap();
     assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), "Klein.txt\nb.txt");
     assert_eq!(staat(&map), ["M b.txt"]);
+    weg(&map);
+}
+
+/// Uit git gehaald en nog op schijf: het geheim mag niet alsnog mee, wat er verder ook gekozen is.
+#[test]
+fn commit_zet_niet_terug_wat_uit_git_gehaald_is() {
+    let map = repo("uitgit");
+    schrijf(&map, ".env", "SLEUTEL=oud\nB=2\nC=3\nD=4\n");
+    schrijf(&map, "b.txt", "b\n");
+    commit_pad(&map, "geheim", &[".env", "b.txt"]);
+    g(&map, &["rm", "-q", "--cached", ".env"]);
+    schrijf(&map, ".env", "SLEUTEL=nieuw\n");
+    // zonder .gitignore noemt git hem ook nog als nieuw bestand
+    assert_eq!(staat(&map), ["D .env"]);
+    schrijf(&map, ".gitignore", ".env\n");
+    schrijf(&map, "a.txt", "wip\n");
+    schrijf(&map, "b.txt", "klaargezet\n");
+    g(&map, &["add", "b.txt"]);
+    // b.txt staat klaar en zou meegaan
+    assert_eq!(commit(&map, "main", "weg", &kies(&map, &[".env", ".gitignore"])).unwrap_err().soort, Soort::Deel);
+    commit(&map, "main", "weg", &kies(&map, &[".env", ".gitignore", "b.txt"])).unwrap();
+    assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), ".gitignore\na.txt\nb.txt");
+    assert_eq!((inhoud(&map, ".env"), staat(&map)), ("SLEUTEL=nieuw\n".into(), vec!["M a.txt".to_string()]));
+    // en als het enige wat gekozen is: de rest blijft zoals hij was
+    g(&map, &["rm", "-q", "--cached", "b.txt"]);
+    commit(&map, "main", "b", &kies(&map, &["b.txt"])).unwrap();
+    assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), ".gitignore\na.txt");
+    assert_eq!(staat(&map), ["M a.txt", "A b.txt"]);
+    weg(&map);
+}
+
+/// Git ziet er een hernoeming in, maar het oude bestand staat er nog.
+#[test]
+fn commit_zet_ook_een_hernoemd_geheim_niet_terug() {
+    let map = repo("uitgit-naam");
+    schrijf(&map, ".env", "SLEUTEL=oud\nB=2\nC=3\nD=4\n");
+    commit_pad(&map, "geheim", &[".env"]);
+    schrijf(&map, ".env.voorbeeld", "SLEUTEL=oud\nB=2\nC=3\nD=4\n");
+    g(&map, &["rm", "-q", "--cached", ".env"]);
+    g(&map, &["add", ".env.voorbeeld"]);
+    assert_eq!(staat(&map), ["R .env.voorbeeld"]);
+    commit(&map, "main", "voorbeeld", &kies(&map, &[".env.voorbeeld"])).unwrap();
+    assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), ".env.voorbeeld\na.txt");
+    assert!(map.join(".env").exists());
+    weg(&map);
+}
+
+/// Een hook die formatteert, iets toevoegt en zelf met een patroon kijkt, zoals lint-staged.
+#[test]
+fn commit_met_een_hook_die_bestanden_aanpast() {
+    let map = repo("opmaak");
+    schrijf(&map, "b.txt", "b\n");
+    commit_pad(&map, "b", &["b.txt"]);
+    hook(&map, "pre-commit", "git diff --cached --name-only -- '*.txt' > .git/gezien\necho mooi > a.txt\necho lijst > lijst.md\ngit add a.txt lijst.md");
+    schrijf(&map, "a.txt", "lelijk\n");
+    schrijf(&map, "b.txt", "klaargezet\n");
+    g(&map, &["add", "b.txt"]);
+    commit(&map, "main", "x", &kies(&map, &["a.txt"])).unwrap();
+    assert_eq!(inhoud(&map, ".git/gezien"), "a.txt\n");
+    assert_eq!(g(&map, &["show", "HEAD:a.txt"]), "mooi");
+    // alleen b.txt blijft over, nog steeds klaargezet
+    assert_eq!(g(&map, &["status", "--porcelain"]), "M  b.txt");
+    weg(&map);
+}
+
+/// Een sessie wisselde van branch nadat het paneel las.
+#[test]
+fn niets_op_een_andere_branch_dan_het_paneel_toont() {
+    let (werk, ander) = met_origin("andere-branch");
+    commit_op(&ander, "main", "m.txt", "m\n");
+    g(&ander, &["push", "-q", "origin", "main"]);
+    g(&werk, &["switch", "-q", "-c", "nieuw"]);
+    schrijf(&werk, "f.txt", "f\n");
+    commit_pad(&werk, "f", &["f.txt"]);
+    schrijf(&werk, "a.txt", "wip\n");
+    let voor = g(&werk, &["rev-parse", "HEAD", "main"]);
+    assert_eq!(update(&werk, "main", Some(&werk)).unwrap_err().soort, Soort::AndereBranch);
+    assert_eq!(commit(&werk, "main", "x", &kies(&werk, &["a.txt"])).unwrap_err().soort, Soort::AndereBranch);
+    assert_eq!((g(&werk, &["rev-parse", "HEAD", "main"]), staat(&werk)), (voor, vec!["M a.txt".to_string()]));
+    weg(&werk);
+}
+
+/// Een merge die een bestand verwijdert: dat staat al klaar, en `git add` kent het niet meer.
+#[test]
+fn merge_die_een_bestand_verwijdert() {
+    let map = repo("merge-weg");
+    schrijf(&map, "b.txt", "b\n");
+    commit_pad(&map, "b", &["b.txt"]);
+    g(&map, &["switch", "-q", "-c", "x"]);
+    g(&map, &["rm", "-q", "b.txt"]);
+    g(&map, &["commit", "-q", "-m", "weg"]);
+    g(&map, &["switch", "-q", "main"]);
+    commit_op(&map, "main", "a.txt", "ook\n");
+    g(&map, &["merge", "-q", "--no-commit", "x"]);
+    commit(&map, "main", "samen", &kies(&map, &["b.txt"])).unwrap();
+    assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), "a.txt");
+    weg(&map);
+}
+
+/// In een binair bestand, en als één kant het verwijderde, staan geen tekens. Kiezen doe ik dan met `git add`.
+#[test]
+fn conflict_zonder_tekens_is_nog_open() {
+    let map = repo("binair");
+    schrijf(&map, "logo.png", "\0een");
+    schrijf(&map, "weg.txt", "een\n");
+    commit_pad(&map, "logo", &["logo.png", "weg.txt"]);
+    g(&map, &["switch", "-q", "-c", "x"]);
+    schrijf(&map, "logo.png", "\0van x");
+    g(&map, &["rm", "-q", "weg.txt"]);
+    commit_pad(&map, "x", &["logo.png"]);
+    g(&map, &["switch", "-q", "main"]);
+    schrijf(&map, "logo.png", "\0van main");
+    schrijf(&map, "weg.txt", "van main\n");
+    commit_pad(&map, "main", &["logo.png", "weg.txt"]);
+    let _ = draai::doe(&map, &["merge", "-q", "x"]);
+    assert_eq!(staat(&map), ["U logo.png", "U weg.txt"]);
+    let samen = || commit(&map, "main", "samen", &wijzigingen(&map).unwrap());
+    assert_eq!(samen().unwrap_err().soort, Soort::Conflict);
+    // een eigen samenvoeging telt als opgelost, en een keuze voor één kant met `git add` ook
+    schrijf(&map, "logo.png", "\0samen");
+    assert_eq!(samen().unwrap_err().soort, Soort::Conflict);
+    std::fs::remove_file(map.join("weg.txt")).unwrap();
+    samen().unwrap();
+    assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), "a.txt\nlogo.png");
+    weg(&map);
+}
+
+/// De wissel lukt en de hook erna niet: het werk van main blijft bij main.
+#[test]
+fn checkout_met_een_hook_die_daarna_mislukt() {
+    let map = repo("post-checkout");
+    g(&map, &["branch", "x"]);
+    schrijf(&map, "a.txt", "van x\n");
+    g(&map, &["switch", "-q", "x"]);
+    hook(&map, "post-checkout", "echo git-lfs ontbreekt >&2; exit 1");
+    assert_eq!(checkout(&map, "main").unwrap_err().soort, Soort::HookDaarna);
+    schrijf(&map, "a.txt", "van main\n");
+    let fout = checkout(&map, "x").unwrap_err();
+    assert_eq!((fout.soort, fout.melding.as_str()), (Soort::HookDaarna, "git-lfs ontbreekt"));
+    assert_eq!(g(&map, &["branch", "--show-current"]), "x");
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("van x\n".into(), "On main: jera".into()));
     weg(&map);
 }
 
@@ -269,7 +410,7 @@ fn commit_die_niet_lukt_verandert_niets() {
     schrijf(&map, "a.txt", "verder\n");
     schrijf(&map, "nieuw.txt", "n\n");
     let voor = g(&map, &["status", "--porcelain"]);
-    let fout = commit(&map, "x", &kies(&map, &["a.txt", "nieuw.txt"])).unwrap_err();
+    let fout = commit(&map, "main", "x", &kies(&map, &["a.txt", "nieuw.txt"])).unwrap_err();
     assert_eq!((fout.soort, fout.melding.as_str()), (Soort::Hook, "te lang"));
     assert_eq!(g(&map, &["status", "--porcelain"]), voor);
     assert_eq!(g(&map, &["show", ":a.txt"]), "klaargezet");
@@ -290,12 +431,12 @@ fn commit_wacht_even_op_een_slot() {
             std::fs::remove_file(slot).unwrap();
         })
     };
-    commit(&map, "x", &gekozen).unwrap();
+    commit(&map, "main", "x", &gekozen).unwrap();
     los.join().unwrap();
     // blijft het slot, dan een fout en verder niets
     schrijf(&map, "a.txt", "weer\n");
     std::fs::write(&slot, "").unwrap();
-    assert_eq!(commit(&map, "y", &gekozen).unwrap_err().soort, Soort::Slot);
+    assert_eq!(commit(&map, "main", "y", &gekozen).unwrap_err().soort, Soort::Slot);
     g(&map, &["branch", "x"]);
     assert_eq!(checkout(&map, "x").unwrap_err().soort, Soort::Slot);
     assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("weer\n".into(), String::new()));
@@ -434,6 +575,58 @@ fn update_schrijft_niet_over_een_genegeerd_bestand() {
     weg(&werk);
 }
 
+/// Wat git hier al kent staat niet in de weg: een bestand met andere hoofdletters, en dezelfde commit aan beide kanten.
+#[test]
+fn update_over_een_bestand_dat_git_al_kent() {
+    let (werk, ander) = met_origin("kent");
+    commit_op(&ander, "main", "Lees.md", "een\n");
+    g(&ander, &["push", "-q", "origin", "main"]);
+    update(&werk, "main", Some(&werk)).unwrap();
+    g(&ander, &["mv", "Lees.md", "LEES.md"]);
+    g(&ander, &["commit", "-q", "-m", "naam"]);
+    commit_op(&ander, "main", "x.txt", "x\n");
+    g(&ander, &["push", "-q", "origin", "main"]);
+    commit_op(&werk, "main", "x.txt", "x\n");
+    update(&werk, "main", Some(&werk)).unwrap();
+    assert_eq!(g(&werk, &["ls-files"]), "LEES.md\na.txt\nx.txt");
+    assert_eq!(g(&werk, &["rev-parse", "main"]), g(&ander, &["rev-parse", "main"]));
+    weg(&werk);
+}
+
+/// Op de remote ging `feat/a` weg en kwam `feat`: die passen hier niet naast elkaar.
+#[test]
+fn ophalen_ruimt_een_branch_in_de_weg_op() {
+    let (werk, ander) = met_origin("botsing");
+    haal_op(&werk).unwrap();
+    g(&ander, &["push", "-q", "origin", "--delete", "feat/a"]);
+    g(&ander, &["push", "-q", "origin", "main:refs/heads/feat"]);
+    haal_op(&werk).unwrap();
+    assert_eq!(g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]), "feat\nmain");
+    // en andersom, via `update alles`
+    g(&ander, &["push", "-q", "origin", "--delete", "feat"]);
+    g(&ander, &["push", "-q", "origin", "main:refs/heads/feat/b"]);
+    update_alles(&werk).unwrap();
+    assert_eq!(g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]), "feat/b\nmain");
+    // een lokale branch gooit Jera niet weg
+    g(&werk, &["branch", "-m", "feat/a", "feat"]);
+    assert_eq!(checkout(&werk, "feat/b").unwrap_err().soort, Soort::Botsing);
+    weg(&werk);
+}
+
+/// Ssh vraagt niets, en houdt op als de verbinding wegvalt.
+#[test]
+fn ssh_blijft_niet_hangen() {
+    let map = repo("ssh");
+    schrijf(&map, "bin/ssh", "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/args\"\nexit 255\n");
+    std::fs::set_permissions(map.join("bin/ssh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    g(&map, &["config", "core.sshCommand", map.join("bin/ssh").to_str().unwrap()]);
+    g(&map, &["remote", "add", "origin", "ssh://bestaat.niet/x"]);
+    assert_eq!(haal_op(&map).unwrap_err().soort, Soort::Onbereikbaar);
+    let args = inhoud(&map, "bin/args");
+    assert!(args.contains("BatchMode=yes") && args.contains("ServerAliveInterval=30"), "{args}");
+    weg(&map);
+}
+
 /// De update lukt, maar wat nog niet gecommit was past er niet meer op. Git noemt dat gelukt.
 #[test]
 fn update_zegt_het_als_niet_gecommit_werk_botst() {
@@ -463,7 +656,7 @@ fn update_houdt_een_eigen_merge_heel() {
 
 #[test]
 fn alleen_een_slot_probeert_het_opnieuw() {
-    let fout = |tekst: &str| Err(Fout::new(Soort::Anders, tekst));
+    let fout = |tekst: &str| Err(Fout::new(draai::soort(tekst), tekst));
     let slot = "error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2";
     // de tweede keer lukt
     let mut keren = 0;

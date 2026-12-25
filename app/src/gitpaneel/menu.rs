@@ -190,8 +190,7 @@ impl GitPaneel {
             }
             vorige_gevaarlijk = gevaarlijk;
             let (id, woord) = actie.woord();
-            // geen checkout zolang Claude bezig is
-            let kan = !(actie == Actie::Checkout && self.claude_bezig);
+            let kan = self.kan(actie);
             let rechts = if kan { rechts } else { taal::t("Claude bezig", "Claude working").to_string() };
             let tak = naam.clone();
             vak = vak.child(

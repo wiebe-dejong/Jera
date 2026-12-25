@@ -90,6 +90,8 @@ pub struct GitPaneel {
     schuif: Rc<Cell<f32>>,
     /// Hoe ver ik opzij scrolde, als de graaf breder is dan het paneel. Het tekenen begrenst het ook.
     opzij: Rc<Cell<f32>>,
+    /// Ik zei zelf dat deze repo zijn eigen programma's mag starten.
+    vertrouwd: bool,
     /// Hoeveel oudere commits per branch gelezen worden.
     diep: usize,
     oorsprong: Rc<Cell<Point<Pixels>>>,
@@ -128,6 +130,7 @@ impl GitPaneel {
             gelezen: None,
             schuif: Rc::default(),
             opzij: Rc::default(),
+            vertrouwd: false,
             diep: git::DIEP,
             oorsprong: Rc::default(),
             doelen: Rc::default(),
@@ -162,9 +165,15 @@ impl GitPaneel {
         }
     }
 
+    /// Geen checkout zolang Claude bezig is.
+    fn kan(&self, actie: Actie) -> bool {
+        !(actie == Actie::Checkout && self.claude_bezig)
+    }
+
     /// Doet een actie op de achtergrond, en leest daarna opnieuw.
     fn doe(&mut self, actie: Actie, naam: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.bezig.is_some() {
+        // ook via `Opnieuw`: een checkout verandert de bestanden onder Claude
+        if self.bezig.is_some() || !self.kan(actie) {
             return;
         }
         let Some((taak, daarna)) = self.taak(actie, &naam, cx) else { return };
@@ -174,7 +183,7 @@ impl GitPaneel {
         self.menu = None;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let uitkomst = cx.background_executor().spawn(async move { taak() }).await;
+            let uitkomst = cx.background_executor().spawn(async move { veilig(taak) }).await;
             let _ = this.update_in(cx, |p, window, cx| {
                 p.bezig = None;
                 p.gelezen = None;
@@ -232,7 +241,7 @@ impl GitPaneel {
         self.haalt_op = true;
         let root = self.root.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let uitkomst = cx.background_executor().spawn(async move { git::haal_op(&root) }).await;
+            let uitkomst = cx.background_executor().spawn(async move { veilig(|| git::haal_op(&root)) }).await;
             let _ = this.update(cx, |p, cx| {
                 p.haalt_op = false;
                 p.opgehaald = Some(Instant::now());
@@ -264,9 +273,20 @@ impl GitPaneel {
             return;
         }
         self.leest = true;
-        let (root, diep, lezer) = (self.root.clone(), self.diep, self.lezer.clone());
+        let (root, diep, lezer, vertrouwd) = (self.root.clone(), self.diep, self.lezer.clone(), self.vertrouwd);
+        let lees = move || {
+            if !vertrouwd {
+                git::mag_lezen(&root)?;
+            }
+            // na een panic halverwege klopt wat hij onthield misschien niet: de volgende keer begint hij leeg
+            let mut lezer = slot(&lezer);
+            let mut nu = std::mem::take(&mut *lezer);
+            let gelezen = nu.lees(&root, diep);
+            *lezer = nu;
+            gelezen
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let gelezen = cx.background_executor().spawn(async move { slot(&lezer).lees(&root, diep) }).await;
+            let gelezen = cx.background_executor().spawn(async move { veilig(lees) }).await;
             let _ = this.update(cx, |p, cx| {
                 p.leest = false;
                 p.gelezen = Some(Instant::now());
@@ -312,10 +332,9 @@ impl GitPaneel {
 
     /// Leest verder terug in de tijd. Leest het paneel al, dan vraagt het tekenen er daarna opnieuw om.
     fn lees_verder(&mut self, cx: &mut Context<Self>) {
-        if self.leest {
-            return;
-        }
-        self.diep *= 4;
+        // lukt het lezen niet, dan probeert `ververs` het later weer; anders vraagt het tekenen er meteen opnieuw om
+        let Some(diep) = dieper(self.diep).filter(|_| !self.leest && self.lees_fout.is_none()) else { return };
+        self.diep = diep;
         self.gelezen = None;
         self.ververs(cx);
     }
@@ -422,6 +441,16 @@ impl GitPaneel {
             )
             .into_any_element()
     }
+}
+
+/// Hoeveel oudere commits de volgende keer, zolang er meer te lezen kan zijn.
+fn dieper(diep: usize) -> Option<usize> {
+    (diep < git::MEEST).then(|| diep.saturating_mul(4).min(git::MEEST))
+}
+
+/// Doet werk op de achtergrond; een panic daarin is een fout in beeld, en geen actie die blijft hangen.
+fn veilig<T>(werk: impl FnOnce() -> Result<T, Fout>) -> Result<T, Fout> {
+    crate::crash::veilig(werk).unwrap_or_else(|| Err(Fout::new(Soort::Anders, "")))
 }
 
 impl Render for GitPaneel {

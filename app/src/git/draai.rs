@@ -43,16 +43,24 @@ pub enum Soort {
     ConflictBewaard,
     GeenNaam,
     Hook,
+    /// De checkout lukte, maar de hook erna niet.
+    HookDaarna,
     Slot,
+    /// Een branch `feat` en een branch `feat/x` kunnen niet naast elkaar.
+    Botsing,
     Ondertekenen,
     /// Er loopt een merge, rebase of iets anders dat eerst af moet.
     Bezig,
     /// Losse commits of wijzigingen zonder branch: een checkout zou ze kwijtmaken.
     Los,
-    /// Een merge gaat in één keer: niet met een deel van de bestanden.
+    /// Deze commit neemt alles mee wat klaarstaat, zoals bij een merge, en dat is niet allemaal gekozen.
     Deel,
     /// De branch is intussen veranderd; er is niets weggegooid.
     Veranderd,
+    /// De map staat intussen op een andere branch; er is niets gebeurd.
+    AndereBranch,
+    /// De config van de repo zelf laat git programma's starten.
+    NietVertrouwd,
     /// Een bestand dat git niet kent staat op de plek van een bestand uit de repo.
     InDeWeg,
     /// Het programma is gestopt omdat ik dat vroeg.
@@ -88,12 +96,16 @@ impl Fout {
             Soort::ConflictBewaard => t("conflict · vraag Claude om samen te voegen, kopie in git stash", "conflict · ask Claude to merge, copy in git stash"),
             Soort::GeenNaam => t("geen naam of e-mail in git", "no name or email in git"),
             Soort::Hook => t("een hook weigert", "a hook refused"),
+            Soort::HookDaarna => t("checkout gelukt · een hook mislukte", "checked out · a hook failed"),
+            Soort::Botsing => t("een branch met die naam staat in de weg", "a branch with that name is in the way"),
             Soort::Slot => t("een ander git-commando is bezig", "another git command is running"),
             Soort::Ondertekenen => t("ondertekenen mislukt", "signing failed"),
             Soort::Bezig => t("eerst de merge of rebase afmaken", "finish the merge or rebase first"),
             Soort::Los => t("nog zonder branch · maak er eerst een", "not on a branch · create one first"),
-            Soort::Deel => t("een merge gaat met alle bestanden", "a merge needs all files"),
+            Soort::Deel => t("kies ook wat al klaarstaat in git", "also select what is already staged"),
             Soort::Veranderd => t("branch is veranderd · niets verwijderd", "branch changed · nothing deleted"),
+            Soort::AndereBranch => t("andere branch uitgecheckt · niets gedaan", "another branch is checked out · nothing done"),
+            Soort::NietVertrouwd => t("deze repo start eigen programma's", "this repo runs its own programs"),
             Soort::InDeWeg => t("een eigen bestand staat in de weg", "an untracked file is in the way"),
             Soort::Gestopt => t("gestopt", "stopped"),
             Soort::Anders => return self.met_bij(self.regel()),
@@ -145,8 +157,11 @@ impl Fout {
 /// Wat voor fout het is, uit de melding van git of `gh`.
 pub fn soort(tekst: &str) -> Soort {
     let heeft = |woorden: &[&str]| woorden.iter().any(|w| tekst.contains(w));
-    if heeft(&["index.lock': File exists", "HEAD.lock': File exists", "cannot lock ref", "config.lock"]) {
+    let ref_op_slot = tekst.contains("cannot lock ref") && heeft(&["but expected", "File exists", "reference already exists"]);
+    if ref_op_slot || heeft(&["index.lock': File exists", "HEAD.lock': File exists", "config.lock"]) {
         Soort::Slot
+    } else if tekst.contains("cannot lock ref") && heeft(&["exists; cannot create", "blocking reference"]) {
+        Soort::Botsing
     } else if heeft(&["Please tell me who you are", "unable to auto-detect email", "empty ident name", "no email was given", "no name was given"]) {
         Soort::GeenNaam
     } else if heeft(&["failed to sign the data", "gpg failed", "Couldn't load public key", "error: Load key"]) {
@@ -228,10 +243,8 @@ fn stop(kind: &mut Child) {
     // Veilig: een signaal naar de eigen groep van dit kind, dat nog niet opgeruimd is.
     unsafe { libc::kill(groep, libc::SIGTERM) };
     let begin = Instant::now();
-    while begin.elapsed() < NETJES {
-        if !matches!(kind.try_wait(), Ok(None)) {
-            return;
-        }
+    // ook wat het startte moet weg zijn; `kind` zelf wordt pas daarna opgeruimd, zodat het nummer van hem blijft
+    while begin.elapsed() < NETJES && unsafe { libc::kill(groep, 0) } == 0 {
         std::thread::sleep(Duration::from_millis(20));
     }
     unsafe { libc::kill(groep, libc::SIGKILL) };
@@ -312,7 +325,9 @@ pub fn draai(mut cmd: Command, loop_: Loop) -> Result<Uit, Fout> {
 /// `git` in `map`, zonder ooit om een wachtwoord te vragen, met meldingen in het Engels en zonder
 /// instellingen van de gebruiker die de uitvoer veranderen.
 fn commando(map: &Path) -> Result<Command, Fout> {
-    if programma::vind("git").is_none() {
+    // een proef zonder git, zoals in `klaar.rs`
+    let proef_zonder = cfg!(feature = "schermafdruk") && crate::thuis().join(".proef/zonder-git").exists();
+    if proef_zonder || programma::vind("git").is_none() {
         return Err(Fout::new(Soort::GeenGit, ""));
     }
     let mut cmd = programma::git();
@@ -324,21 +339,22 @@ fn commando(map: &Path) -> Result<Command, Fout> {
         .env_remove("LC_ALL")
         .env("LC_MESSAGES", "C")
         .env("LANGUAGE", "en")
-        .args(["-c", "color.ui=false", "-c", "log.showSignature=false"])
+        .args(["-c", "color.ui=false", "-c", "log.showSignature=false", "-c", "core.fsmonitor=false"])
         .arg("-C")
         .arg(map);
     Ok(cmd)
 }
 
-/// Voor een commando dat naar de remote gaat: ssh mag ook niets vragen.
-fn ssh_zonder_vragen(cmd: &mut Command, map: &Path) {
+/// Voor een commando dat naar de remote gaat: ssh mag ook niets vragen, en een verbinding die stilvalt stopt na twee minuten.
+fn naar_remote(cmd: &mut Command, map: &Path) {
     let eigen = std::env::var("GIT_SSH_COMMAND").ok().filter(|s| !s.is_empty());
     let ssh = eigen.unwrap_or_else(|| lees(map, &["config", "--get", "core.sshCommand"]));
     let ssh = if ssh.is_empty() { "ssh".to_string() } else { ssh };
     // een ander programma dan ssh kent deze opties misschien niet
     if ssh.split_whitespace().next().is_some_and(|p| p.ends_with("ssh")) {
-        cmd.env("GIT_SSH_COMMAND", format!("{ssh} -oBatchMode=yes -oConnectTimeout=20"));
+        cmd.env("GIT_SSH_COMMAND", format!("{ssh} -oBatchMode=yes -oConnectTimeout=20 -oServerAliveInterval=30 -oServerAliveCountMax=4"));
     }
+    cmd.args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=120"]);
 }
 
 /// Leest iets uit de repo. Een fout van git zelf staat in `Uit`.
@@ -378,17 +394,14 @@ pub fn doe_met(map: &Path, args: &[&str], paden: Option<&[&str]>) -> Result<(), 
 fn doe_een_keer(map: &Path, args: &[&str], paden: Option<&[&str]>) -> Result<(), Fout> {
     let mut cmd = commando(map)?;
     if matches!(args.first(), Some(&("fetch" | "pull" | "push" | "ls-remote"))) {
-        ssh_zonder_vragen(&mut cmd, map);
-    }
-    if paden.is_some() {
-        // letterlijk: `app/[id]/page.tsx` is een pad, geen patroon
-        cmd.arg("--literal-pathspecs");
+        naar_remote(&mut cmd, map);
     }
     cmd.args(args);
     if paden.is_some() {
         cmd.args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
     }
-    let invoer = paden.map(|paden| paden.join("\0").into_bytes());
+    // letterlijk: `app/[id]/page.tsx` is een pad, geen patroon. Per pad, want `--literal-pathspecs` geldt ook in een hook
+    let invoer = paden.map(|paden| paden.iter().map(|p| format!(":(literal){p}")).collect::<Vec<_>>().join("\0").into_bytes());
     let uit = draai(cmd, Loop { invoer, ..Loop::tot(ACTIE) })?;
     if uit.gelukt {
         return Ok(());
@@ -403,15 +416,22 @@ fn doe_een_keer(map: &Path, args: &[&str], paden: Option<&[&str]>) -> Result<(),
 /// Vraagt iets aan de remote.
 pub fn vraag_remote(map: &Path, args: &[&str]) -> Result<String, Fout> {
     let mut cmd = commando(map)?;
-    ssh_zonder_vragen(&mut cmd, map);
+    naar_remote(&mut cmd, map);
     cmd.args(args);
     let uit = draai(cmd, Loop::tot(OPHALEN))?;
     if uit.gelukt { Ok(String::from_utf8_lossy(&uit.uit).into_owned()) } else { Err(Fout::new(soort(&uit.fout), uit.fout.trim())) }
 }
 
-/// Noteert een mislukte actie in het logboek.
+/// Noteert een mislukte actie in het logboek. Van een hook alleen dat hij mislukte: hij kan code of een sleutel tonen.
 pub fn noteer(actie: &str, fout: &Fout) {
-    logboek::noteer("git", &format!("{actie}: {:?}: {}", fout.soort, fout.melding));
+    logboek::noteer("git", &log_regel(actie, fout));
+}
+
+fn log_regel(actie: &str, fout: &Fout) -> String {
+    match fout.soort {
+        soort @ (Soort::Hook | Soort::HookDaarna | Soort::TeLang) => format!("{actie}: {soort:?}"),
+        soort => format!("{actie}: {soort:?}: {}", fout.melding),
+    }
 }
 
 #[cfg(test)]
@@ -426,6 +446,26 @@ mod tests {
         let fout = draai(cmd, Loop::tot(Duration::from_millis(300))).err().unwrap();
         assert_eq!(fout.soort, Soort::TeLang);
         assert!(begin.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Een hook die zich niet laat stoppen, schrijft anders nog in de map terwijl ik opnieuw commit.
+    #[test]
+    fn stopt_ook_een_kleinkind_dat_niet_wil() {
+        let bewijs = std::env::temp_dir().join(format!("jera-draai-{}", std::process::id()));
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "(trap '' TERM; sleep 5; touch \"$0\") & sleep 30"]).arg(&bewijs);
+        let begin = Instant::now();
+        assert_eq!(draai(cmd, Loop::tot(Duration::from_millis(300))).err().unwrap().soort, Soort::TeLang);
+        std::thread::sleep(Duration::from_secs(7).saturating_sub(begin.elapsed()));
+        assert!(!bewijs.exists());
+    }
+
+    #[test]
+    fn een_hook_komt_niet_in_het_logboek() {
+        for soort in [Soort::Hook, Soort::HookDaarna, Soort::TeLang] {
+            assert!(!log_regel("committen", &Fout::new(soort, "SLEUTEL")).contains("SLEUTEL"));
+        }
+        assert!(log_regel("lezen", &Fout::new(Soort::Anders, "fatal: x")).contains("fatal: x"));
     }
 
     #[test]
@@ -452,6 +492,8 @@ mod tests {
     fn elke_fout_zijn_soort() {
         for (tekst, verwacht) in [
             ("fatal: Unable to create '/x/.git/index.lock': File exists.", Soort::Slot),
+            ("error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2", Soort::Slot),
+            ("error: cannot lock ref 'refs/remotes/origin/f/x': 'refs/remotes/origin/f' exists; cannot create 'refs/remotes/origin/f/x'", Soort::Botsing),
             ("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", Soort::GeenToegang),
             ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", Soort::GeenToegang),
             ("fatal: unable to access 'https://x/': Could not resolve host: x", Soort::Onbereikbaar),

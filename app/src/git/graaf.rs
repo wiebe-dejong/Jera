@@ -7,7 +7,7 @@ use std::{collections::HashMap, path::Path};
 use super::draai::{self, Fout, LEZEN, Loop};
 
 /// Zoveel commits leest de graaf hooguit. Wat ouder is telt niet mee voor de lijnen.
-const MEEST: usize = 100_000;
+pub const MEEST: usize = 100_000;
 
 /// De plek van een commit in de graaf.
 pub type Nr = u32;

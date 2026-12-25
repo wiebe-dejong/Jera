@@ -3,7 +3,8 @@
 //! Zonder `gh`: de branch van een PR staat in de merge-commit.
 //!
 //! `draai` start git en leest zijn fouten, `graaf` houdt de commits in het geheugen, `lezen` maakt er
-//! branches van, `acties` verandert iets en `bericht` vraagt Claude om een commitbericht.
+//! branches van, `acties` verandert iets `bericht` vraagt Claude om een commitbericht en `vertrouw`
+//! zegt of een repo vanzelf gelezen mag worden.
 
 use std::path::PathBuf;
 
@@ -16,11 +17,14 @@ mod lezen;
 pub(crate) mod proef;
 #[cfg(test)]
 mod tests;
+mod vertrouw;
 
 pub use acties::*;
 pub use bericht::bericht;
 pub use draai::{Fout, Soort, noteer};
+pub use graaf::MEEST;
 pub use lezen::{Lezer, wijzigingen};
+pub use vertrouw::mag_lezen;
 
 /// Branches die blijven bestaan. De eerste die er is, is de hoofdbranch.
 const VAST: [&str; 6] = ["main", "master", "staging", "develop", "development", "acceptatie"];
@@ -138,4 +142,6 @@ pub struct Wijziging {
     pub nieuw: bool,
     /// Er staat al iets van klaar met `git add`.
     pub klaargezet: bool,
+    /// Al verwijderd in de index, met `git rm`. Na `git rm --cached` staat het nog wel op schijf.
+    pub uit_index: bool,
 }
