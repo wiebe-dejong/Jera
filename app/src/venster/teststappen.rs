@@ -16,6 +16,8 @@ impl Jera {
     /// klikt op de vaste tab van de Jera-sessie. "laptop" brengt de gekozen sessie naar de laptop, "terug" haalt haar terug.
     /// "render adres [sleutel]" leest een nagemaakte API van Render op dat adres, "sleutel" opent het venster voor de
     /// sleutel, "sleutel tekst" vult hem daar in en bewaart hem, "sleutel weg" verwijdert hem, "overnemen N" neemt sessie N van buiten over.
+    /// "voor" en "achter" doen alsof Jera wel of niet vooraan staat, "melding" klikt op de eerste
+    /// melding en "meldingen uit" en "meldingen klaar" kiezen waarvoor er een komt.
     #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
@@ -28,6 +30,11 @@ impl Jera {
                 }
             }
             "poorten" => self.poorten_open = !self.poorten_open,
+            "voor" => *crate::opslag::slot(&volgen::TEST_VOORAAN) = Some(true),
+            "achter" => *crate::opslag::slot(&volgen::TEST_VOORAAN) = Some(false),
+            "melding" => self.open_melding(&format!("jera-{}-1", std::process::id()), window, cx),
+            "meldingen uit" => crate::meldingen::kies(crate::meldingen::Keuze::Uit),
+            "meldingen klaar" => crate::meldingen::kies(crate::meldingen::Keuze::OokKlaar),
             "oud" => self.wissel_oud(cx),
             "agents" => {
                 let Some(tab) = self.tabs.get(self.actief) else { return };

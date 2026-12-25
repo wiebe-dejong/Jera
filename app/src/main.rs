@@ -23,6 +23,7 @@ mod instellingen;
 mod laptop;
 mod logboek;
 mod melden;
+mod meldingen;
 mod openen;
 mod opslag;
 mod osc7501;

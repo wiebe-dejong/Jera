@@ -5,11 +5,35 @@
 
 use super::*;
 use crate::artifacts::{self, Artifact};
-use crate::poorten::{self, Browser, Poort};
+use crate::poorten::{self, Browser, Poort, Proces};
+use volgen::wek;
 
 /// De breedte van de lade binnen haar rand.
-const B_PANEEL: f32 = 360.0;
+const B_PANEEL: f32 = 460.0;
 const H_PLAATJE: f32 = 180.0;
+/// Zo breed wordt hoogstens de sessie achter een commando of titel.
+const B_WIE: f32 = 120.0;
+/// Van een langer commando staat het begin in het kaartje.
+const MAX_TIP: usize = 600;
+
+/// Zo lang krijgt een proces om zelf te stoppen. Daarna kan ik het dwingen.
+const STOP_WACHT: Duration = Duration::from_secs(5);
+
+/// Hoe het stoppen van een poort gaat.
+#[derive(Clone, Copy, PartialEq)]
+enum Stopt {
+    Bezig,
+    /// Het proces draait na `STOP_WACHT` nog.
+    Weigert,
+    /// Het mag niet, of Docker kon het niet.
+    Mislukt,
+}
+
+/// De poorten die ik stopte en die er nog zijn: het nummer en het proces.
+#[derive(Default)]
+struct Stoppen(HashMap<(u16, Proces), Stopt>);
+
+impl Global for Stoppen {}
 
 impl Sessie {
     /// Hoe `poorten` en `artifacts` de sessie kennen. Leeg als haar terminal niet is gestart.
@@ -43,13 +67,77 @@ impl Jera {
         cx.background_executor()
             .spawn(async move {
                 // Ook wat er sinds de laatste ronde bij kwam.
-                let (mut pids, mut namen) = poorten::lees(&terminals).van_shell(shell);
-                pids.extend(bekend.0);
-                namen.extend(bekend.1);
-                pids.into_iter().for_each(poorten::stop);
-                namen.iter().for_each(|naam| poorten::sluit(naam));
+                let (mut processen, mut browsers) = poorten::lees(&terminals).van_shell(shell);
+                processen.extend(bekend.0);
+                browsers.extend(bekend.1.into_iter().filter(|b| !browsers.contains(b)).collect::<Vec<_>>());
+                for proces in processen {
+                    if let Err(fout) = poorten::stop(proces, false) {
+                        crate::logboek::noteer("poorten", &format!("stoppen: {fout}"));
+                    }
+                }
+                browsers.iter().for_each(poorten::sluit);
+                wek();
             })
             .detach();
+    }
+
+    /// Stopt wat er op deze poort luistert, en volgt of dat lukt. Met `hard` kan het proces niet weigeren.
+    fn stop_poort(&mut self, poort: &Poort, hard: bool, cx: &mut Context<Self>) {
+        let (sleutel, container) = ((poort.nummer, poort.proces), poort.container.clone());
+        let proces = poort.proces;
+        let stoppen = &mut cx.default_global::<Stoppen>().0;
+        stoppen.retain(|(_, proces), _| proces.leeft());
+        stoppen.insert(sleutel, Stopt::Bezig);
+        cx.notify();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let is_container = container.is_some();
+            let gelukt = cx
+                .background_executor()
+                .spawn(async move {
+                    match container {
+                        Some(naam) => poorten::stop_container(&naam).then_some(()).ok_or_else(|| "docker stop".to_string()),
+                        None => poorten::stop(proces, hard).map_err(|fout| fout.to_string()),
+                    }
+                })
+                .await;
+            let begin = Instant::now();
+            // Docker zelf blijft draaien als zijn container stopt.
+            while gelukt.is_ok() && !is_container && proces.leeft() && begin.elapsed() < STOP_WACHT {
+                cx.background_executor().timer(Duration::from_millis(200)).await;
+            }
+            let mislukt = gelukt.is_err();
+            let _ = this.update(cx, |_, cx| {
+                let stoppen = &mut cx.default_global::<Stoppen>().0;
+                match gelukt {
+                    Err(fout) => {
+                        crate::logboek::noteer("poorten", &format!("stoppen: {fout}"));
+                        stoppen.insert(sleutel, Stopt::Mislukt);
+                    }
+                    Ok(()) if !is_container && proces.leeft() => _ = stoppen.insert(sleutel, Stopt::Weigert),
+                    Ok(()) => _ = stoppen.remove(&sleutel),
+                }
+                cx.notify();
+            });
+            wek();
+            if mislukt {
+                // Daarna kan ik het nog eens proberen.
+                cx.background_executor().timer(STOP_WACHT).await;
+                let _ = this.update(cx, |_, cx| {
+                    cx.default_global::<Stoppen>().0.remove(&sleutel);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Opent of sluit de lade.
+    fn wissel_poorten(&mut self, cx: &mut Context<Self>) {
+        self.poorten_open = !self.poorten_open;
+        if self.poorten_open {
+            wek();
+        }
+        cx.notify();
     }
 
     /// De artifacts van de sessies van dit project die draaien, in de volgorde van de tabs.
@@ -62,10 +150,10 @@ impl Jera {
             .filter(|id| stand.sessies.contains_key(*id) && stand.van_project(Some(id.as_str()), root))
             .collect();
         sessies.sort_by_key(|id| {
-            let (ouder, naam) = &stand.sessies[*id];
-            (volgorde.iter().position(|p| p == ouder).unwrap_or(usize::MAX), naam.clone())
+            let sessie = stand.sessies.get(*id);
+            (sessie.and_then(|(ouder, _)| volgorde.iter().position(|p| p == ouder)).unwrap_or(usize::MAX), sessie.map(|(_, naam)| naam))
         });
-        sessies.into_iter().flat_map(|id| self.artifacts[id].iter().map(move |a| (id, a))).collect()
+        sessies.into_iter().flat_map(|id| self.artifacts.get(id).into_iter().flatten().map(move |a| (id, a))).collect()
     }
 
     /// De teller rechts in de regel onderaan: per soort het woord in `mute` en het aantal in `ink`, vet.
@@ -104,10 +192,7 @@ impl Jera {
                 .when(open, |d| d.border_color(rgb(th.accent)))
                 .when(!open, |d| d.hover(|d| d.bg(rgb(th.sel))))
                 .children(items)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.poorten_open = !this.poorten_open;
-                    cx.notify();
-                })),
+                .on_click(cx.listener(|this, _, _, cx| this.wissel_poorten(cx))),
         )
     }
 
@@ -164,15 +249,12 @@ impl Jera {
 
         let poorten: Vec<&Poort> = stand.poorten_van(root).collect();
         if !poorten.is_empty() {
-            let wezen: Vec<u32> = poorten.iter().filter(|p| stand.wees(&p.sessie)).map(|p| p.pid).collect();
+            let wezen: Vec<Poort> = poorten.iter().filter(|p| stand.wees(&p.sessie)).map(|p| (*p).clone()).collect();
             rijen.push(
                 groepkop(t("Poorten", "Ports").into(), th)
                     .when(!wezen.is_empty(), |d| {
                         d.child(gevaar_knop("stop-wezen", t("Stop gestopte", "Stop ended"), th).mr(px(t::PAD)).on_click(
-                            cx.listener(move |_, _, _, cx| {
-                                let wezen = wezen.clone();
-                                cx.background_executor().spawn(async move { wezen.into_iter().for_each(poorten::stop) }).detach();
-                            }),
+                            cx.listener(move |this, _, _, cx| wezen.iter().for_each(|poort| this.stop_poort(poort, false, cx))),
                         ))
                     })
                     .into_any_element(),
@@ -184,14 +266,13 @@ impl Jera {
 
         let browsers: Vec<&Browser> = stand.browsers_van(root).collect();
         if !browsers.is_empty() {
-            let wezen: Vec<String> = browsers.iter().filter(|b| stand.wees(&b.sessie)).map(|b| b.naam.clone()).collect();
+            let wezen: Vec<Browser> = browsers.iter().filter(|b| stand.wees(&b.sessie)).map(|b| (*b).clone()).collect();
             rijen.push(
                 groepkop(t("Browsers", "Browsers").into(), th)
                     .when(!wezen.is_empty(), |d| {
                         d.child(gevaar_knop("sluit-wezen", t("Sluit gestopte", "Close ended"), th).mr(px(t::PAD)).on_click(
                             cx.listener(move |_, _, _, cx| {
-                                let wezen = wezen.clone();
-                                cx.background_executor().spawn(async move { wezen.iter().for_each(|naam| poorten::sluit(naam)) }).detach();
+                                sluit_browsers(wezen.clone(), cx);
                             }),
                         ))
                     })
@@ -217,10 +298,25 @@ impl Jera {
     }
 
     /// Eén poort: het nummer in vet, het commando, de sessie (of zonder sessie de map) in `mute`, Openen en Stoppen.
+    /// Wil het proces niet stoppen, dan staat er Forceren.
     fn poort_rij(&self, poort: &Poort, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
-        let (nummer, pid) = (poort.nummer, poort.pid);
+        let (nummer, pid) = (poort.nummer, poort.proces.pid);
         let map = self.van_wie(&poort.sessie, cx).unwrap_or_else(|| naam(&poort.map));
-        let tip: Vec<SharedString> = vec![poort.commando.clone().into(), poort.map.display().to_string().into()];
+        let kort: String = poort.commando.chars().take(MAX_TIP).collect();
+        let kort = if kort.len() < poort.commando.len() { kort + "…" } else { kort };
+        let tip: Vec<SharedString> = vec![kort.clone().into(), poort.map.display().to_string().into()];
+        let stopt = cx.try_global::<Stoppen>().and_then(|s| s.0.get(&(nummer, poort.proces)).copied());
+        let id = SharedString::from(format!("stoppen-{nummer}-{pid}"));
+        let knop = match stopt {
+            Some(Stopt::Bezig) => knop_uit(th).child(t("Stopt…", "Stopping…")).into_any_element(),
+            Some(Stopt::Mislukt) => knop_uit(th).child(t("Mislukt", "Failed")).into_any_element(),
+            _ => {
+                let (poort, hard) = (poort.clone(), stopt == Some(Stopt::Weigert));
+                gevaar_knop(id, if hard { t("Forceren", "Force stop") } else { t("Stoppen", "Stop") }, th)
+                    .on_click(cx.listener(move |this, _, _, cx| this.stop_poort(&poort, hard, cx)))
+                    .into_any_element()
+            }
+        };
         div()
             .id(SharedString::from(format!("poort-{nummer}-{pid}")))
             .flex()
@@ -236,26 +332,25 @@ impl Jera {
                     .flex_1()
                     .min_w_0()
                     .gap(px(8.0))
-                    .child(div().min_w_0().truncate().child(poort.commando.clone()))
-                    .child(div().flex_none().text_color(rgb(th.mute)).child(map))
+                    .child(div().min_w_0().truncate().child(kort))
+                    .child(div().flex_none().max_w(px(B_WIE)).truncate().text_color(rgb(th.mute)).child(map))
                     .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
             )
             .child(
                 knop_vak(th)
                     .id(SharedString::from(format!("openen-{nummer}-{pid}")))
                     .child(t("Openen", "Open"))
-                    .on_click(cx.listener(move |_, _, _, _| poorten::open(nummer))),
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.background_executor().spawn(async move { poorten::open(nummer) }).detach();
+                    })),
             )
-            .child(
-                gevaar_knop(SharedString::from(format!("stoppen-{nummer}-{pid}")), t("Stoppen", "Stop"), th)
-                    .on_click(cx.listener(move |_, _, _, _| poorten::stop(pid))),
-            )
+            .child(knop)
             .into_any_element()
     }
 
     /// Een agent-browser: de sessie die hem startte, Sluiten, en eronder het plaatje van wat hij nu toont.
     fn browser_rijen(&self, browser: &Browser, th: &Thema, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let naam = browser.naam.clone();
+        let dit = browser.clone();
         let wie = self.van_wie(&browser.sessie, cx).unwrap_or_else(|| t("zonder sessie", "no session").into());
         let rij = div()
             .flex()
@@ -272,11 +367,8 @@ impl Jera {
                     .child(div().min_w_0().truncate().child(wie)),
             )
             .child(
-                gevaar_knop(SharedString::from(format!("sluit-{naam}")), t("Sluiten", "Close"), th).on_click(cx.listener(
-                    move |_, _, _, cx| {
-                        let naam = naam.clone();
-                        cx.background_executor().spawn(async move { poorten::sluit(&naam) }).detach();
-                    },
+                gevaar_knop(SharedString::from(format!("sluit-{}", browser.naam)), t("Sluiten", "Close"), th).on_click(cx.listener(
+                    move |_, _, _, cx| sluit_browsers(vec![dit.clone()], cx),
                 )),
             )
             .into_any_element();
@@ -321,7 +413,7 @@ fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, 
                 .child(artifact.titel.clone())
                 .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
         )
-        .children(wie.map(|wie| div().flex_none().max_w(px(120.0)).truncate().text_color(rgb(th.mute)).child(wie)))
+        .children(wie.map(|wie| div().flex_none().max_w(px(B_WIE)).truncate().text_color(rgb(th.mute)).child(wie)))
         .child(
             knop_vak(th)
                 .id(SharedString::from(format!("artifact-open-{id}-{url}")))
@@ -329,6 +421,16 @@ fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, 
                 .on_click(cx.listener(move |_, _, _, cx| artifacts::open(&url, cx))),
         )
         .into_any_element()
+}
+
+/// Sluit deze browsers op de achtergrond.
+fn sluit_browsers(browsers: Vec<Browser>, cx: &App) {
+    cx.background_executor()
+        .spawn(async move {
+            browsers.iter().for_each(poorten::sluit);
+            wek();
+        })
+        .detach();
 }
 
 /// De kop van een groep, in `mute`.
