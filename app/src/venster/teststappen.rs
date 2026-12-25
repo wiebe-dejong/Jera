@@ -7,7 +7,7 @@ impl Jera {
     /// "klik pad" klikt in de bestandsboom op dat pad, vanaf de hoofdmap, "zed" en "kleur" kiezen
     /// de iconen zoals het menu, "nl" en "en" de taal, "oud" klapt het blok oud open of dicht,
     /// "dag D" klapt die dag in het blok oud open of dicht, "hervat N" hervat de oude sessie op plek N en "git" klapt het
-    /// git-paneel open of dicht, "commit" opent daarin de commit view. "menu pad" opent het menu van dat pad, "keuze woord" kiest
+    /// git-paneel open of dicht, "commit" opent daarin de commit view en "paneel stap" doet daar een stap uit `GitPaneel::test_paneel`. "menu pad" opent het menu van dat pad, "keuze woord" kiest
     /// daarin ("pad" opent de lijst naast pad kopiëren, "vanaf" en "volledig" kiezen daaruit), "naam tekst" typt die naam in het veld en drukt op Enter. "openen" opent het scherm
     /// Openen, "nieuw" opent het met het naamveld, "zoek tekst" typt in het veld, "github" toont de
     /// repo's van GitHub. "agents" klapt
@@ -33,6 +33,11 @@ impl Jera {
             "commit" => {
                 if let Some(tab) = self.tabs.get(self.actief) {
                     tab.git.update(cx, |git, cx| git.test_commit(window, cx));
+                }
+            }
+            _ if stap.starts_with("paneel ") => {
+                if let Some(tab) = self.tabs.get(self.actief) {
+                    tab.git.update(cx, |git, cx| git.test_paneel(&stap[7..], window, cx));
                 }
             }
             "poorten" => self.poorten_open = !self.poorten_open,

@@ -106,7 +106,7 @@ pub fn schoon(tekst: &str) -> String {
         regex::Regex::new(concat!(
             r"(?P<a>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@",
             r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-|rnd_|xox[a-z]-|AKIA|eyJ)[A-Za-z0-9_.\-]{8,}",
-            r#"|(?i:(?P<b>\b(?:authorization|token|password|passwd|secret|api[_-]?key)\b["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s"',]+)"#,
+            r#"|(?i:(?P<b>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key)(?:[_-][\w-]*)?["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?[^\s"',]+)"#,
         ))
     });
     match geheim {
@@ -130,6 +130,11 @@ mod tests {
             ("met ghp_abcdefghijklmnop1234 erin".into(), "met *** erin"),
             ("Authorization: Bearer abc.def".into(), "Authorization: ***"),
             ("token=abc123 rest".into(), "token=*** rest"),
+            ("GITHUB_TOKEN=abc123 rest".into(), "GITHUB_TOKEN=*** rest"),
+            ("DB_PASSWORD=abc123def".into(), "DB_PASSWORD=***"),
+            ("AWS_SECRET_ACCESS_KEY: abc123def".into(), "AWS_SECRET_ACCESS_KEY: ***"),
+            ("van https://example.com/a?access_token=abc123 af".into(), "van https://example.com/a?access_token=*** af"),
+            ("te veel tokens: 12".into(), "te veel tokens: 12"),
             ("gewone fout: exit 128".into(), "gewone fout: exit 128"),
         ];
         for (zin, verwacht) in zinnen {

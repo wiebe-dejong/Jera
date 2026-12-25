@@ -1,6 +1,7 @@
 #!/bin/sh
-# Beproeft installeer.sh en verwijder.sh met een nagemaakte release. `open`, `ps` en `trash` zijn
-# nagespeeld, dus er start niets en de prullenmand van deze Mac blijft leeg.
+# Beproeft installeer.sh en verwijder.sh met een nagemaakte release. `open`, `ps`, `trash` en
+# `security` zijn nagespeeld, dus er start niets en de prullenmand en sleutelhanger van deze Mac
+# blijven zoals ze zijn.
 . "$(dirname "$0")/test-hulp.sh"
 bouw; start_server; sleutels
 maak_app 0.9.1 "$tmp/klaar"
@@ -18,9 +19,10 @@ nep="$tmp/nep"; mkdir "$nep"
 printf '#!/bin/sh\necho "$@" >> "%s/geopend"\n' "$tmp" > "$nep/open"
 printf '#!/bin/sh\ncat "%s/draait"\n' "$tmp" > "$nep/ps"
 printf '#!/bin/sh\nmkdir -p "$HOME/.Trash" && mv "$1" "$HOME/.Trash/"\n' > "$nep/trash"
+printf '#!/bin/sh\necho "$@" >> "%s/sleutelhanger"\nexit "$(cat "%s/sleutelcode")"\n' "$tmp" "$tmp" > "$nep/security"
 chmod +x "$nep"/*
 map="$tmp/Mijn apps"; app="$map/Jera.app"
-vers() { chmod -R u+w "$map" 2>/dev/null; rm -rf "$map" "$thuis"; mkdir -p "$map" "$thuis"; : > "$tmp/geopend"; : > "$tmp/draait"; }
+vers() { chmod -R u+w "$map" 2>/dev/null; rm -rf "$map" "$thuis"; mkdir -p "$map" "$thuis"; : > "$tmp/geopend"; : > "$tmp/draait"; : > "$tmp/sleutelhanger"; echo 0 > "$tmp/sleutelcode"; }
 met_oud() { vers; cp -cR "$tmp/oud/Jera.app" "$app"; }
 doe() { env -i HOME="$thuis" TMPDIR="$tmp" PATH="${pad:-$nep:/usr/bin:/bin:/usr/sbin:/sbin}" sh "$@" 2>&1 </dev/null; }
 rest() { ls -A "$map" | tr '\n' ' '; }
@@ -86,8 +88,13 @@ claude() { cat "$thuis/.claude/projects/a"; }
 gevuld; echo "$app/Contents/MacOS/Jera" > "$tmp/draait"
 goed "verwijderen terwijl Jera draait" "$(doe "$app_map/verwijder.sh" --alles "$map") $(noemt "$app") $(ls "$gegevens" | wc -l | tr -d ' ')" "Jera is still open*0.9.0 2"
 gevuld
-goed "verwijderen met alles" "$(doe "$app_map/verwijder.sh" --alles "$map")" "*Trash: $app*Trash: $gegevens"
+goed "verwijderen met alles" "$(doe "$app_map/verwijder.sh" --alles "$map")" "*Trash: $app*Trash: $gegevens*Removed your Render API key*"
+goed "ook de sleutel van Render" "$(cat "$tmp/sleutelhanger")" "delete-generic-password -a api -s Jera: Render"
 goed "alles ligt in de prullenmand" "$(rest)$(ls "$thuis/.Trash" | tr '\n' ' ')$(cat "$thuis/.Trash/Jera/sessies.json") $(claude)" "Jera Jera.app x x"
+gevuld; echo 44 > "$tmp/sleutelcode"
+goed "zonder sleutel van Render" "$(doe "$app_map/verwijder.sh" --alles "$map")" "*Trash: $gegevens"
+gevuld; echo 1 > "$tmp/sleutelcode"
+goed "de sleutelhanger weigert" "$(doe "$app_map/verwijder.sh" --alles "$map")" "*Could not remove your Render API key*"
 # Met vragen: een echt toetsenbord nadoen met een pty.
 antwoord() {
   env -i HOME="$thuis" PATH="$nep:/usr/bin:/bin:/usr/sbin:/sbin" python3 - "$app_map/verwijder.sh" "$map" "$@" <<'EINDE'
@@ -108,7 +115,7 @@ print(uit.decode().replace('\r', ''))
 EINDE
 }
 gevuld; antwoord y n >/dev/null
-goed "alleen de app" "$(rest)$(cat "$gegevens/sessies.json") $(claude)" "x x"
+goed "alleen de app" "$(rest)$(cat "$gegevens/sessies.json") $(claude)$(cat "$tmp/sleutelhanger")" "x x"
 gevuld; antwoord n n >/dev/null
 goed "niets" "$(noemt "$app") $(cat "$gegevens/sessies.json")" "0.9.0 x"
 # Zonder toetsenbord en zonder --alles doet hij niets.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Removes Jera. Asks what may go; everything goes to the Trash. Never touches ~/.claude.
 #   curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/verwijder.sh | sh
-# Without questions, with your tabs, settings and log:
+# Without questions, with your tabs, settings, log and Render key:
 #   curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/verwijder.sh | sh -s -- --alles
 # If Jera is not in /Applications or ~/Applications, name the folder it is in.
 
@@ -21,6 +21,16 @@ weg() {
     mkdir -p "$HOME/.Trash" && mv "$1" "$HOME/.Trash/$(basename "$1") $(date '+%Y-%m-%d %H.%M.%S')"
   fi || stop "Could not move $1 to the Trash."
   echo "Moved to the Trash: $1"
+}
+
+# De sleutel van Render in de sleutelhanger, onder de namen uit `src/render.rs`.
+vergeet_sleutel() {
+  security delete-generic-password -a api -s 'Jera: Render' >/dev/null 2>&1
+  case $? in
+    0) echo "Removed your Render API key from the keychain." ;;
+    44) ;; # Er was geen sleutel.
+    *) echo "Could not remove your Render API key. Look for 'Jera: Render' in Keychain Access." >&2 ;;
+  esac
 }
 
 verwijder() {
@@ -50,8 +60,10 @@ verwijder() {
   [ -n "$gevonden" ] || echo "No Jera.app found."
 
   gegevens="$HOME/Library/Application Support/Jera"
+  sleutel="$alles"
   if [ -d "$gegevens" ]; then
-    if [ -n "$alles" ] || vraag "Also remove your tabs, settings and log?"; then
+    if [ -n "$alles" ] || vraag "Also remove your tabs, settings, log and Render key?"; then
+      sleutel=1
       weg "$gegevens"
       voorkeuren="$HOME/Library/Preferences/local.jera.plist"
       [ ! -f "$voorkeuren" ] || weg "$voorkeuren"
@@ -59,6 +71,7 @@ verwijder() {
       echo "Kept: $gegevens"
     fi
   fi
+  [ -z "$sleutel" ] || vergeet_sleutel
 }
 
 verwijder "$@"

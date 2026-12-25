@@ -24,7 +24,16 @@ case "${JERA_NOTARIS:+aan} $wie" in
   aan*) stop "Apple kijkt alleen een app na met een Developer ID: zet JERA_ONDERTEKEN." ;;
 esac
 
-[ -n "$JERA_BIN" ] || ~/.cargo/bin/cargo build --release
+if [ -z "$JERA_BIN" ]; then
+  # Zonder de paden van deze Mac in de binary. Via --config: zo blijven de rustflags uit een
+  # config.toml gelden. RUSTFLAGS gaat daar in cargo boven, dus staat die er, dan komt het daarbij.
+  kort="--remap-path-prefix=$HOME=~"
+  if [ -n "$RUSTFLAGS" ]; then
+    RUSTFLAGS="$RUSTFLAGS $kort" ~/.cargo/bin/cargo build --release
+  else
+    ~/.cargo/bin/cargo build --release --config "build.rustflags=['$kort']"
+  fi
+fi
 versie="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 
 # Naast het doel, zodat de app die er staat blijft tot de nieuwe af is.
@@ -41,8 +50,12 @@ done
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/en.lproj" "$app/Contents/Resources/nl.lproj"
 cp "${JERA_BIN:-target/release/jera}" "$app/Contents/MacOS/Jera"
+# Waar de losse onderdelen van de build stonden, hoort er niet in; de namen van functies blijven, voor
+# een crashverslag.
+strip -S "$app/Contents/MacOS/Jera" 2>/dev/null
+[ -n "$JERA_BIN" ] || ! LC_ALL=C grep -aqF "$HOME/" "$app/Contents/MacOS/Jera" || stop "In de build staan paden uit $HOME."
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Jera.icns"
-[ ! -f LICENTIES.html ] || cp LICENTIES.html "$app/Contents/Resources/"
+cp LICENTIES.html "$app/Contents/Resources/"
 # LSMinimumSystemVersion: gpui bouwt zijn Metal-shaders voor macOS 12 (build.rs van gpui-pre-apple).
 cat > "$app/Contents/Info.plist" <<EINDE
 <?xml version="1.0" encoding="UTF-8"?>

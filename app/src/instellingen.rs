@@ -18,7 +18,7 @@ use crate::taal::{self, t};
 use crate::{logboek, melden};
 
 actions!(jera, [
-    IconenKleur, IconenZed, TaalNederlands, TaalEngels, Stop, OverJera, Verberg, VerbergAndere, ToonAlles, Minimaliseer,
+    IconenKleur, IconenZed, TaalNederlands, TaalEngels, BerichtVanClaude, Stop, OverJera, Verberg, VerbergAndere, ToonAlles, Minimaliseer,
     Zoom, VolledigScherm, ProbleemMelden, LogboekTonen, Sneltoetsen, WatIsNieuw, Website,
 ]);
 
@@ -27,11 +27,18 @@ actions!(jera, [ToonGit, ToonBestanden, ToonPoorten]);
 
 const WEBSITE: &str = "https://github.com/wiebe-dejong/Jera";
 
-/// De iconen in de bestandsboom: van Zed (de standaard) of in kleur (GitLab en Catppuccin).
+/// De iconen in de bestandsboom: zwartwit (de standaard, `zed` in instellingen.json) of in kleur (GitLab en Catppuccin).
 static ZED: AtomicBool = AtomicBool::new(true);
 
 pub fn zed() -> bool {
     ZED.load(Ordering::Relaxed)
+}
+
+/// Of Claude in de commit view vanzelf een bericht voorstelt. Hij leest daarvoor de wijzigingen.
+static BERICHT: AtomicBool = AtomicBool::new(true);
+
+pub fn bericht_van_claude() -> bool {
+    BERICHT.load(Ordering::Relaxed)
 }
 
 fn bestand() -> PathBuf {
@@ -110,6 +117,7 @@ fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
 pub fn init(cx: &mut App) {
     let json = lees();
     ZED.store(json["iconen"] != "kleur", Ordering::Relaxed);
+    BERICHT.store(json["bericht_van_claude"] != false, Ordering::Relaxed);
     let letter = json["lettergrootte"].as_f64().map(|g| (g as f32).clamp(LETTER_MIN, LETTER_MAX));
     LETTER.store(letter.map_or(0, f32::to_bits), Ordering::Relaxed);
     taal::zet_engels(match json["taal"].as_str() {
@@ -121,6 +129,12 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &IconenZed, cx| kies_iconen(true, cx));
     cx.on_action(|_: &TaalNederlands, cx| kies_taal(false, cx));
     cx.on_action(|_: &TaalEngels, cx| kies_taal(true, cx));
+    cx.on_action(|_: &BerichtVanClaude, cx| {
+        let aan = !bericht_van_claude();
+        BERICHT.store(aan, Ordering::Relaxed);
+        bewaar("bericht_van_claude", aan);
+        menu(cx);
+    });
     straks::<Stop>(cx, crate::venster::stop);
     straks::<OverJera>(cx, |_| over_jera());
     straks::<Verberg>(cx, |cx| cx.hide());
@@ -193,6 +207,7 @@ fn menu(cx: &mut App) {
                 keuze("English", TaalEngels, taal::engels()),
             ])),
             crate::meldingen::menu(),
+            keuze(t("Claude schrijft commitberichten", "Claude writes commit messages"), BerichtVanClaude, bericht_van_claude()),
             MenuItem::action(t("Render-sleutel…", "Render key…"), crate::venster::RenderSleutel),
             MenuItem::separator(),
             MenuItem::os_submenu(t("Voorzieningen", "Services"), SystemMenuType::Services),

@@ -53,7 +53,7 @@ Elke sessie toont één icoon van `icoon` groot, voor de titel, zonder woord. He
 ## Iconen
 
 - Iconen zijn lijntekeningen van 14 px op een raster van 16, lijn 1.8 tot 2.2 dik, ronde uiteinden.
-- Uitzondering: de iconen van bestanden en mappen in de bestandsboom komen uit Zed, in `mute`, of in kleur uit GitLab en Catppuccin.
+- Uitzondering: de iconen van bestanden en mappen in de bestandsboom komen uit Lucide en Catppuccin of zijn eigen tekeningen, in `mute`, of in kleur uit GitLab en Catppuccin.
 - Er zijn alleen statusiconen, het kruis, het pijltje van een map, het plusteken en de iconen van bestanden en mappen in de bestandsboom. Voeg geen icoon toe als een woord volstaat.
 - Uitzondering: in het Contextmenu staat voor een soort sessie het teken van zijn merk (Claude, Codex, Antigravity, en de X van Gebo), gevuld, `icoon` groot, in `ink`. Een terminal heeft de prompt als lijntekening.
 - Geen emoji.
@@ -93,6 +93,7 @@ Alle onderdelen zijn gekozen: Tab, Schakelaar, Sessieregel, Agents (de agents on
 - Voorstel: Poortenpaneel, de lade is 460 breed, zodat er van een commando iets te lezen blijft. De knop Stoppen wordt `Stopt…` in `mute`, en na vijf seconden Forceren als het proces niet wil stoppen; lukt het niet, dan staat er even `Mislukt`. Al gebouwd in de app.
 - Voorstel: UpdateRegel, links in de Statusbalk, alleen als er iets te melden is. Een tekst in `mute` (`Jera 0.6.0 staat klaar`, `Jera 0.6.0 ophalen 43%`, of wat er misging), een Knop die erbij hoort (`herstarten`, `opnieuw`, `kopieer installatiecommando`, `wat is er nieuw`) en een kruis bij wat weg mag. De vraag bij het herstarten en de notities van een versie staan in een Dialoog. Gebouwd in `app/src/venster/update_regel.rs`.
 - Voorstel: Documenten, het venster dat markdown, tabellen, json, afbeeldingen en pdf toont. Al gebouwd in de app.
+- Voorstel: de rijen met een staat of een fout bovenaan het GitPaneel, zie daar. Al gebouwd in de app.
 - Voorstel: CommitView, wat er in het git-paneel staat zolang ik commit: de bestanden met een vinkje, het bericht en `commit` en `commit en push`. Al gebouwd in de app.
 - Voorstel: Eindregel, de rij onder een terminal waarvan het programma met een fout stopte of niet startte: `h-rij` hoog, met een lijn erboven. Links in `mute` `gestopt met code 1` of `niet gestart`, rechts de knoppen `opnieuw` en `sluiten`. Enter is `opnieuw`. De uitvoer blijft erboven staan. Al gebouwd in de app.
 - Voorstel: Zoekveld in de terminal (⌘F), rechtsboven over de terminal, in het vak van het Contextmenu: `zoek` in `mute`, het invoerveld, en `niets` in `mute` als er niets gevonden is. De vondst staat in de kleur van een selectie. Al gebouwd in de app.

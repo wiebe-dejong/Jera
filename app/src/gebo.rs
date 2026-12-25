@@ -1,5 +1,5 @@
-//! Wat Jera van een Gebo-sessie ziet: de titel die Gebo op zijn terminal zet. Gebo is mijn fork
-//! van OpenCode. De stand meldt Gebo zelf met OSC 7501. De meting staat in `research/opencode.md`.
+//! Wat Jera van een Gebo-sessie ziet: de titel die Gebo op zijn terminal zet. Gebo is een fork
+//! van OpenCode (https://github.com/wiebe-dejong/gebo). De stand meldt Gebo zelf met OSC 7501. De meting staat in `research/opencode.md`.
 
 /// Staat voor de naam van de sessie. Zonder naam is de titel `Gebo`.
 const VOOR: &str = "Gebo | ";

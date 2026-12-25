@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 
 use crate::bestandsicoon;
+use crate::crash::veilig;
 use crate::logboek;
 use crate::opslag;
 use crate::programma;
@@ -163,7 +164,8 @@ impl Openen {
         }
         self.laadt = true;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let vers = cx.background_executor().spawn(async { GitHub::lees() }).await;
+            let vers = cx.background_executor().spawn(async { veilig(GitHub::lees) }).await;
+            let vers = vers.unwrap_or_else(|| Err(GhFout::Anders(mislukt())));
             let _ = this.update(cx, |this, cx| {
                 this.laadt = false;
                 match vers {
@@ -221,7 +223,8 @@ impl Openen {
     fn open_map(&mut self, map: PathBuf, cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let m = map.clone();
-            let mag = cx.background_executor().spawn(async move { toegang(&m) }).await;
+            let mag = cx.background_executor().spawn(async move { veilig(|| toegang(&m)) }).await;
+            let mag = mag.unwrap_or_else(|| Err(mislukt()));
             let _ = this.update(cx, |this, cx| match mag {
                 Ok(()) => cx.emit(OpenenEvent::Gekozen(map)),
                 Err(fout) => {
@@ -252,7 +255,8 @@ impl Openen {
             let Some(ouder) = ouder.await else { return };
             let map = ouder.join(&naam);
             let m = map.clone();
-            let uitkomst = cx.background_executor().spawn(async move { maak_project(&m) }).await;
+            let uitkomst = cx.background_executor().spawn(async move { veilig(|| maak_project(&m)) }).await;
+            let uitkomst = uitkomst.unwrap_or_else(|| Err(mislukt()));
             let _ = this.update(cx, |this, cx| match uitkomst {
                 Ok(()) => cx.emit(OpenenEvent::Gekozen(map)),
                 Err(fout) => {
@@ -279,7 +283,8 @@ impl Openen {
                 cx.notify();
             });
             let (w, m) = (wat.clone(), map.clone());
-            let uitkomst = cx.background_executor().spawn(async move { kloon_in(&w, &m, adres) }).await;
+            let uitkomst = cx.background_executor().spawn(async move { veilig(|| kloon_in(&w, &m, adres)) }).await;
+            let uitkomst = uitkomst.unwrap_or_else(|| Err(mislukt()));
             let _ = this.update(cx, |this, cx| {
                 match uitkomst {
                     Ok(()) => {
@@ -482,6 +487,11 @@ impl Openen {
     }
 }
 
+/// Voor in de regel als het werk op de achtergrond omviel; het verslag staat in het logboek.
+fn mislukt() -> String {
+    t("mislukt", "failed").into()
+}
+
 fn recent_pad() -> PathBuf {
     crate::gegevens().join("recent.json")
 }
@@ -502,7 +512,7 @@ pub fn eerder_geopend() -> bool {
 /// main thread.
 pub fn toegang(map: &Path) -> Result<(), String> {
     std::fs::read_dir(map).map(|_| ()).map_err(|fout| {
-        logboek::noteer("openen", &format!("{}: {fout}", map.display()));
+        logboek::noteer("openen", &format!("{map:?}: {fout}"));
         match fout.kind() {
             ErrorKind::NotFound => t("map niet gevonden", "folder not found").into(),
             ErrorKind::PermissionDenied => t("geen toegang tot deze map", "no access to this folder").into(),
@@ -553,7 +563,28 @@ fn kloon_in(wat: &str, map: &Path, adres: bool) -> Result<(), String> {
             gh
         }
     };
-    voer_uit(commando.arg(map), "klonen")
+    voer_uit(met_grens(&mut commando).arg(map), "klonen")
+}
+
+/// Zo lang mag een verbinding bij het klonen stilstaan, in seconden.
+const STILSTAND: &str = "120";
+
+/// Laat git ophouden als de verbinding stilstaat. Via de omgeving, want `gh` start git zelf.
+fn met_grens(commando: &mut Command) -> &mut Command {
+    let eigen_ssh = std::env::var_os("GIT_SSH_COMMAND").is_some()
+        || programma::git().args(["config", "core.sshCommand"]).stdin(Stdio::null()).output().is_ok_and(|uit| uit.status.success());
+    // Wie zelf een ssh-commando instelde, houdt dat.
+    if !eigen_ssh {
+        commando.env("GIT_SSH_COMMAND", "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4");
+    }
+    // Hoogstens stil, niet traag: een server die een grote repo klaarzet stuurt af en toe een paar bytes.
+    commando.envs([
+        ("GIT_CONFIG_COUNT", "2"),
+        ("GIT_CONFIG_KEY_0", "http.lowSpeedLimit"),
+        ("GIT_CONFIG_VALUE_0", "1"),
+        ("GIT_CONFIG_KEY_1", "http.lowSpeedTime"),
+        ("GIT_CONFIG_VALUE_1", STILSTAND),
+    ])
 }
 
 /// Voert `commando` uit zonder dat het iets kan vragen, en geeft bij een fout wat er mis is.
@@ -574,7 +605,7 @@ fn voer_uit(commando: &mut Command, onderdeel: &str) -> Result<(), String> {
 /// Of een melding van git of gh zegt dat er geen verbinding is.
 fn geen_internet(tekst: &str) -> bool {
     let tekst = tekst.to_lowercase();
-    ["error connecting to", "could not resolve host", "no such host", "failed to connect", "couldn't connect", "network is unreachable", "network is down", "timed out", "i/o timeout"]
+    ["error connecting to", "could not resolve host", "no such host", "failed to connect", "couldn't connect", "network is unreachable", "network is down", "timed out", "i/o timeout", "operation too slow", "timeout, server"]
         .iter()
         .any(|deel| tekst.contains(deel))
 }
@@ -812,6 +843,16 @@ impl Openen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn klonen_houdt_op_bij_stilstand() {
+        // Zo leest git het zelf, ook als `gh` hem start.
+        let uit = met_grens(programma::git().args(["config", "http.lowSpeedTime"])).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&uit.stdout).trim(), STILSTAND);
+        for fout in ["error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec", "Timeout, server example.com not responding."] {
+            assert!(geen_internet(fout), "{fout}");
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn adressen_om_te_klonen() {

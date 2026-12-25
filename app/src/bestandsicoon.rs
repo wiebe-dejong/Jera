@@ -1,6 +1,6 @@
-//! De iconen in de bestandsboom: GitLab voor bestanden en Catppuccin voor mappen, of die van Zed.
+//! De iconen in de bestandsboom: GitLab voor bestanden en Catppuccin voor mappen, of die in één kleur.
 //! Welke, staat in de instellingen.
-//! De svg's en hun licenties staan in `iconen/gitlab` en `iconen/catppuccin`.
+//! De svg's en hun licenties staan in `iconen/gitlab`, `iconen/catppuccin` en `iconen/zwartwit`.
 
 use std::{collections::HashMap, path::Path, sync::{Arc, LazyLock}};
 
@@ -42,13 +42,13 @@ static BESTANDEN: LazyLock<HashMap<&'static str, Arc<Image>>> =
     LazyLock::new(|| GITLAB.iter().map(|(naam, bytes)| (*naam, beeld(bytes))).collect());
 static MAPPEN: LazyLock<[Arc<Image>; 4]> = LazyLock::new(|| MAP.map(beeld));
 
-macro_rules! zed {
+macro_rules! zwartwit {
     ($($naam:literal),* $(,)?) => {
-        &[$(($naam, include_bytes!(concat!("../iconen/zed/", $naam, ".svg")))),*]
+        &[$(($naam, include_bytes!(concat!("../iconen/zwartwit/", $naam, ".svg")))),*]
     };
 }
 
-const ZED_SVG: &[(&str, &[u8])] = zed!(
+const ZWARTWIT: &[(&str, &[u8])] = zwartwit!(
     "folder", "folder_open", "rust", "python", "typescript", "react", "javascript", "code", "book",
     "settings", "toml", "yaml", "html", "css", "sass", "terminal", "lock", "image", "video", "audio",
     "file", "archive", "database", "go", "java", "kotlin", "swift", "c", "cpp", "ruby", "vue", "astro",
@@ -56,8 +56,8 @@ const ZED_SVG: &[(&str, &[u8])] = zed!(
     "docker", "git", "gitlab", "package", "prettier", "eslint",
 );
 
-/// Het Zed-icoon bij een GitLab-naam.
-fn zed_naam(gitlab: &str, ext: &str) -> &'static str {
+/// Het zwartwitte icoon bij een GitLab-naam.
+fn zwartwit_naam(gitlab: &str, ext: &str) -> &'static str {
     match gitlab {
         "typescript" | "typescript-def" | "test-ts" => "typescript",
         "react" | "test-jsx" => "react",
@@ -74,19 +74,19 @@ fn zed_naam(gitlab: &str, ext: &str) -> &'static str {
         "h" => "c",
         "hpp" => "cpp",
         "npm" => "package",
-        n => ZED_SVG.iter().find(|(z, _)| *z == n).map_or("file", |(z, _)| z),
+        n => ZWARTWIT.iter().find(|(z, _)| *z == n).map_or("file", |(z, _)| z),
     }
 }
 
-fn zed_svg(naam: &str, th: &Thema) -> AnyElement {
-    let bytes = ZED_SVG.iter().find(|(z, _)| *z == naam).map_or(&[][..], |(_, b)| b);
+fn zwartwit_svg(naam: &str, th: &Thema) -> AnyElement {
+    let bytes = ZWARTWIT.iter().find(|(z, _)| *z == naam).map_or(&[][..], |(_, b)| b);
     svg().data(bytes).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute)).into_any_element()
 }
 
 /// Het icoon van een map. Catppuccin heeft een donkere (mocha) en een lichte (latte) versie.
 pub fn map(open: bool, th: &Thema) -> AnyElement {
     if instellingen::zed() {
-        return zed_svg(if open { "folder_open" } else { "folder" }, th);
+        return zwartwit_svg(if open { "folder_open" } else { "folder" }, th);
     }
     img(MAPPEN[open as usize + 2 * th.licht as usize].clone()).flex_none().size(px(t::ICOON)).into_any_element()
 }
@@ -101,11 +101,11 @@ pub fn bestand(pad: &Path, th: &Thema) -> AnyElement {
     let naam = pad.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let gitlab = soort(&naam);
     if instellingen::zed() {
-        return zed_svg(zed_naam(gitlab, naam.rsplit_once('.').map_or("", |(_, e)| e)), th);
+        return zwartwit_svg(zwartwit_naam(gitlab, naam.rsplit_once('.').map_or("", |(_, e)| e)), th);
     }
     match BESTANDEN.get(gitlab) {
         Some(beeld) => img(beeld.clone()).flex_none().size(px(t::ICOON)).into_any_element(),
-        None => zed_svg("file", th),
+        None => zwartwit_svg("file", th),
     }
 }
 

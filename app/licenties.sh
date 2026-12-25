@@ -89,23 +89,25 @@ MATERIAAL_PKIEF = """The MIT License (MIT)
 Copyright (c) 2025 Material Extensions
 
 """ + MIT
-FEATHER = """Lucide icons derived from the Feather project are under the MIT License.
-
-Copyright (c) 2013-present Cole Bemis
-
-""" + MIT
 
 
 def iconen(pad):
     return lees(os.path.join(app, "iconen", pad, "LICENSE"))
 
 
+# De licenties van Lucide en Catppuccin staan onder elkaar in één bestand.
+LUCIDE, CATPPUCCIN = iconen("zwartwit").split("\n\n---\n\nCatppuccin Icons ")
+CATPPUCCIN = "Catppuccin Icons " + CATPPUCCIN
+
+
 # naam, herkomst, licentie, teksten
 materiaal = [
     ("JetBrains Mono (font)", "https://github.com/JetBrains/JetBrainsMono", "OFL-1.1",
      [lees(os.path.join(app, "fonts", "OFL.txt"))]),
-    ("File icons, monochrome, from the Zed editor", "https://github.com/zed-industries/zed/tree/main/assets/icons",
-     "ISC and MIT (Lucide, Feather), as stated by Zed", [iconen("zed"), FEATHER]),
+    ("File icons, monochrome, from Lucide", "https://github.com/lucide-icons/lucide/tree/1.96.0",
+     "ISC, and MIT for the icons from Feather", [LUCIDE]),
+    ("File icons, monochrome, from Catppuccin", "https://github.com/catppuccin/vscode-icons/tree/v1.26.0", "MIT",
+     [CATPPUCCIN]),
     ("File icons, colour, from GitLab SVGs", "https://gitlab.com/gitlab-org/gitlab-svgs", "MIT", [iconen("gitlab")]),
     ("Material Icon Theme, on which the GitLab file icons are based",
      "https://github.com/material-extensions/vscode-material-icon-theme", "MIT", [MATERIAAL_PKIEF]),

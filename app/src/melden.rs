@@ -517,14 +517,20 @@ impl Namen {
     }
 
     fn probeer(&self, tekst: &str) -> Result<String, regex::Error> {
+        let pad = t("[pad]", "[path]");
         let vervang = |tekst: String, patroon: &str, door: &str| -> Result<String, regex::Error> {
             Ok(regex::Regex::new(patroon)?.replace_all(&tekst, door).into_owned())
         };
+        // Eerst de paden: in een naam kan van alles staan. Tussen aanhalingstekens is duidelijk waar een
+        // pad ophoudt, en anders telt alles tot de volgende `: ` mee, want een naam kan spaties hebben.
         let mut tekst = tekst.to_string();
+        tekst = vervang(tekst, r#""[~/](?:[^"\\\n]|\\.)*""#, pad)?;
+        tekst = vervang(tekst, r"(?m)'[~/][^\n]*?'($|[^\p{Alphabetic}\p{N}])", &format!("{pad}$1"))?;
+        tekst = vervang(tekst, r"(?m)(^|[\s(=])(?:~/|/[^\s/])[^\n]*?: ", &format!("$1{pad}: "))?;
         tekst = vervang(tekst, r#"(?:\b[A-Za-z][\w+.-]*://|\b[\w.-]+@[\w.-]+:)[^\s'"]+"#, "[remote]")?;
         tekst = vervang(tekst, r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[mail]")?;
         // Een pad kan spaties hebben: een woord erna met een / hoort er nog bij.
-        tekst = vervang(tekst, r#"(?:~|\B)/[^\s'":;,)]+(?: [^\s'":;,)/]+/[^\s'":;,)]*)*"#, t("[pad]", "[path]"))?;
+        tekst = vervang(tekst, r#"(?:~|\B)/[^\s'":;,)]+(?: [^\s'":;,)/]+/[^\s'":;,)]*)*"#, pad)?;
         tekst = vervang(tekst, r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[host]")?;
         tekst = vervang(tekst, r"(?i)\b(hostname |to host )[\w.-]+", "$1[host]")?;
         let lijsten =
@@ -617,6 +623,10 @@ mod tests {
         let zinnen = [
             ("git: fatal: ~/Projects/orbit-web/src is weg", "git: fatal: [path] is weg"),
             ("cp: ~/Mijn Map/Klant X/a.txt: No such file", "cp: [path]: No such file"),
+            ("bestanden: ~/Downloads/Loonstrook Jan Jansen 2026.xlsx: failed", "bestanden: [path]: failed"),
+            (r#"Copying "~/Klant: Jan's \"map\"/a b.txt": failed"#, "Copying [path]: failed"),
+            ("could not create work tree dir '~/Jan's map/Loon strook': exists", "could not create work tree dir [path]: exists"),
+            ("cd '/Volumes/Klant X/a b' mislukt", "cd [path] mislukt"),
             ("kan git@git.acme.dev:acme/geheim.git niet lezen", "kan [remote] niet lezen"),
             ("https://github.com/acme/geheim is weg", "[remote] is weg"),
             ("Permission denied (sam@example.com)", "Permission denied ([mail])"),

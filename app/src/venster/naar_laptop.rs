@@ -1,6 +1,7 @@
 //! Een sessie naar de laptop brengen en terughalen, uit haar menu. Het werk doet `laptop.rs`.
 
 use super::*;
+use crate::crash;
 use crate::instellingen;
 
 pub(super) const WERELDBOL: &[u8] = include_bytes!("../../iconen/wereldbol.svg");
@@ -8,6 +9,12 @@ pub(super) const LAPTOP: &[u8] = include_bytes!("../../iconen/laptop.svg");
 
 /// Zo vaak vraagt Jera de laptop de stand, zolang daar een sessie is.
 const LAPTOP_ELKE: Duration = Duration::from_secs(3);
+
+/// Doet `werk` op de achtergrond. Valt het om, dan is het mislukt en staat het verslag in het logboek.
+async fn op_achtergrond<T: Send + 'static>(cx: &AsyncApp, werk: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    let uit = cx.background_executor().spawn(async move { crash::veilig(werk) }).await;
+    uit.unwrap_or_else(|| Err(t("mislukt", "failed").into()))
+}
 
 impl Jera {
     fn sessie_mut(&mut self, id: usize) -> Option<&mut Sessie> {
@@ -49,7 +56,7 @@ impl Jera {
                     break;
                 };
                 if let Some(pc) = instellingen::laptop().filter(|_| nodig) {
-                    let standen = cx.background_executor().spawn(async move { laptop::stand(&pc) }).await;
+                    let standen = cx.background_executor().spawn(async move { crash::veilig(|| laptop::stand(&pc)).flatten() }).await;
                     let klaar = this.update(cx, |this, cx| {
                         if this.laptop_standen != standen {
                             this.laptop_standen = standen;
@@ -106,7 +113,7 @@ impl Jera {
         cx.spawn_in(window, async move |this, cx| {
             let klaar = {
                 let pc = pc.clone();
-                cx.background_executor().spawn(async move { laptop::voorbereid(&pc, shell, &map, &root, titel) }).await
+                op_achtergrond(cx, move || laptop::voorbereid(&pc, shell, &map, &root, titel)).await
             };
             let klaar = match klaar {
                 Ok(klaar) => klaar,
@@ -134,13 +141,13 @@ impl Jera {
             });
             // Intussen gesloten: dan blijft ze hier, bij oud.
             let Ok(Some(bezig)) = bezig else {
-                cx.background_executor().spawn(async move { klaar.laat_hier(&pc) }).await;
+                cx.background_executor().spawn(async move { crash::veilig(|| klaar.laat_hier(&pc)) }).await;
                 return;
             };
             let vraag = klaar.weg.vraag_daar(bezig);
             let uit = {
                 let pc = pc.clone();
-                cx.background_executor().spawn(async move { laptop::breng(&pc, klaar, &vraag) }).await
+                op_achtergrond(cx, move || laptop::breng(&pc, klaar, &vraag)).await
             };
             let _ = this.update_in(cx, |this, window, cx| match uit {
                 Ok(weg) => this.zet_terminal(id, &weg.kijk_mee(&pc), Some(weg), window, cx),
@@ -167,7 +174,7 @@ impl Jera {
         cx.spawn_in(window, async move |this, cx| {
             let uit = {
                 let (pc, weg) = (pc.clone(), weg.clone());
-                cx.background_executor().spawn(async move { laptop::haal(&pc, &weg) }).await
+                op_achtergrond(cx, move || laptop::haal(&pc, &weg)).await
             };
             let _ = this.update_in(cx, |this, window, cx| match uit {
                 Ok(terug) => {

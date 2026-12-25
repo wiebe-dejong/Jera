@@ -88,6 +88,11 @@ pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> Any
     }
 }
 
+/// Het draaiende boogje van bezig.
+pub(crate) fn boog(id: impl Into<ElementId>, th: &Thema) -> AnyElement {
+    icoon(Status::Bezig, id, th)
+}
+
 /// Een staande lijn tussen twee vakken.
 pub(crate) fn lijn(th: &Thema) -> Div {
     div().flex_none().w(px(t::LIJN)).h_full().bg(rgb(th.line))

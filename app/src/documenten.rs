@@ -5,12 +5,14 @@
 mod bewerk;
 mod json;
 mod markdown;
+mod pad;
 mod pdf;
 mod regels;
 mod tabel;
 
 pub use bewerk::stijl as editor_stijl;
 pub use markdown::ontcijfer;
+pub use pad::open_pad;
 
 use std::{
     path::{Path, PathBuf},
@@ -197,7 +199,7 @@ fn lees(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
     let (gelezen, tekst) = crate::crash::veilig(|| lees_bestand(pad, soort))
         .unwrap_or_else(|| (Gelezen::Fout(t("Kan dit bestand niet lezen.", "Cannot read this file.").into()), None));
     if let Gelezen::Fout(fout) = &gelezen {
-        crate::logboek::noteer("documenten", &format!("{}: {fout}", pad.display()));
+        crate::logboek::noteer("documenten", &format!("{pad:?}: {fout}"));
     }
     (gelezen, tekst)
 }
