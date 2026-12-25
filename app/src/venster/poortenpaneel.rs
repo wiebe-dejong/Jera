@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::artifacts::{self, Artifact};
+use crate::crash;
 use crate::poorten::{self, Browser, Poort, Proces};
 use volgen::wek;
 
@@ -67,15 +68,15 @@ impl Jera {
         cx.background_executor()
             .spawn(async move {
                 // Ook wat er sinds de laatste ronde bij kwam.
-                let (mut processen, mut browsers) = poorten::lees(&terminals).van_shell(shell);
+                let (mut processen, mut browsers) = crash::veilig(|| poorten::lees(&terminals).van_shell(shell)).unwrap_or_default();
                 processen.extend(bekend.0);
                 browsers.extend(bekend.1.into_iter().filter(|b| !browsers.contains(b)).collect::<Vec<_>>());
                 for proces in processen {
-                    if let Err(fout) = poorten::stop(proces, false) {
+                    if let Some(Err(fout)) = crash::veilig(|| poorten::stop(proces, false)) {
                         crate::logboek::noteer("poorten", &format!("stoppen: {fout}"));
                     }
                 }
-                browsers.iter().for_each(poorten::sluit);
+                crash::veilig(|| browsers.iter().for_each(poorten::sluit));
                 wek();
             })
             .detach();
@@ -94,10 +95,11 @@ impl Jera {
             let gelukt = cx
                 .background_executor()
                 .spawn(async move {
-                    match container {
+                    let stop = || match container {
                         Some(naam) => poorten::stop_container(&naam).then_some(()).ok_or_else(|| "docker stop".to_string()),
                         None => poorten::stop(proces, hard).map_err(|fout| fout.to_string()),
-                    }
+                    };
+                    crash::veilig(stop).unwrap_or_else(|| Err("panic".into()))
                 })
                 .await;
             let begin = Instant::now();
@@ -341,7 +343,7 @@ impl Jera {
                     .id(SharedString::from(format!("openen-{nummer}-{pid}")))
                     .child(t("Openen", "Open"))
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.background_executor().spawn(async move { poorten::open(nummer) }).detach();
+                        cx.background_executor().spawn(async move { crash::veilig(|| poorten::open(nummer)) }).detach();
                     })),
             )
             .child(knop)
@@ -427,7 +429,7 @@ fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, 
 fn sluit_browsers(browsers: Vec<Browser>, cx: &App) {
     cx.background_executor()
         .spawn(async move {
-            browsers.iter().for_each(poorten::sluit);
+            crash::veilig(|| browsers.iter().for_each(poorten::sluit));
             wek();
         })
         .detach();
