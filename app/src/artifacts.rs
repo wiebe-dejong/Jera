@@ -5,6 +5,7 @@
 //! - Claude Code en Codex: een aanroep van de MCP-server claude-artifacts, in het gesprek.
 //! - Gebo: de tabel `artifact` in zijn database.
 //! - Antigravity: de bestanden met een `.metadata.json` ernaast in de map van het gesprek.
+//!
 //! Gelezen artifacts tellen niet mee.
 
 use std::{
@@ -46,7 +47,12 @@ static GELEZEN: Mutex<Vec<Gesprek>> = Mutex::new(Vec::new());
 /// De artifacts van de sessies die nu draaien, in de volgorde van de eerste keer. Die van Claude
 /// staan onder het sessie-id, de andere onder het kenmerk van hun terminal.
 pub fn lees(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
-    let mut gelezen = GELEZEN.lock().unwrap();
+    // Dit leest elke paar seconden bestanden van andere programma's; een fout daarin stopt Jera niet.
+    crate::crash::veilig(|| lees_alles(terminals)).unwrap_or_default()
+}
+
+fn lees_alles(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
+    let mut gelezen = crate::opslag::slot(&GELEZEN);
     let mut uit = HashMap::new();
     let mut nu = Vec::new();
     let mut volg = |sleutel: &str, pad: PathBuf| {
@@ -83,14 +89,23 @@ pub fn lees(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
 
 /// De rijen van een vraag aan een database van een ander programma. Leeg als dat niet lukt.
 pub fn rijen(db: &Path, vraag: &str) -> Vec<Value> {
+    if !db.exists() {
+        return Vec::new();
+    }
     // Sloot het programma zijn database netjes af, dan is er geen `-wal`, en dan opent `-readonly`
     // een database in de stand WAL niet. Met `immutable` wel; dat slaat een `-wal` juist over.
     let wal = PathBuf::from(format!("{}-wal", db.display()));
-    let db = if wal.exists() { db.display().to_string() } else { format!("file:{}?immutable=1", db.display()) };
-    let Ok(antwoord) = Command::new("/usr/bin/sqlite3").args(["-readonly", "-json"]).arg(db).arg(vraag).output() else {
-        return Vec::new();
+    let db = if wal.exists() { db.display().to_string() } else {
+        let pad = db.display().to_string().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+        format!("file:{pad}?immutable=1")
     };
-    serde_json::from_slice(&antwoord.stdout).unwrap_or_default()
+    let fout = match Command::new("/usr/bin/sqlite3").args(["-readonly", "-json"]).arg(db).arg(vraag).output() {
+        Ok(uit) if uit.status.success() => return serde_json::from_slice(&uit.stdout).unwrap_or_default(),
+        Ok(uit) => String::from_utf8_lossy(&uit.stderr).into_owned(),
+        Err(fout) => fout.to_string(),
+    };
+    crate::logboek::noteer("database", &fout);
+    Vec::new()
 }
 
 /// Wat een sessie van Gebo publiceerde. De eigen server van Gebo toont een artifact alleen met een
@@ -223,8 +238,10 @@ const VERWIJDERT: &str = "delete_artifact";
 
 /// Opent een link in de standaardbrowser, en een bestand in Documenten of anders in de standaard-app.
 pub fn open(url: &str, cx: &mut App) {
-    if url.starts_with("https://") || url.starts_with("http://") || !crate::documenten::open(Path::new(url), cx) {
-        let _ = Command::new("open").arg(url).status();
+    if url.starts_with("https://") || url.starts_with("http://") {
+        cx.open_url(url);
+    } else {
+        crate::documenten::open_pad(Path::new(url), cx);
     }
 }
 

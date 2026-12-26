@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Zonder deze twee is `target` te groot voor de cache.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  mac:
+    runs-on: macos-26 # Apple silicon
+    timeout-minutes: 60
+    defaults:
+      run:
+        # rustup leest rust-toolchain.toml uit de map waarin je staat.
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # test-updaten.sh bouwt de updater van 0.5.10
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/zipsign
+            app/target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/rust-toolchain.toml', 'app/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: Rust
+        run: rustup toolchain install
+      - name: Script syntax
+        run: |
+          for f in *.sh proef/*.sh proef/bin/gh; do sh -n "$f" || exit 1; done
+          python3 -I -c 'import ast; ast.parse(open("proef/bin/claude", encoding="utf-8").read())'
+      - name: Licenses up to date
+        run: ./licenties.sh "$RUNNER_TEMP/LICENTIES.html" && cmp "$RUNNER_TEMP/LICENTIES.html" LICENTIES.html
+      - name: Test
+        run: cargo test --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Build
+        run: cargo build --locked
+      # De twee proefscripts zonder venster: installeren, verwijderen en de updater.
+      - name: zipsign
+        run: test -x ~/.cargo/bin/zipsign || cargo install zipsign --version 0.3.0 --locked
+      - name: Test install and uninstall
+        run: proef/test-installeren.sh
+      - name: Test updates
+        run: proef/test-updaten.sh

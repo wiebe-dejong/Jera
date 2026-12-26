@@ -107,6 +107,16 @@ pub fn zet_kit(window: &Window, cx: &mut App) {
     tokens.typography.sans = LETTER.into();
 }
 
+/// De letter, kleuren en regelhoogte van een heel venster.
+pub fn vlak(d: Div, th: &Thema) -> Div {
+    d.bg(rgb(th.bg))
+        .text_color(rgb(th.ink))
+        .font_family(LETTER)
+        .text_size(px(TEKST))
+        .line_height(relative(REGEL))
+        .whitespace_nowrap()
+}
+
 /// Het thema volgt macOS.
 pub fn thema(window: &Window) -> &'static Thema {
     #[cfg(feature = "schermafdruk")]

@@ -4,11 +4,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENGELS: AtomicBool = AtomicBool::new(false);
 
+#[cfg(test)]
+thread_local! {
+    /// Tests draaien naast elkaar: elke test heeft haar eigen taal.
+    static TEST_ENGELS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub fn engels() -> bool {
+    #[cfg(test)]
+    return TEST_ENGELS.get();
+    #[cfg(not(test))]
     ENGELS.load(Ordering::Relaxed)
 }
 
 pub fn zet_engels(engels: bool) {
+    #[cfg(test)]
+    TEST_ENGELS.set(engels);
     ENGELS.store(engels, Ordering::Relaxed);
 }
 

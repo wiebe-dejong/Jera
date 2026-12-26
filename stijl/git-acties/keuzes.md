@@ -1,10 +1,10 @@
 # Git-paneel acties: keuzes
 
-Bord: https://claude.ai/artifact/1niZcnFTnXRY6A8Rp5Wn1Q · bron: `keuzebord.html`. Gaat over `app/src/gitpaneel.rs` en `app/src/git.rs`.
+Bron: `keuzebord.html`. Gaat over `app/src/gitpaneel/` en `app/src/git/`.
 
 ## Stand na ronde 5 (2026-11-15)
 
-Open 0 · deels 0 · later 0 · vast 10. Nog te bouwen.
+Open 0 · deels 0 · later 0 · vast 10. Gebouwd, en daarna op punten veranderd: de acties staan nu in het menu van een branch. Wat geldt, staat onder Git in `SPEC.md`.
 
 Leidraad: alleen tonen wat de graaf en de actieregel niet al zeggen. Een PR maak ik via Claude, niet in Jera.
 

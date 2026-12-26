@@ -1,30 +1,117 @@
 # Jera
 
-Eigen Mac-app waarin ik mijn Claude Code-sessies draai en overzie: sessies met status, bestanden, poorten en git in één venster. Geen browser, geen viewers, geen IDE.
+Mac-app om Claude Code-sessies in te draaien en te overzien: sessies met status, bestanden, poorten en git in één venster. Geen browser, geen IDE.
 
-## Status
-
-Bouwfase, eerste versie. Wat besloten is, staat in `SPEC.md`. De volgorde van bouwen: geraamte, sessies met status, git-paneel, Bestanden, Render-regel, herstart.
+Wat besloten is, staat in `SPEC.md`; "ik" is daar en in `stijl/` de maker van Jera. Bouwen, testen en bijdragen staat in `CONTRIBUTING.md`, wat er per versie verandert in `CHANGELOG.md`.
 
 ## Stack
 
-Besloten op 2026-11-14, zie `SPEC.md`. De feiten staan in `research/native.md`.
+GPUI met GPUI Kit (Rust), en `alacritty_terminal` als kern van een zelfgetekende terminal. De feiten staan in `research/native.md`. De versie van Rust staat vast in `app/rust-toolchain.toml`.
 
-- GPUI met GPUI Kit (Rust).
-- Terminal: `alacritty_terminal` als kern, met een zelfgebouwd tekenonderdeel in GPUI.
+## Starten
 
-## Bestanden
+- `cargo run --manifest-path app/Cargo.toml -- [map ...]` start een debug-build. Elke map krijgt een Claude-sessie, tenzij er na een herstart al een in terugkwam.
+- Een debug-build is de test-Jera: `test` op het Dock-icoon (`test 2` als er twee sessies wachten), de gegevens in `~/Library/Application Support/Jera-test`, en hij werkt zichzelf niet bij.
+- `app/test.sh [map ...]` start hem opnieuw zodra de code verandert (vraagt `watchexec`).
+- `JERA_GEGEVENS=<absoluut pad>` verlegt de gegevensmap in elke build en zet de updater uit. `--gegevens` noemt de map die een build gebruikt, `--version` zijn versie.
+- Er draait één Jera per gegevensmap: een tweede start geeft zijn mappen door en stopt.
 
-- `SPEC.md`: het doel, de gemeten werkwijze en wat besloten is.
-- `app/`: de app. Starten: `~/.cargo/bin/cargo run --manifest-path app/Cargo.toml -- [map ...]`; elke map krijgt een Claude-sessie, tenzij er na een herstart al een in terugkwam. Als app: `app/bundel.sh` bouwt `/Applications/Jera.app` met het icoon. Uitbrengen: `app/uitbrengen.sh 0.2.0` zet het versienummer, bouwt en ondertekent Jera.app en zet hem als release op GitHub, met `app/installeer.sh` erbij als installatiescript; de sleutel staat in `~/.config/jera/update.key`, zijn publieke helft in `app/update.pub`. Bij de start haalt `src/update.rs` de nieuwste release, controleert hem en vervangt Jera.app (met `self_update`); een debug-build doet dat niet. Ontwikkelen terwijl Jera open is: `app/test.sh [map ...]` start een test-Jera naast de gewone en start hem opnieuw zodra de code verandert (`watchexec`). Een debug-build is de test-Jera: `test` op het Dock-icoon (`test 2` als er twee sessies wachten) en de gegevens in `Application Support/Jera-test` (`gegevens()` in `src/main.rs`). Kleuren en maten staan in `src/thema.rs`, overgenomen uit `stijl/design-system/tokens.json`. Het startcommando staat in `src/venster.rs`. Wat het wieltje in de terminal doet (naar het programma als dat om de muis vraagt, anders de eigen geschiedenis) staat in `wiel_bytes` in `src/terminal.rs`, het vanzelf scrollen tijdens selecteren in `rol_tik`, en het slepen voor een programma dat zelf selecteert (Codex, Gebo) in `sleep_bytes`. Wat er in een sessie draait (Claude Code, een terminal, Codex, Antigravity of Gebo) is `Soort` in `src/venster.rs`; een twee-vingerklik op de + van een map biedt ze alle vijf, een twee-vingerklik op een sessie waarin ik nog niets typte vervangt haar door een van de andere vier (`start_regels` in `src/venster/sessielijst.rs`, `vervang_sessie` in `src/venster.rs`). De status die een programma zelf meldt met de stuurcode OSC 7501 (Claude Code, Codex, Antigravity, Gebo) leest `src/osc7501.rs`; `src/terminal.rs` haalt de code uit de uitvoer van de pty en beantwoordt de vraag of Jera haar kent, volgens `research/osc-7501.md`. Welke bron per soort voorgaat staat in `zet_status` in `src/venster.rs`. De tabs en sessies voor na een herstart staan in `sessies.json` in de gegevensmap: `src/herstart.rs` leest en schrijft ze, `src/venster/herstel.rs` zet ze terug en bewaart ze bij elke wijziging. Het id van het gesprek in een sessie zet `zet_gesprekken` in `src/venster.rs`, `commando` daar gaat ermee verder. De naam van een Codex-sessie, het id van zijn gesprek, en zijn status als hij de code niet stuurt, leest `src/codex.rs` uit de terminaltitel, volgens `research/codex-antigravity.md`. De naam van een Gebo-sessie leest `src/gebo.rs` uit de terminaltitel, volgens `research/opencode.md`. Gebo is mijn fork van OpenCode, in `~/Downloads/Code/gebo`; `gebo.sh` daar bouwt hem en zet `gebo` in `~/.local/bin`. Een Antigravity-sessie zet haar naam in de terminaltitel door het `title`-commando dat `commando` in `src/venster.rs` met `--settings` meegeeft, met het id van het gesprek ervoor; `src/antigravity.rs` leest ze. De vaste eerste tab in de rij met projecttabs (het teken, met de tooltip `kernel`) is de Jera-sessie: Claude in de thuismap, voor de hele computer; `open_thuis` in `src/venster.rs` start haar. Met `--features schermafdruk` bewaart het venster zichzelf als afbeelding (`JERA_SHOT`, `JERA_THEMA=donker|licht`, `JERA_TYPE`), zie `src/main.rs`; `JERA_SVG=pad` schrijft het git-paneel van de eerste map als SVG, zonder venster te openen. JetBrains Mono staat in `fonts/` (OFL). Het Dock-icoon (`iconen/dock.png` en `dock-licht.png`, de svg ernaast met de hoeken en rand die macOS eraan geeft) zet `main.rs`; `iconen/dock-vol.png`, dezelfde svg als vol vierkant, is het icoon van Jera.app; het teken links in de titelbalk is `iconen/jera.svg`. De iconen staan in `iconen/`: de eigen iconen, die van GitLab (bestanden) en Catppuccin (mappen) met hun licentie, die van Zed (met de licentie die Zed erbij geeft, Lucide) en in `iconen/merk/` de tekens van Claude, Codex en Antigravity uit LobeHub met hun licentie; welk bestand welk icoon krijgt staat in `src/bestandsicoon.rs`. Wat het menu van een twee-vingerklik in Bestanden met bestanden doet (kopiëren, pad kopiëren, plakken, prullenmand, hernoemen, nieuw) en wat slepen doet staat in `src/bewerk.rs`: slepen in Bestanden verplaatst, een bestand uit Finder, overal in het venster losgelaten, wordt naar het project gekopieerd (over het venster staat dan het vlak `toevoegen_vlak` in `src/venster.rs`), daarna staat het pad vanaf de projectmap op het klembord en vijf seconden in het `kaartje` onder in de linkerkolom; de keuze staat in `stijl/slepen/`. Het git-paneel leest de branches met git in `src/git.rs` en tekent ze in `src/gitpaneel.rs`; de acties per branch (commit, push, update, checkout, verwijderen) staan in `src/git.rs`, het menu in `src/gitpaneel.rs`. De knop `update alles` in de kop werkt het hele project in één keer bij (`update_alles` in `src/git.rs`, `knoppen` in `src/gitpaneel.rs`). De commit view (de bestanden die nog niet gecommit zijn met een vinkje, het bericht en `commit` en `commit en push`) staat in `src/gitpaneel/commit.rs`. De sessiestatus leest `src/status.rs`, de oude sessies `src/oud.rs`, volgens `research/sessies.md` (die van Codex, Antigravity en Gebo uit hun database, volgens `research/codex-antigravity.md` en `research/opencode.md`); waar Claude Code zijn bestanden bewaart staat in `src/claude.rs`. Het venster is opgedeeld in `src/venster.rs` en `src/venster/` (sessielijst, bestandsboom, naamveld en de gedeelde onderdelen). Het scherm Openen (open, clone repository via `gh`, de mappen die ik het laatst in Jera opende, en nieuw project met ⌘N) staat in `src/openen.rs`; de recente mappen staan in `~/Library/Application Support/Jera/recent.json`. Zonder map bij de start staat Openen open. De agents van een sessie (subagents en teamleden) leest `src/agents.rs`, volgens `research/agents.md`. De poorten en agent-browsers met de sessie die ze startte leest `src/poorten.rs`, volgens `research/poorten.md`: elke terminal krijgt `JERA_SESSIE` mee in haar omgeving, en na een herstart van Jera telt het gesprek-id van het programma; het paneel ervan staat in `src/venster/poortenpaneel.rs`. Daarin staan onder elke sessie ook de artifacts die ze publiceerde; die leest `src/artifacts.rs` uit het gesprek van Claude Code of Codex, de database van Gebo of de map van het gesprek van Antigravity, de keuze staat in `stijl/artifacts/`. Het venster Documenten (markdown, csv en xlsx, json, afbeeldingen en pdf, één tab per bestand, opnieuw gelezen als het bestand verandert) staat in `src/documenten.rs` en `src/documenten/`; een klik in Bestanden en een ⌘-klik op een pad in de terminal gaan erheen via `documenten::open`, wat het niet toont gaat naar de standaard-app. Markdown en json zijn daar ook te bewerken, een `.env` (ook `.env.local` enzovoort) opent meteen in de editor (`src/documenten/bewerk.rs`): ⌘S bewaart, en wat er gebeurt als een sessie tegelijk in het bestand schrijft staat in `SPEC.md`. Met `--features schermafdruk` opent `JERA_DOC=pad|pad` bestanden bij de start en bewaart `JERA_DOC_SHOT` dat venster als afbeelding; `JERA_DOC_TYP` en `JERA_DOC_BEWAAR` typen en bewaren daarin. Een sessie naar de always on laptop brengen en terughalen (`naar remote` en `haal terug` in haar menu) doet `src/laptop.rs` met ssh, git, rsync en tmux, het scherm ervan staat in `src/venster/naar_laptop.rs`; wat nu weg is staat in `laptop.json` in de gegevensmap, en de laptop zelf als `laptop` in `instellingen.json`. De instellingen staan in de menubalk (`src/instellingen.rs`) en in `~/Library/Application Support/Jera/instellingen.json`. De taal (Nederlands of Engels) staat in `src/taal.rs`: elke tekst in beeld gaat door `taal::t("nl", "en")`.
-- `indeling/editor.html`: de editor waarin ik de indeling teken (https://claude.ai/artifact/8eNKyZX3XSg83T7d9ejG8J). De varianten staan in de opslag van dat artifact, collectie `varianten`; lees ze met ArtifactData.
-- `stijl/design-system/`: het design system (https://claude.ai/artifact/QKTtDToW7LYRivNM1vYG88). De kleuren en maten staan in `tokens.json`, de onderdelen in `components/`, met een voorbeeld per onderdeel. Lees `README.md` daarvan voordat je een scherm of onderdeel ontwerpt of bouwt. Dit is de bron: verander het hier en publiceer het artifact daarna opnieuw.
-- `stijl/icoon/`: de app-iconen van Jera, Masie (donker en licht) en Hidde als vol vierkant, `maten.html`, de pagina waarop ik de maten van de familie kies (https://claude.ai/artifact/8ojKoj1wQvu1M9w6i2WLfy), en `masie.html`, de editor voor Masie (https://claude.ai/artifact/CzaCHs6FnLigZwQHvVtXPX). De gekozen maten staan in `stijl/design-system/README.md`.
-- `research/` bevat het onderzoek met bronnen:
+## Proberen en testen
+
+`app/proef/` raakt je eigen gegevens niet:
+
+- `maak.sh <lege map>` maakt een thuismap met verzonnen projecten en een nagespeelde `claude` en `gh` (`--kaal`: zonder), `start.sh <map>` start daarin een debug-build.
+- `lege-mac.sh <lege map>` loopt elke staat van de eerste start na, `test-sessies.sh <lege map>` het afsluiten, omvallen en terugkomen van sessies, en waar de toetsen heen gaan als er iets over de terminal ligt. Allebei met een echt venster en een build met `schermafdruk`.
+- `meet.sh` meet Jera zelf (starten, typen, tekenen, geheugen, wat een oude git-repo kost), met een release-build met `schermafdruk`.
+- `film/maak.sh <lege werkmap> <map voor de film>` maakt de demofilm opnieuw. Tekst, camera en tijden staan in `film/regie.py`, muis en toetsen in `film/ochtend.txt`. Verandert het hoofdvenster zichtbaar, dan ook de film en de beelden in `docs/`.
+- `test-installeren.sh` en `test-updaten.sh` beproeven installeren, verwijderen en de updater met een nagemaakte release (vragen `zipsign`). `test-updaten.sh --venster` doet het ook met een venster.
+
+Met `--features schermafdruk`:
+
+- `JERA_SHOT=<pad>` bewaart het venster elke seconde als afbeelding, `JERA_THEMA=donker|licht` kiest het thema, `JERA_TYPE='stap|stap'` speelt invoer na, ook toetsen en in een ander venster; `boom <pad>` bewaart wat een schermlezer ziet. De stappen staan in `src/testhulp.rs` en `src/venster/teststappen.rs`.
+- `JERA_SVG=<pad>` schrijft het git-paneel van de eerste map als SVG, zonder venster.
+- `JERA_DOC=pad|pad` opent bestanden in Documenten, `JERA_DOC_SHOT` bewaart dat venster; `JERA_DOC_TAB`, `_SCROLL`, `_TYP` en `_BEWAAR` doen er iets in.
+
+`updateproef` is alleen voor `test-updaten.sh`: de updater neemt dan zijn bron en sleutel uit de omgeving. `uitbrengen.sh` weigert zo'n build.
+
+## Bouwen en uitbrengen
+
+- `app/bundel.sh [map]` bouwt Jera.app met het icoon, zonder map in `/Applications`. Hij ondertekent met een certificaat `Jera` in de sleutelhanger, en anders ad hoc.
+- `app/uitbrengen.sh 0.2.0` zet het versienummer, bouwt, ondertekent en zet de release op GitHub, met de notities uit `CHANGELOG.md` en met `installeer.sh` en `verwijder.sh` erbij. Alleen voor de beheerder: het vraagt de privésleutel die bij `app/update.pub` hoort.
+- `app/licenties.sh` maakt `app/LICENTIES.html`. Draai het na een wijziging in `Cargo.lock` of de iconen; CI kijkt of het klopt.
+
+## Code
+
+Alles staat in `app/src/`.
+
+**Venster**
+- `main.rs`: de start, de gegevensmap en het Dock-icoon. `enkel.rs`: één Jera per gegevensmap.
+- `venster.rs` en `venster/`: `titelbalk` (de tabs), `kolom` (de linkerkolom), `sessielijst`, `bestandsboom`, `naamveld`, `naast` (de tweede terminal), `render_regel`, `poortenpaneel` (de teller en de lade), `update_regel`, `eerste_start`, `naar_laptop`, `afsluiten` (de vraag bij het stoppen), `herstel` (tabs en sessies terugzetten en bewaren), `volgen` (wat Jera steeds opnieuw leest) en `onderdelen`.
+- De vaste eerste tab (het teken, met de tooltip `kernel`) is de Jera-sessie: Claude in de thuismap. `open_thuis` in `venster.rs` start haar.
+- `venster/toetsenbord.rs`: ⌘J, de pijlen door de lijsten en de menu's, en waar de focus heen gaat als er iets opengaat of verdwijnt.
+- `toegankelijk.rs`, voor elk venster: met `Bedien` krijgt wat te klikken is een rol, een naam, Tab en de ring van de focus; `knop`, `tekenknop` en `kruis` hebben dat al. `dialoog.rs`: elke vraag midden in een venster.
+- `thema.rs`: kleuren en maten, overgenomen uit `stijl/design-system/tokens.json`.
+- `taal.rs`: elke tekst in beeld gaat door `taal::t("nl", "en")`.
+- `instellingen.rs`: de menubalk, de sneltoetsen en `instellingen.json`; het venster Sneltoetsen staat in `instellingen/`.
+
+**Sessies**
+- `venster/soort.rs`: wat er in een sessie draait (Claude Code, een terminal, Codex, Antigravity of Gebo) en het startcommando per soort. `start_regels` in `venster/sessielijst.rs` toont ze in het menu, `vervang_sessie` in `venster.rs` wisselt een sessie waarin nog niets getypt is.
+- `status.rs` leest de status uit het sessiebestand van Claude Code, `osc7501.rs` wat een programma zelf meldt. Welke bron per soort voorgaat staat in `zet_status` in `venster/volgen.rs`, het id van het gesprek in `zet_gesprekken` daar.
+- `claude.rs`: waar Claude Code zijn bestanden bewaart, ook met `CLAUDE_CONFIG_DIR`. `codex.rs`, `antigravity.rs` en `gebo.rs` lezen de terminaltitel van die programma's. Gebo is een fork van OpenCode (https://github.com/wiebe-dejong/gebo).
+- `agents.rs` (subagents en teamleden), `oud.rs` (oude sessies), `artifacts.rs`, `buiten.rs` (sessies van buiten Jera en ze overnemen), `poorten.rs` (poorten en agent-browsers; elke terminal krijgt `JERA_SESSIE` mee) en `laptop.rs` (naar een tweede Mac en terug, met ssh, git, rsync en tmux).
+- `herstart.rs` leest en schrijft `sessies.json`.
+
+**Terminal**: `terminal.rs` en `terminal/`
+- `shell` (de pty, en OSC 7501 uit de uitvoer), `invoer` (toetsen, plakken, en de muis: `wiel_bytes` voor het wieltje, `sleep_bytes` voor slepen in een programma dat zelf selecteert), `link` (⌘-klik), `tekenen` en `tekens` (lijnen en blokken die Jera zelf tekent). Vanzelf scrollen tijdens selecteren is `rol_tik` in `terminal.rs`.
+
+**Git**
+- `git.rs` en `git/`: `lezen` en `graaf` (de branches en commits), `acties` (commit, push, update, checkout, verwijderen), `bericht` (het commitbericht van Claude), `draai` (git starten en zijn fouten duiden) en `vertrouw` (of een repo vanzelf gelezen mag worden).
+- `gitpaneel.rs` en `gitpaneel/`: `indeling` en `tekening` (de graaf), `menu` (het menu van een branch), `commit` (de commit view) en `staten` (wat er mis of nog niet klaar is).
+
+**Bestanden**
+- `documenten.rs` en `documenten/`: het venster Documenten, met per soort een bestand en `bewerk` voor de editor. Een klik op een bestand gaat altijd door `documenten/pad.rs`: wat Documenten niet toont gaat naar de standaard-app, en wat iets kan starten alleen naar Finder.
+- `bewerk.rs`: wat het menu en het slepen in Bestanden met bestanden doen. `bestandsicoon.rs`: welk bestand welk icoon krijgt.
+- `openen.rs`: het scherm Openen, klonen en een nieuw project.
+
+**Rondom**
+- `update.rs`: de updater. Hij haalt een release op de achtergrond op en controleert hem, plaatst hem bij de volgende start voor het venster opent, en gaat terug naar de vorige versie als de nieuwe niet tot een venster komt.
+- `klaar.rs`: wat er op deze Mac staat van wat Jera gebruikt. `programma.rs`: het PATH uit de eigen shell, en git zonder het nepprogramma van macOS te starten.
+- `logboek.rs` (fouten, zonder geheimen), `melden.rs` (de regels onderaan en Probleem melden), `meldingen.rs` (meldingen van macOS) en `crash.rs`.
+- `render.rs`: de services bij Render. De sleutel staat in de sleutelhanger van macOS.
+- `opslag.rs`: bestanden in één keer schrijven, en een kapot bestand opzij zetten.
+
+## Gegevensmap
+
+`~/Library/Application Support/Jera`:
+
+| Bestand | Wat |
+|---|---|
+| `sessies.json`, `sessies.vorige.json` | De tabs en sessies voor na een herstart, en die van de vorige start |
+| `instellingen.json` | De keuzes uit de menubalk, de breedtes en de lettergrootte. Met de hand: `laptop`, `laptop_tmux` en `laptop_map`, zie Naar laptop in `SPEC.md` |
+| `recent.json` | De mappen die het laatst geopend zijn |
+| `laptop.json` | De sessies die op de laptop staan |
+| `github.json` | De eigenaars waaronder een repo op GitHub kan |
+| `claude-map.txt` | De map van Claude Code die de shell de vorige keer noemde |
+| `logboek/`, `crash.txt`, `loopt.json` | Het logboek, het verslag van een crash, en de markering dat Jera draait |
+| `update/` | Het pakket dat klaarstaat en waar de updater is |
+| `jera.slot`, `jera.sock` | Eén Jera per gegevensmap |
+
+## Iconen en letter
+
+- JetBrains Mono staat in `app/fonts/` (OFL).
+- `app/iconen/`: de eigen iconen, `gitlab/` (bestanden in kleur), `catppuccin/` (mappen in kleur), `zwartwit/` (de standaard, uit Lucide en Catppuccin en eigen tekeningen, met `HERKOMST.md`) en `merk/` (Claude, Codex en Antigravity uit LobeHub). Elke set heeft zijn licentie erbij. In `instellingen.json` heet zwartwit nog `zed`.
+- Het Dock-icoon is `dock.png` of `dock-licht.png`, met de hoeken en rand die macOS eraan geeft. `dock-vol.png`, hetzelfde als vol vierkant, is het icoon van Jera.app. Links in de titelbalk staat `jera.svg`.
+
+## Andere mappen
+
+- `stijl/design-system/`: het design system, en de bron voor kleuren, maten (`tokens.json`) en onderdelen (`components/`). Lees `README.md` daar voordat je een scherm of onderdeel ontwerpt of bouwt.
+- `stijl/`: verder de keuzeborden met wat er gekozen is, en in `icoon/` het icoon van Jera als vol vierkant.
+- `indeling/editor.html`: de editor waarin de indeling getekend is. Het is een Claude-artifact: het bewaart zijn varianten in de opslag daarvan.
+- `research/`: het onderzoek met bronnen. De datum zegt wanneer het gemeten is.
   - `native.md` (2026-11-14): GPUI met GPUI Kit, Swift, Rune en andere native app-bases, en de terminalpakketten voor GPUI.
-  - `agents.md` (2026-11-14): subagents en teamleden van een sessie, waar ze staan en hoe hun stand af te lezen is. Gemeten.
-  - `sessies.md` (2026-11-14): hoe Jera van buiten ziet wat een Claude Code-sessie doet: het sessiebestand, hooks, oude sessies. Gemeten.
-  - `poorten.md` (2026-11-15): welke sessie een poort of agent-browser startte (via `JERA_SESSIE` en het gesprek-id in de omgeving), waar elk programma zijn artifacts bewaart, en de bestanden van agent-browser. Gemeten.
-  - `codex-antigravity.md` (2026-12-01): wat Jera van een Codex- of Antigravity-sessie kan zien: status, naam, model, oude sessies, poorten. Codex gemeten, Antigravity uit de documentatie.
-  - `osc-7501.md` (2026-12-01): de stuurcode waarmee Claude Code, Codex en Antigravity zelf hun status melden, wat elk stuurt en hoe Jera het gebruikt. Gemeten; Antigravity alleen tot het inlogscherm.
-  - `opencode.md` (2026-12-21): wat Jera van een OpenCode-sessie kan zien: status (OSC 7501), naam, model, de gedeelde server, en wat een fork zou toevoegen. Gemeten met 2.6.6, waar niet anders staat.
+  - `agents.md` (2026-11-14): subagents en teamleden van een sessie, waar ze staan en hoe hun stand af te lezen is.
+  - `sessies.md` (2026-11-14): hoe Jera van buiten ziet wat een Claude Code-sessie doet: het sessiebestand, hooks, oude sessies.
+  - `poorten.md` (2026-12-24): welke sessie een poort of agent-browser startte, waar elk programma zijn artifacts bewaart, en de bestanden van agent-browser.
+  - `codex-antigravity.md` (2026-12-25): wat Jera van een Codex- of Antigravity-sessie kan zien.
+  - `osc-7501.md` (2026-12-01): de stuurcode waarmee programma's zelf hun status melden.
+  - `opencode.md` (2026-12-24): wat Jera van een OpenCode- of Gebo-sessie kan zien.

@@ -1,6 +1,6 @@
 # Server rechtsonder: keuzes
 
-Bord: https://claude.ai/artifact/AjZ1hqvzhSfY1fJhWCLvuo · bron: `keuzebord.html`. Gaat over `app/src/venster/poortenpaneel.rs` en `app/src/venster.rs`: poorten, browsers en artifacts gaan van het paneel rechts (onder git) naar rechtsonder in het venster.
+Bron: `keuzebord.html`. Gaat over `app/src/venster/poortenpaneel.rs` en `app/src/venster.rs`: poorten, browsers en artifacts gaan van het paneel rechts (onder git) naar rechtsonder in het venster.
 
 Stand na ronde 3 (2026-11-15): 0 open, 0 deels, 0 later, 4 vast. Gebouwd; in het design system als voorstel Statusbalk.
 

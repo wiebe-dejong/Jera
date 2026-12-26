@@ -96,6 +96,8 @@ impl Zoeker {
                 }
                 Staat::In if b == BEL => self.meld(&mut bij),
                 Staat::InEsc if b == b'\\' => self.meld(&mut bij),
+                // De reeks werd niet afgemaakt en er begint een nieuwe.
+                Staat::InEsc if b == KOP[0] => Staat::Kop(1),
                 _ if b == ESC => Staat::Kop(0),
                 _ => Staat::Buiten,
             };
@@ -180,6 +182,15 @@ mod tests {
         for (reeks, bericht) in reeksen {
             assert_eq!(berichten(&[reeks]), bericht.into_iter().collect::<Vec<_>>(), "{}", String::from_utf8_lossy(reeks));
         }
+    }
+
+    /// Een programma dat halverwege een reeks stopt, verstopt de volgende niet. Wat te lang is, telt niet.
+    #[test]
+    fn afgebroken_of_te_lang() {
+        let klaar = [Bericht::Stand(Some(Gelezen::Klaar))];
+        assert_eq!(berichten(&[b"\x1b]7501;state=wor\x1b]7501;state=idle\x07"]), klaar);
+        let lang = [b"\x1b]7501;state=working:msg=", &[b'a'; 2 * MAX][..], b"\x07\x1b]7501;state=idle\x07"].concat();
+        assert_eq!(berichten(&[&lang]), klaar);
     }
 
     /// Tussen andere uitvoer, en in stukken geknipt op elke plek.

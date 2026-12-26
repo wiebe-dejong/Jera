@@ -8,8 +8,11 @@ use gpui_kit::{
 };
 
 use super::{Doc, Documenten, Gelezen, Soort, gewijzigd, uit_tekst};
+use crate::dialoog::{self, Begin, Dialoog};
+use crate::taal::t;
 use crate::thema::{self as t, Thema};
-use crate::venster::{knop_vak, naam};
+use crate::toegankelijk::{knop, veld_naam};
+use crate::venster::naam;
 
 pub(super) struct Bewerk {
     editor: Entity<EditorState>,
@@ -33,7 +36,7 @@ pub(super) enum Vraag {
 impl Doc {
     /// Of de editor iets anders zegt dan het bestand.
     pub(super) fn gewijzigd(&self, cx: &App) -> bool {
-        self.bewerk.as_ref().is_some_and(|bewerk| bewerk.editor.read(cx).value() != self.tekst)
+        self.bewerk.as_ref().is_some_and(|bewerk| Some(bewerk.editor.read(cx).value()) != self.tekst)
     }
 }
 
@@ -42,6 +45,7 @@ impl Bewerk {
         let editor = cx.new(|cx| {
             let mut editor = EditorState::new(window, cx).folding(false).line_number(matches!(soort, Soort::Json | Soort::Tekst)).soft_wrap(soort == Soort::Markdown);
             editor.set_value(tekst, window, cx);
+            editor.set_accessibility(veld_naam(t("Tekst", "Text")));
             editor
         });
         let volg = cx.subscribe(&editor, move |docs, _, event: &InputEvent, cx| {
@@ -53,6 +57,10 @@ impl Bewerk {
             }
         });
         Self { editor, aan: true, buiten: false, fout: None, _volg: volg }
+    }
+
+    pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
+        dialoog::geef_focus(&self.editor.focus_handle(cx), window, cx);
     }
 
     /// Zet `tekst` in de editor. De cursor en de plek blijven.
@@ -88,7 +96,8 @@ impl Bewerk {
     }
 }
 
-fn stijl(th: &Thema) -> InputEditorStyle {
+/// De kleuren van een editor in Jera.
+pub fn stijl(th: &Thema) -> InputEditorStyle {
     let kleur = |c: u32| -> Hsla { rgb(c).into() };
     InputEditorStyle {
         foreground: kleur(th.ink),
@@ -106,38 +115,48 @@ impl Documenten {
     /// Wisselt de actieve tab tussen lezen en bewerken. Lezen toont wat in de editor staat, ook
     /// als het nog niet bewaard is.
     pub(super) fn wissel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = self.tabs.get_mut(self.actief) else { return };
+        let index = self.actief;
+        let Some(doc) = self.tabs.get_mut(index) else { return };
         let (id, soort) = (doc.id, doc.soort);
-        // Tekst heeft geen leesweergave.
-        if soort == Soort::Tekst && doc.bewerk.is_some() {
+        // Tekst heeft geen leesweergave. Wat niet gelezen is of alleen te lezen, heeft geen editor.
+        if soort == Soort::Tekst || doc.tekst.is_none() {
             return;
         }
         match &mut doc.bewerk {
             Some(bewerk) if bewerk.aan => {
                 bewerk.aan = false;
                 let gelezen = uit_tekst(soort, &bewerk.editor.read(cx).value());
-                window.focus(&self.focus, cx);
+                self.naar_inhoud(window, cx);
                 self.vul(id, gelezen, cx);
             }
             Some(bewerk) => {
                 bewerk.aan = true;
                 bewerk.editor.update(cx, |editor, cx| editor.focus(window, cx));
             }
-            None => {
-                let bewerk = Bewerk::nieuw(id, soort, doc.tekst.clone(), window, cx);
-                bewerk.editor.update(cx, |editor, cx| editor.focus(window, cx));
-                doc.bewerk = Some(bewerk);
-            }
+            None => self.begin(index, window, cx),
         }
         cx.notify();
     }
 
-    /// Bewaart de tab. Onwaar als dat niet lukte of eerst een vraag nodig is.
+    /// Zet de tekst van de tab in een nieuwe editor.
+    pub(super) fn begin(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get_mut(index) else { return };
+        let Some(tekst) = doc.tekst.clone() else { return };
+        let bewerk = Bewerk::nieuw(doc.id, doc.soort, tekst, window, cx);
+        if index == self.actief {
+            bewerk.focus(window, cx);
+        }
+        doc.bewerk = Some(bewerk);
+    }
+
+    /// Bewaart de tab. Onwaar als dat niet lukte of eerst een vraag nodig is. Vlak voor het schrijven
+    /// leest Jera wat er op schijf staat: veranderde dat, dan komt de vraag, ook als `kijk` het nog
+    /// niet zag. Een bestand dat ik kan bewerken is klein, dus dit mag op de main thread.
     pub(super) fn bewaar(&mut self, index: usize, overschrijf: bool, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.tabs.get_mut(index) else { return true };
         let Some(bewerk) = &mut doc.bewerk else { return true };
         let tekst = bewerk.editor.read(cx).value();
-        if tekst == doc.tekst {
+        if doc.tekst.as_ref() == Some(&tekst) {
             return true;
         }
         let gelezen = uit_tekst(doc.soort, &tekst);
@@ -146,19 +165,34 @@ impl Documenten {
             cx.notify();
             return false;
         }
+        let zelfde = match gewijzigd(&doc.pad) {
+            Some((_, lang)) if doc.tekst.as_ref().is_none_or(|oud| oud.len() as u64 != lang) => Ok(false),
+            _ => std::fs::read(&doc.pad).map(|nu| doc.tekst.as_ref().is_some_and(|oud| oud.as_bytes() == nu)),
+        };
+        bewerk.buiten = match zelfde {
+            Ok(zelfde) => !zelfde,
+            // Weg: dan is er niets om te overschrijven.
+            Err(fout) if fout.kind() == std::io::ErrorKind::NotFound => false,
+            Err(fout) => {
+                bewerk.fout = Some(crate::bewerk::reden(&fout).into());
+                cx.notify();
+                return false;
+            }
+        };
         if bewerk.buiten && !overschrijf {
             self.vraag = Some(Vraag::Buiten(doc.id));
             cx.notify();
             return false;
         }
-        if let Err(fout) = std::fs::write(&doc.pad, tekst.as_bytes()) {
-            bewerk.fout = Some(fout.to_string().into());
+        if let Err(fout) = crate::opslag::schrijf(&doc.pad, tekst.as_bytes()) {
+            crate::logboek::noteer("documenten", &format!("bewaren van {:?}: {fout}", doc.pad));
+            bewerk.fout = Some(format!("{}: {}", t("niet bewaard", "not saved"), crate::bewerk::reden(&fout)).into());
             cx.notify();
             return false;
         }
         bewerk.buiten = false;
         bewerk.fout = None;
-        doc.tekst = tekst;
+        doc.tekst = Some(tekst);
         doc.gewijzigd = gewijzigd(&doc.pad);
         let id = doc.id;
         self.vul(id, gelezen, cx);
@@ -177,8 +211,8 @@ impl Documenten {
     /// Mijn wijzigingen weg; de tab leest het bestand opnieuw.
     fn gooi_weg(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(doc) = self.tabs.iter_mut().find(|doc| doc.id == id) {
-            if let Some(bewerk) = &mut doc.bewerk {
-                bewerk.neem_over(doc.tekst.clone(), window, cx);
+            if let (Some(bewerk), Some(tekst)) = (&mut doc.bewerk, &doc.tekst) {
+                bewerk.neem_over(tekst.clone(), window, cx);
             }
         }
         self.lees(id, window, cx);
@@ -187,10 +221,10 @@ impl Documenten {
     /// Heeft een tab wijzigingen die niet bewaard zijn: toon die met de vraag of ik wil bewaren.
     pub(super) fn houd_tegen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.tabs.iter().position(|doc| doc.gewijzigd(cx)) else { return false };
-        self.actief = index;
+        self.kies(index, window, cx);
         self.vraag = Some(Vraag::Sluiten(self.tabs[index].id));
         window.activate_window();
-        cx.activate(true);
+        crate::naar_voren(cx);
         cx.notify();
         true
     }
@@ -211,89 +245,34 @@ impl Documenten {
             (true, true) => (format!("{naam} changed on disk. Overwrite?"), "Discard my changes", "Overwrite"),
         };
         let index = move |this: &Self| this.tabs.iter().position(|doc| doc.id == id);
-        Some(
-            deferred(
-                div()
-                    .id("vraag-achter")
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .occlude()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.vraag = None;
-                            cx.notify();
-                        }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .w(px(420.0))
-                            .bg(rgb(th.bg))
-                            .border(px(t::LIJN))
-                            .border_color(rgb(th.line_strong))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .h(px(t::H_TITELBALK))
-                                    .px(px(t::PAD))
-                                    .bg(rgb(th.bar))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(div().truncate().child(kop)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .gap(px(8.0))
-                                    .p(px(t::PAD))
-                                    .border_t(px(t::LIJN))
-                                    .border_color(rgb(th.line))
-                                    .child(knop_vak(th).id("vraag-gewoon").child(gewoon).on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.vraag = None;
-                                            match (buiten, index(this)) {
-                                                (true, _) => this.gooi_weg(id, window, cx),
-                                                (false, Some(index)) => this.haal_weg(index, window, cx),
-                                                (false, None) => {}
-                                            }
-                                            cx.notify();
-                                        },
-                                    )))
-                                    .child(
-                                        // De hoofdknop: vlak in `ink`, tekst in `bg`.
-                                        div()
-                                            .id("vraag-hoofd")
-                                            .flex()
-                                            .items_center()
-                                            .h(px(t::H_KNOP))
-                                            .px(px(8.0))
-                                            .border(px(t::LIJN))
-                                            .bg(rgb(th.ink))
-                                            .border_color(rgb(th.ink))
-                                            .text_color(rgb(th.bg))
-                                            .font_weight(FontWeight::BOLD)
-                                            .child(hoofd)
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.vraag = None;
-                                                if let Some(index) = index(this) {
-                                                    if this.bewaar(index, buiten, cx) && !buiten {
-                                                        this.haal_weg(index, window, cx);
-                                                    }
-                                                }
-                                                cx.notify();
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
-            .with_priority(3),
-        )
+        let annuleer = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.vraag = None;
+            cx.notify();
+        });
+        let gewoon = knop(th, "vraag-gewoon", gewoon).on_click(cx.listener(move |this, _, window, cx| {
+            this.vraag = None;
+            match (buiten, index(this)) {
+                (true, _) => this.gooi_weg(id, window, cx),
+                (false, Some(index)) => this.haal_weg(index, window, cx),
+                (false, None) => {}
+            }
+            cx.notify();
+        }));
+        let hoofd = dialoog::hoofd(th, "vraag-hoofd", hoofd).on_click(cx.listener(move |this, _, window, cx| {
+            this.vraag = None;
+            if let Some(index) = index(this) {
+                if this.bewaar(index, buiten, cx) && !buiten {
+                    this.haal_weg(index, window, cx);
+                }
+            }
+            cx.notify();
+        }));
+        let terug = knop(th, "vraag-annuleren", crate::taal::t("Annuleren", "Cancel")).on_click(cx.listener(|this, _, _, cx| {
+            this.vraag = None;
+            cx.notify();
+        }));
+        // Op schijf veranderd: dan gooit elk antwoord iets weg, en kies ik zelf.
+        let begin = if buiten { Begin::Geen } else { Begin::Laatste };
+        Some(Dialoog::new(kop, annuleer).knop(gewoon).knop(terug).knop(hoofd).begin(begin))
     }
 }

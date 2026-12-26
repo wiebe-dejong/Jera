@@ -68,11 +68,7 @@ pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> Any
     let maat = px(t::ICOON);
     let beeld = |data: &[u8]| svg().data(data).flex_none().size(maat).text_color(rgb(kleur(status, th)));
     match status {
-        Status::Bezig => beeld(BOOG)
-            .with_animation(id, Animation::new(Duration::from_millis(1100)).repeat(), |s, d| {
-                s.with_transformation(Transformation::rotate(percentage(d)))
-            })
-            .into_any_element(),
+        Status::Bezig => beeld(BOOG).with_transformation(volgen::draai()).id(id).into_any_element(),
         Status::Antwoord => div()
             .flex()
             .flex_none()
@@ -92,12 +88,17 @@ pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> Any
     }
 }
 
+/// Het draaiende boogje van bezig.
+pub(crate) fn boog(id: impl Into<ElementId>, th: &Thema) -> AnyElement {
+    icoon(Status::Bezig, id, th)
+}
+
 /// Een staande lijn tussen twee vakken.
 pub(crate) fn lijn(th: &Thema) -> Div {
     div().flex_none().w(px(t::LIJN)).h_full().bg(rgb(th.line))
 }
 
-/// Een gewone knop uit het design system: een woord met een rand.
+/// Het vlak van een gewone knop uit het design system. De knop zelf is `toegankelijk::knop`.
 pub(crate) fn knop_vak(th: &Thema) -> Div {
     knop_uit(th).text_color(rgb(th.ink)).hover(|d| d.bg(rgb(th.sel)))
 }

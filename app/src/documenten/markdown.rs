@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    base::text::{TextView, TextViewStyle},
+    base::text::{TextView, TextViewState, TextViewStyle},
     *,
 };
 
@@ -12,15 +12,16 @@ use crate::thema::{self as t, Thema};
 /// Zo breed wordt de tekst hoogstens; daarbuiten blijft het venster leeg.
 pub(super) const BREED: f32 = 760.0;
 
-pub(super) fn toon(id: usize, tekst: SharedString, pad: &Path, th: &Thema, window: &Window) -> AnyElement {
+pub(super) fn toon(tekst: &Entity<TextViewState>, pad: &Path, th: &Thema, window: &Window) -> AnyElement {
     let map = pad.parent().map(Path::to_path_buf).unwrap_or_default();
     let beeld_map = map.clone();
+    let mute = th.mute;
     let marge = ((window.viewport_size().width - px(BREED)) / 2.0).max(px(32.0));
-    TextView::markdown(("md", id), tekst)
+    TextView::new(tekst)
         .style(stijl(th))
         .selectable(true)
         .scrollable(true)
-        .image_source(move |uri| bron(uri, &beeld_map))
+        .image_source(move |uri| bron(uri, &beeld_map, mute))
         .on_link_click(move |url, _, _, cx| link(url, &map, cx))
         .size_full()
         .px(marge)
@@ -55,33 +56,38 @@ fn stijl(th: &Thema) -> TextViewStyle {
         .with_dark(!th.licht)
 }
 
-/// Een afbeelding in de tekst: een pad telt vanaf de map van het bestand.
-fn bron(uri: &SharedUri, map: &Path) -> ImageSource {
+/// Een afbeelding in de tekst: een pad telt vanaf de map van het bestand. Een afbeelding van internet
+/// haalt Jera niet op, want dat verklapt aan een ander dat ik dit lees; er staat het icoon van een
+/// afbeelding in kleur `mute`.
+fn bron(uri: &SharedUri, map: &Path, mute: u32) -> ImageSource {
     let tekst = uri.as_ref();
-    if tekst.contains("://") && !tekst.starts_with("file://") {
-        return ImageSource::Resource(Resource::Uri(uri.clone()));
+    if tekst.starts_with("//") || tekst.contains("://") && !tekst.starts_with("file://") {
+        let svg = include_str!("../../iconen/zwartwit/image.svg").replace("black", &format!("#{mute:06x}"));
+        return ImageSource::Image(std::sync::Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())));
     }
     ImageSource::Resource(Resource::Path(pad(tekst.trim_start_matches("file://"), map).into()))
 }
 
-/// Een link naar een website gaat naar Safari, een link naar een bestand dat Jera kan tonen naar
-/// een tab, een ander bestand naar zijn app.
+/// Of een link naar een website of een mailadres gaat. Een ander soort link kan een app iets laten doen.
+fn naar_buiten(url: &str) -> bool {
+    ["http://", "https://", "mailto:"].iter().any(|begin| url.get(..begin.len()).is_some_and(|b| b.eq_ignore_ascii_case(begin)))
+}
+
+/// Een link naar een website gaat naar de browser, een link naar een bestand naar `open_pad`.
 fn link(url: &str, map: &Path, cx: &mut App) {
     if url.starts_with('#') {
         return;
     }
-    if url.contains("://") && !url.starts_with("file://") || url.starts_with("mailto:") {
-        cx.open_url(url);
+    if naar_buiten(url) {
+        return cx.open_url(url);
+    }
+    if url.contains("://") && !url.starts_with("file://") {
         return;
     }
     let deel = url.trim_start_matches("file://").split('#').next().unwrap_or_default();
     let pad = pad(deel, map);
     // Na deze klik: het venster is nu bezig en kan zichzelf niet bijwerken.
-    cx.defer(move |cx| {
-        if !super::open(&pad, cx) {
-            cx.open_with_system(&pad);
-        }
-    });
+    cx.defer(move |cx| super::open_pad(&pad, cx));
 }
 
 fn pad(tekst: &str, map: &Path) -> PathBuf {
@@ -113,4 +119,19 @@ pub fn ontcijfer(tekst: &str) -> String {
         }
     }
     String::from_utf8_lossy(&uit).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn alleen_web_en_mail_naar_buiten() {
+        for url in ["https://example.com", "HTTP://example.com", "mailto:a@example.com"] {
+            assert!(naar_buiten(url), "{url}");
+        }
+        for url in ["shortcuts://run-shortcut?name=x", "smb://server/map", "file:///a.command", "tel:112", "setup.command", "é"] {
+            assert!(!naar_buiten(url), "{url}");
+        }
+    }
 }

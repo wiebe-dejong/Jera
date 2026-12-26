@@ -9,10 +9,10 @@ Hoe Jera kan zien welke agents een sessie heeft en wat ze doen.
 
 ## Soorten
 
-| Soort | Ontstaat door | Bij mij |
+| Soort | Ontstaat door | Gezien |
 |---|---|---|
 | Subagent | De Agent-tool, met of zonder naam | 219 in een week, in 24 sessies (g) |
-| Teamlid | De Agent-tool met een naam, in een team | 17 in één sessie van `vydar-site` (g) |
+| Teamlid | De Agent-tool met een naam, in een team | 17 in één sessie (g) |
 | Achtergrondtaak | `jobs/`, een sessie zonder terminal | 3, de laatste uit juli (g). Niet gemeten |
 
 Een naam maakt nog geen teamlid (2026-11-15, (g)): drie agents in een sessie van Jera hebben `name` maar geen `teamName` en geen `color`, wel `finished: true`, en ontbreken in elk `config.json`. Herken een teamlid daarom aan `teamName` (en `taskKind: in_process_teammate`), niet aan `name`.
@@ -60,7 +60,7 @@ De status die Jera nu toont, klopt dus al met agents erbij. Agents geven extra i
 ## Koppelen aan een sessie in Jera
 
 - `sessions/<pid>.json` geeft het `sessionId`. Daaruit volgen de map `subagents/` en de teamnaam `session-<id8>`.
-- Een teammap blijft soms staan nadat de sessie is gestopt (g): `teams/eurekaweek/` is van maart. Controleer of `leadProcess.pid` nog draait.
+- Een teammap blijft soms staan nadat de sessie is gestopt (g): een teammap van maanden eerder stond er nog. Controleer of `leadProcess.pid` nog draait.
 
 ## Open
 

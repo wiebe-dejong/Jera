@@ -8,7 +8,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - (g) = gezien in bestaande bestanden van eerdere sessies, niet zelf uitgelokt.
 - (b) = gelezen in de bron van Codex, tag `rust-v0.154.0`.
 - (d) = uit de documentatie, niet gemeten.
-- Antigravity staat niet op deze Mac. Alles daarover is (d) of komt uit meldingen van gebruikers.
+- Antigravity is (d) of komt uit meldingen van gebruikers, waar geen meting met datum bij staat.
 
 ## Codex
 
@@ -34,7 +34,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
   - PermissionRequest loopt voordat het verzoek in beeld komt (b). Er is geen hook voor een vraag (b).
   - Elke hook krijgt `session_id`, `cwd`, `transcript_path` en `model` op stdin (b).
   - Ze staan in `~/.codex/hooks.json`, `<repo>/.codex/hooks.json` of `[hooks]` in `config.toml` (d).
-  - Een nieuwe of gewijzigde hook draait niet tot ik haar in Codex vertrouw ✓: bij de start kwam "Hooks need review" voor de hook van de PostHog-plugin.
+  - Een nieuwe of gewijzigde hook draait niet tot ik haar in Codex vertrouw ✓: bij de start kwam "Hooks need review" voor de hook van een plugin.
 - **`notify`** in `config.toml` vuurt alleen bij klaar (`agent-turn-complete`) (d).
 - **App-server:** `thread/status/changed` geeft `active` met `waitingOnApproval` of `waitingOnUserInput` (d). Een gewone `codex` heeft geen socket; dat werkt alleen met de daemon (`codex app-server daemon start`, experimenteel) (b).
 - **Na het sluiten** ✓ 0.180.0 (2026-12-24): draait de daemon in dezelfde versie, dan werkt hij door aan de beurt van een gesloten sessie. Met `--no-daemon` stopt de beurt mee; zo start Jera Codex.
@@ -52,7 +52,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - Het proces houdt zijn sessiebestand open: `lsof -p <pid>` toont het pad, met het sessie-id in de naam ✓.
 - `~/.codex/logs_2.sqlite`, tabel `logs`: `process_uuid` is `pid:<pid>:<uuid>`, met `thread_id` erbij ✓.
 - De keten is shell → `node …/bin/codex` → `codex` ✓: met de installatie via npm zit er een proces tussen de shell en Codex.
-- **Het id in de titel** ✓ 0.179.0 (2026-12-24): met `-c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'` staat het achteraan, afgekapt na 29 tekens: `Antwoord alleen met ja | hidde-harness | 01a2a8cf-9da8-78d3-ba9e-10ca8...`. Het staat er al voor de eerste opdracht, en wisselt meteen bij `/new`. Zo weet Jera welk gesprek in welke sessie loopt; het hele id staat in de naam van het sessiebestand, dat pas bij de eerste opdracht komt.
+- **Het id in de titel** ✓ 0.179.0 (2026-12-24): met `-c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'` staat het achteraan, afgekapt na 29 tekens: `Antwoord alleen met ja | webshop | 01a2a8cf-9da8-78d3-ba9e-10ca8...`. Het staat er al voor de eerste opdracht, en wisselt meteen bij `/new`. Zo weet Jera welk gesprek in welke sessie loopt; het hele id staat in de naam van het sessiebestand, dat pas bij de eerste opdracht komt.
 - **Open bestanden zijn niet genoeg** ✓ 0.179.0: na `/new` houdt het proces ook het vorige sessiebestand open, en dat van een subagent staat ernaast. De eerste regel van dat van een subagent heeft `source.subagent`, en in `session_id` het id van de hoofdsessie.
 
 ### Naam, model, oude sessies
@@ -60,7 +60,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - `~/.codex/state_5.sqlite`, tabel `threads` ✓: `id`, `cwd`, `name`, `title`, `model`, `reasoning_effort`, `source`, `rollout_path`, `updated_at`.
   - `name` is de naam: Codex bedenkt hem na de eerste opdracht ("Voer shell-commando uit") ✓, hoogstens 36 tekens (b), of ik zet hem met `/rename` (d).
   - `title` is de eerste opdracht, niet de naam ✓.
-  - `source` is `cli` voor een interactieve sessie ✓ en `exec` voor `codex exec` (g). Mijn 164 eerdere sessies zijn bijna allemaal `exec`, zonder naam (g).
+  - `source` is `cli` voor een interactieve sessie ✓ en `exec` voor `codex exec` (g). Eerdere sessies met `exec` hebben geen naam (g).
   - `model` en `reasoning_effort`: `gpt-6-astra`, `low` ✓. Het model staat ook per beurt in `turn_context` in het sessiebestand ✓.
 - `~/.codex/session_index.jsonl`: per naam een regel `{id, thread_name, updated_at}` ✓.
 - `codex resume <id of naam>` zet een sessie voort. ✓ 0.179.0: `codex --no-daemon -c … resume <id>` opent het hele gesprek en wacht; twee tegelijk in dezelfde map houden elk hun eigen gesprek.
@@ -99,7 +99,7 @@ Wat Jera van een Codex- of Antigravity-sessie kan zien, naast wat het van Claude
 - **`statusLine`-commando:** krijgt bij elke wijziging JSON met `conversation_id`, `conversation_title`, `cwd`, `model`, `agent_state`, `tool_confirmation_pending` en `subagents` (d). Het staat alleen in `~/.gemini/antigravity-cli/settings.json`: Jera zou dan mijn instellingen moeten wijzigen.
 - **Hooks:** SessionStart, PreToolUse, PostToolUse, PreInvocation, PostInvocation, Stop. Geen hook voor toestemming (d).
 - **Oude sessies:** `agy conversations list` (tekst, geen JSON); de gesprekken staan in `~/.gemini/antigravity-cli/conversations` (d).
-  - Gemeten op 2026-12-25: `~/.gemini/antigravity-cli/conversation_summaries.db`, tabel `conversation_summaries` ✓: `conversation_id`, `title`, `workspace_uris` (JSON met `file://`-links), `last_modified_time`, `parent_conversation_id`. Van mijn 347 gesprekken hebben er 20 een titel; de andere lijken van `agy -p` te zijn.
+  - Gemeten op 2026-12-25: `~/.gemini/antigravity-cli/conversation_summaries.db`, tabel `conversation_summaries` ✓: `conversation_id`, `title`, `workspace_uris` (JSON met `file://`-links), `last_modified_time`, `parent_conversation_id`. Maar een klein deel van de gesprekken heeft een titel; de andere lijken van `agy -p` te zijn.
   - De database staat in de stand WAL. Na netjes afsluiten is er geen `-wal`, en dan opent `sqlite3 -readonly` hem niet (fout 14); met `file:…?immutable=1` wel ✓.
 - **Poorten:** `ANTIGRAVITY_CONVERSATION_ID` in de omgeving van een commando, gemeten op 2026-12-24 met 1.6.1 (`poorten.md`).
 - **Artifacts:** bestanden in de map van het gesprek, gemeten op 2026-12-24 (`poorten.md`).

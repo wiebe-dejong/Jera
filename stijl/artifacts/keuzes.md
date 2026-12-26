@@ -1,8 +1,8 @@
 # Artifacts: keuzes
 
-Bord: https://claude.ai/artifact/Xm4bVWaqrXWznqnNye2KNM · bron: `keuzebord.html`
+Bron: `keuzebord.html`
 
-Stand na ronde 2 (2026-11-15): 0 open, 0 deels, 0 later, 2 vast.
+Stand na ronde 2 (2026-11-15): 0 open, 0 deels, 0 later, 2 vast. Gebouwd; de plek is daarna veranderd, zie Paneel in `SPEC.md` en `stijl/server/`.
 
 ## 01 Plek · D: In het paneel rechts
 

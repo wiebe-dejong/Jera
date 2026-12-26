@@ -64,7 +64,9 @@ OpenCode roept `renderer.setProgramStatus` aan in `packages/tui/src/context/prog
 - **Onthouden** ✓: na de keuze schreef OpenCode `~/.local/state/opencode/model.json`: `{"recent":[{"providerID":"opencode","modelID":"flint-v1.1-free"}],"favorite":[],"variant":{}}`. De volgende `opencode` begon met Flint 1.1 Free. Een `"model"` in `opencode.json` gaat daar voor (b); de keuze verandert `opencode.json` niet (d).
 - Per sessie staat het model in de database, kolom `model` van `session_v2`: `{"id":"flint-v1.1-free","providerID":"opencode"}` ✓.
 
-## Wat er verder is (niet gebouwd)
+## Wat er verder is
+
+Gebouwd zijn sindsdien, voor Gebo: oude sessies, voortzetten, poorten en artifacts.
 
 - **Sessies** ✓: in SQLite, `~/.local/share/opencode/opencode.db` (`opencode debug paths db`), tabel `session_v2` met onder meer `id`, `parent_id`, `title`, `directory`, `model`, `agent`, `time_busy`, `time_idle`, `idle_outcome` (`succeeded`, `failed`). 79 migraties: het schema verandert vaak. `opencode session list --format json` en `opencode session export <id>` (d).
 - **Voortzetten:** `opencode --session <id>` of `-c` voor de laatste (`opencode --help`) ✓; in de TUI `/sessions` of Ctrl+O (d).
@@ -78,9 +80,9 @@ OpenCode roept `renderer.setProgramStatus` aan in `packages/tui/src/context/prog
 
 ## Hoe Jera het gebruikt
 
-- **Status:** alleen de melding zonder `id`, zoals bij Antigravity (`zet_status` in `app/src/venster.rs`). Zolang er geen is, staat de sessie op idle. `osc7501.rs` laat de meldingen met `id` liggen, ook `clear` met `id`; de `clear` zonder `id` bij het afsluiten maakt de stand leeg, en dan staat de sessie op idle. Gemeten ✓: alle reeksen van de proef geven in `osc7501.rs` de stand uit de tabel hierboven (`osc7501::tests::opencode`).
-- **Naam:** `app/src/opencode.rs` haalt hem uit de titel `OC | <naam>`; `OpenCode` en een lege titel geven het woord `opencode`.
-- **Starten:** `opencode` via de shell; staat het er niet, dan toont de sessie hoe het te installeren is.
+- **Status:** alleen de melding zonder `id`, zoals bij Antigravity (`zet_status` in `app/src/venster/volgen.rs`). Zolang er geen is, staat de sessie op idle. `osc7501.rs` laat de meldingen met `id` liggen, ook `clear` met `id`; de `clear` zonder `id` bij het afsluiten maakt de stand leeg, en dan staat de sessie op idle. Gemeten ✓: alle reeksen van de proef geven in `osc7501.rs` de stand uit de tabel hierboven (`osc7501::tests::opencode`).
+- **Naam:** `app/src/gebo.rs` haalt hem uit de titel `Gebo | <naam>`; `Gebo` en een lege titel geven het woord `gebo`.
+- **Starten:** `gebo --standalone` via de shell, met `--session <id>` om verder te gaan. In het menu staat het alleen als Jera het vindt.
 
 ## De fork Gebo (2026-12-21)
 
@@ -106,7 +108,7 @@ Wat Jera van Claude Code en Codex wel ziet en van OpenCode nog niet, en hoe dat 
 
 - **De database** is te lezen zonder iets bij OpenCode te veranderen, maar het schema verandert vaak; Jera moet dan meegroeien.
 - **De server** geeft alles live, met het adres en wachtwoord uit `service.json`, maar dat is een API die Jera erbij moet leren.
-- **Een plugin** in `.opencode/plugins/` zou bij elke gebeurtenis iets kunnen wegschrijven, zoals het sessiebestand van Claude Code. Daar moet iets in de projectmap of de instellingen van Wiebe bij, en volgens de meting is het niet nodig.
+- **Een plugin** in `.opencode/plugins/` zou bij elke gebeurtenis iets kunnen wegschrijven, zoals het sessiebestand van Claude Code. Daar moet iets in de projectmap of de instellingen van de gebruiker bij, en volgens de meting is het niet nodig.
 - **Volgens de meting voegt een fork niets toe.** Status en naam komen uit de terminal. Met een zelfgekozen `--session ses_…` weet Jera welke sessie in de terminal draait, en dan staan oude sessies, agents en het model onder dat id in de database. Het enige wat anders is dan bij Claude Code: de processen van een sessie hangen onder de gedeelde server, dus de poorten vindt Jera via `OPENCODE_SESSION_ID` over alle processen van die server, niet via de pty.
 
 ## Bronnen
