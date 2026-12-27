@@ -597,16 +597,18 @@ fn update_over_een_bestand_dat_git_al_kent() {
 #[test]
 fn ophalen_ruimt_een_branch_in_de_weg_op() {
     let (werk, ander) = met_origin("botsing");
+    // een nieuwere git zet bij het ophalen ook origin/HEAD neer
+    let op_origin = || g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]).replace("HEAD\n", "");
     haal_op(&werk).unwrap();
     g(&ander, &["push", "-q", "origin", "--delete", "feat/a"]);
     g(&ander, &["push", "-q", "origin", "main:refs/heads/feat"]);
     haal_op(&werk).unwrap();
-    assert_eq!(g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]), "feat\nmain");
+    assert_eq!(op_origin(), "feat\nmain");
     // en andersom, via `update alles`
     g(&ander, &["push", "-q", "origin", "--delete", "feat"]);
     g(&ander, &["push", "-q", "origin", "main:refs/heads/feat/b"]);
     update_alles(&werk).unwrap();
-    assert_eq!(g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]), "feat/b\nmain");
+    assert_eq!(op_origin(), "feat/b\nmain");
     // een lokale branch gooit Jera niet weg
     g(&werk, &["branch", "-m", "feat/a", "feat"]);
     assert_eq!(checkout(&werk, "feat/b").unwrap_err().soort, Soort::Botsing);
