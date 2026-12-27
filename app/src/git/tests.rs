@@ -977,6 +977,40 @@ fn checkout_vanaf_een_losse_commit_met_een_kapotte_ref() {
 }
 
 #[test]
+fn geparkeerd_werk_blijft_bij_zijn_branch_naast_een_submodule() {
+    let map = met_submodule("sub-naam");
+    g(&map, &["switch", "-q", "-c", "x"]);
+    schrijf(&map, "a.txt", "van x\n");
+    g(&map, &["add", "a.txt"]);
+    schrijf(&map, "a.txt", "van x, verder\n");
+    schrijf(&map, "nieuw.txt", "n\n");
+    checkout(&map, "main").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), map.join("nieuw.txt").exists()), ("a\n".into(), false));
+    assert_eq!(stashes(&map), "On x: jera");
+    let r = lees(&map);
+    assert_eq!((branch(&r, "x").geparkeerd, branch(&r, "main").geparkeerd), (2, 0));
+    checkout(&map, "x").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), inhoud(&map, "nieuw.txt")), ("van x, verder\n".into(), "n\n".into()));
+    assert_eq!((g(&map, &["show", ":a.txt"]), stashes(&map)), ("van x".into(), String::new()));
+    weg(&map);
+}
+
+#[test]
+fn zonder_goede_naam_voor_de_stash_geen_checkout() {
+    let map = met_submodule("sub-naam-stuk");
+    g(&map, &["switch", "-q", "-c", "x"]);
+    schrijf(&map, "a.txt", "van x\n");
+    let objecten = map.join(".git/objects");
+    hook(&map, "reference-transaction", &format!("grep -q refs/stash && [ \"$1\" = committed ] && chmod -R a-w '{}'; exit 0", objecten.display()));
+    assert!(checkout(&map, "main").is_err());
+    g(&map, &["config", "core.hooksPath", "/dev/null"]);
+    assert!(std::process::Command::new("chmod").args(["-R", "u+w"]).arg(&objecten).status().unwrap().success());
+    assert_eq!((g(&map, &["branch", "--show-current"]), inhoud(&map, "a.txt")), ("x".into(), "van x\n".into()));
+    assert_eq!(stashes(&map), "");
+    weg(&map);
+}
+
+#[test]
 fn opnieuw_lezen_ziet_wat_er_veranderde() {
     let map = repo("lezer");
     let mut lezer = Lezer::default();

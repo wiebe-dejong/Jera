@@ -235,6 +235,24 @@ fn stashes(map: &Path) -> Result<Vec<(String, String)>, Fout> {
     Ok(lijst.lines().filter_map(|r| r.split_once(' ')).map(|(h, s)| (h.to_string(), s.to_string())).collect())
 }
 
+fn onder_branch(map: &Path, h: String, branch: &str) -> Result<String, Fout> {
+    let bericht = format!("On {branch}{PARKEER}");
+    if stashes(map)?.iter().any(|(s, b)| *s == h && *b == bericht) {
+        return Ok(h);
+    }
+    let ouders = git(map, &["rev-parse", &format!("{h}^@")])?;
+    let boom = format!("{h}^{{tree}}");
+    let mut args = vec!["-c", "user.name=git stash", "-c", "user.email=git@stash", "commit-tree", &boom, "-m", &bericht];
+    args.extend(ouders.lines().flat_map(|ouder| ["-p", ouder]));
+    let nieuw = git(map, &args)?;
+    logboek::noteer("git", &format!("stash {h} bewaard als {nieuw}"));
+    doe(map, &["stash", "store", "-q", "-m", &bericht, &nieuw])?;
+    if let Some(i) = stashes(map)?.iter().position(|(s, _)| *s == h) {
+        doe(map, &["stash", "drop", "-q", &format!("stash@{{{i}}}")])?;
+    }
+    Ok(nieuw)
+}
+
 fn hernoem_stash(map: &Path, h: &str, branch: &str) {
     let i = match stashes(map) {
         Ok(lijst) => lijst.iter().position(|(s, _)| s == h),
@@ -294,15 +312,9 @@ pub fn checkout(map: &Path, branch: &str) -> Uitkomst {
     let volgt = if hash_van(map, &format!("refs/heads/{branch}"))?.is_some() { None } else { Some(format!("{}/{branch}", met_remote(map)?)) };
     let voor = stash_kop(map)?;
     let parkeer = if gewijzigd { doe(map, &["stash", "push", "-q", "-u", "-m", "jera"]) } else { Ok(()) };
-    let mijn = match stash_kop(map) {
-        Ok(kop) => kop.filter(|h| Some(h) != voor.as_ref()),
-        Err(fout) => {
-            draai::noteer("stash na parkeren", &fout);
-            None
-        }
-    };
+    let mijn = stash_kop(map).map(|kop| kop.filter(|h| Some(h) != voor.as_ref()));
     if let Err(fout) = parkeer {
-        if let Some(h) = mijn {
+        if let Ok(Some(h)) = mijn {
             match wijzigingen(map) {
                 Ok(lijst) if lijst.is_empty() => zet_terug(map, &h, nu)?,
                 Ok(_) => hernoem_stash(map, &h, nu),
@@ -311,6 +323,16 @@ pub fn checkout(map: &Path, branch: &str) -> Uitkomst {
         }
         return Err(fout);
     }
+    let mijn = match mijn? {
+        Some(h) => match onder_branch(map, h.clone(), nu) {
+            Ok(h) => Some(h),
+            Err(fout) => {
+                zet_terug(map, &h, nu)?;
+                return Err(fout);
+            }
+        },
+        None => None,
+    };
     let wissel = match &volgt {
         None => doe(map, &["switch", "-q", "--no-guess", "--no-overwrite-ignore", branch]),
         Some(daar) => doe(map, &["switch", "-q", "--no-overwrite-ignore", "-c", branch, "--track", daar]),

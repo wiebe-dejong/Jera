@@ -15,6 +15,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 - Bringing a session back from the remote stops with an error when Claude's memory could not be copied, so you can try again.
 - Programs are found when `.zshrc` or another startup file of your shell starts a background job.
 - Git: when git cannot be read, Jera says so. Before, a failed read could look like an empty repository, or like parked changes that were put back.
+- Git: in a repository with a submodule, changes parked on one branch could come back on another. They now stay with their own branch.
 
 ## [0.6.0] - 2026-12-27
 
