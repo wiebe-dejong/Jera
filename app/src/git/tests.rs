@@ -926,6 +926,36 @@ fn update_ziet_een_eigen_bestand_met_een_spatie_vooraan() {
     weg(&werk);
 }
 
+fn met_submodule(naam: &str) -> std::path::PathBuf {
+    let (map, _) = met_origin(naam);
+    let bron = map.with_extension("git");
+    g(&map, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", bron.to_str().unwrap(), "deel"]);
+    g(&map, &["commit", "-q", "-m", "deel"]);
+    map
+}
+
+#[test]
+fn terugzetten_naast_een_kapotte_submodule() {
+    let map = met_submodule("sub-stuk");
+    schrijf(&map, "a.txt", "wip\n");
+    g(&map, &["stash", "push", "-q", "-m", "jera"]);
+    let _ = stuk(&map, ".git/modules/deel/index");
+    lees(&map);
+    haal_terug(&map, "main").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("wip\n".into(), String::new()));
+
+    g(&map, &["checkout", "-q", "a.txt"]);
+    let _ = std::fs::remove_file(map.join(".git/modules/deel/index"));
+    g(&map, &["-C", "deel", "reset", "-q"]);
+    schrijf(&map, "a.txt", "weer wip\n");
+    g(&map, &["stash", "push", "-q", "-m", "jera"]);
+    commit_op(&map, "main", "a.txt", "ander\n");
+    let _ = stuk(&map, ".git/modules/deel/index");
+    assert_eq!(haal_terug(&map, "main").unwrap_err().soort, Soort::ConflictBewaard);
+    assert_eq!(stashes(&map), "On main: jera conflict");
+    weg(&map);
+}
+
 #[test]
 fn opnieuw_lezen_ziet_wat_er_veranderde() {
     let map = repo("lezer");

@@ -256,7 +256,7 @@ fn zet_terug(map: &Path, h: &str, branch: &str) -> Uitkomst {
         let args: &[&str] = if index { &["stash", "pop", "-q", "--index", &plek] } else { &["stash", "pop", "-q", &plek] };
         doe(map, args)
     };
-    let stand = || git(map, &["status", "--porcelain", "-uall"]);
+    let stand = || git(map, &["status", "--porcelain", "-uall", "--ignore-submodules=dirty"]);
     let voor = stand()?;
     let mut uitkomst = pop(true);
     if uitkomst.as_ref().is_err_and(|f| f.melding.contains("without --index")) {
