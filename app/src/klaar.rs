@@ -1,12 +1,9 @@
 use std::{
-    io::Read,
-    os::unix::process::CommandExt,
-    process::{Command, Stdio},
-    sync::{PoisonError, RwLock, mpsc},
-    time::{Duration, Instant},
+    sync::{PoisonError, RwLock},
+    time::Duration,
 };
 
-use crate::programma;
+use crate::programma::{self, shell, vraag_shell};
 
 pub const INSTALLEER_CLAUDE: &str = "curl -fsSL https://claude.ai/install.sh | bash";
 
@@ -63,7 +60,7 @@ pub fn lees(vorig: Option<Klaar>) -> Klaar {
         programma::lees_path();
         (er, rest) = zoek();
         let vragen: String = rest.iter().map(|naam| format!("type {naam} >/dev/null 2>&1 && echo {naam}; ")).collect();
-        match vraag_shell(&vragen, WACHT) {
+        match vraag_shell(shell(), &vragen, WACHT) {
             Some(antwoord) => er.extend(rest.into_iter().filter(|naam| antwoord.lines().any(|regel| regel == *naam))),
             None => beantwoord = false,
         }
@@ -78,7 +75,7 @@ pub fn lees(vorig: Option<Klaar>) -> Klaar {
     }
     let login = match claude {
         Stand::Er if vorig.is_some_and(|vorig| vorig.login == Stand::Er) => Stand::Er,
-        Stand::Er => vraag_shell(&format!("{CLAUDE_IN_PATH}claude auth status 2>/dev/null"), WACHT)
+        Stand::Er => vraag_shell(shell(), &format!("{CLAUDE_IN_PATH}claude auth status 2>/dev/null"), WACHT)
             .map_or(Stand::Onbekend, |antwoord| login_uit(&antwoord)),
         _ => Stand::Onbekend,
     };
@@ -93,49 +90,6 @@ fn login_uit(antwoord: &str) -> Stand {
         Some(false) => Stand::Ontbreekt,
         None => Stand::Onbekend,
     }
-}
-
-fn vraag_shell(commando: &str, wacht: Duration) -> Option<String> {
-    const MERK: &str = "__jera_klaar__";
-    let mut shell = Command::new(programma::shell());
-    shell
-        .args(["-ilc", &format!("echo {MERK}; {commando}\necho {MERK}")])
-        .current_dir(crate::thuis())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    unsafe {
-        shell.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let mut kind = shell.spawn().ok()?;
-    let mut uitvoer = kind.stdout.take()?;
-    let (stuur, ontvang) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut deel = [0; 4096];
-        while let Ok(n @ 1..) = uitvoer.read(&mut deel) {
-            if stuur.send(deel[..n].to_vec()).is_err() {
-                break;
-            }
-        }
-    });
-    let einde = Instant::now() + wacht;
-    let mut bytes = Vec::new();
-    let antwoord = loop {
-        let tekst = String::from_utf8_lossy(&bytes);
-        if tekst.matches(MERK).count() > 1 {
-            break tekst.split(MERK).nth(1).map(|tekst| tekst.trim().to_string());
-        }
-        match ontvang.recv_timeout(einde.saturating_duration_since(Instant::now())) {
-            Ok(deel) => bytes.extend(deel),
-            Err(_) => break None,
-        }
-    };
-    unsafe { libc::kill(-(kind.id() as i32), libc::SIGKILL) };
-    let _ = kind.wait();
-    antwoord
 }
 
 #[cfg(test)]
@@ -153,9 +107,9 @@ mod tests {
 
     #[test]
     fn shell_antwoordt_of_wordt_gestopt() {
-        assert_eq!(vraag_shell("type ls >/dev/null 2>&1 && echo ls; type bestaat-niet >/dev/null 2>&1 && echo fout", WACHT).as_deref(), Some("ls"));
-        let begin = Instant::now();
-        assert_eq!(vraag_shell("sleep 30", Duration::from_secs(1)), None);
+        assert_eq!(vraag_shell(shell(), "type ls >/dev/null 2>&1 && echo ls; type bestaat-niet >/dev/null 2>&1 && echo fout", WACHT).as_deref(), Some("ls"));
+        let begin = std::time::Instant::now();
+        assert_eq!(vraag_shell(shell(), "sleep 30", Duration::from_secs(1)), None);
         assert!(begin.elapsed() < Duration::from_secs(5));
     }
 

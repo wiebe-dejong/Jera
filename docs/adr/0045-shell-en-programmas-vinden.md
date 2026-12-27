@@ -15,9 +15,11 @@ Een app uit Finder krijgt een kaal PATH, en gebruikers stellen programma's en sl
 - **Niet op de main thread** (`klaar.rs`, `lees`; `programma.rs`, `lees_path`): dit kan seconden duren. Wat niet te controleren is, telt niet als ontbrekend.
 - **Opnieuw vragen met `type`** (`klaar.rs`, `lees`): vindt Jera een programma niet, dan is er misschien net iets in het PATH bij gekomen, of is het een functie of alias.
 - **Login via de shell** (`klaar.rs`, `lees`): `claude auth status` loopt via de shell, want daar kan ook een sleutel staan. Een versie die het commando niet kent, zegt niets; dan is de login onbekend.
-- **Twee merken om het antwoord** (`klaar.rs`, `vraag_shell`; `programma.rs`, `path_van`): een rc-bestand kan zelf ook iets printen, dus alleen de tekst tussen de merken telt.
-- **Een eigen sessie voor de shell** (`klaar.rs`, `vraag_shell`): door `setsid` vraagt niets erin iets aan de terminal waaruit Jera startte, en stopt straks alles tegelijk. `setsid` mag tussen fork en exec.
-- **De hele groep stoppen** (`klaar.rs`, `vraag_shell`): `kill` op het negatieve pid is veilig omdat `kind` nog niet is opgehaald. Het nummer is dan nog van zijn eigen groep.
+- **Eén vraag aan de shell** (`programma.rs`, `vraag_shell`): het PATH, de map van Claude Code en wat er in `klaar.rs` nagekeken wordt gaan langs dezelfde functie. Ze start in de thuismap, zoals een nieuwe terminal, en wacht nooit langer dan de grens die ze meekrijgt.
+- **Twee merken om het antwoord** (`programma.rs`, `vraag_shell`): een rc-bestand kan zelf ook iets printen, dus alleen de tekst tussen de merken telt.
+- **Stoppen bij het tweede merk** (`programma.rs`, `vraag_shell`): Jera leest niet tot het einde van de uitvoer, omdat een achtergrondtaak uit een rc-bestand die kan openhouden.
+- **Een eigen sessie voor de shell** (`programma.rs`, `vraag_shell`): door `setsid` vraagt niets erin iets aan de terminal waaruit Jera startte, en stopt straks alles tegelijk. `setsid` mag tussen fork en exec; iets anders hoort daar niet.
+- **De hele groep stoppen** (`programma.rs`, `vraag_shell`): `kill` op het negatieve pid is veilig omdat `kind` nog niet is opgehaald. Het nummer is dan nog van zijn eigen groep.
 - **`getpwuid`** (`programma.rs`, `shell`): het antwoord wordt gelezen voor een andere aanroep het kan overschrijven.
 
 ## Gevolgen
