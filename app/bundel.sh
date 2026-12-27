@@ -16,11 +16,12 @@ case "${JERA_NOTARIS:+aan} $wie" in
 esac
 
 if [ -z "$JERA_BIN" ]; then
+  cargo="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
   kort="--remap-path-prefix=$HOME=~"
   if [ -n "$RUSTFLAGS" ]; then
-    RUSTFLAGS="$RUSTFLAGS $kort" ~/.cargo/bin/cargo build --release
+    RUSTFLAGS="$RUSTFLAGS $kort" "$cargo" build --release
   else
-    ~/.cargo/bin/cargo build --release --config "build.rustflags=['$kort']"
+    "$cargo" build --release --config "build.rustflags=['$kort']"
   fi
 fi
 versie="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"

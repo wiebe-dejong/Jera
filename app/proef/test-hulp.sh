@@ -1,5 +1,6 @@
 proef="$(cd "$(dirname "$0")" && pwd)"
 app_map="$(dirname "$proef")"
+cargo="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
 tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/jera-proef.XXXXXX")" && pwd -P)"
 web="$tmp/web"
 releases="$web/repos/wiebe-dejong/Jera/releases"
@@ -37,7 +38,7 @@ klaar() {
 noemt() { env -i HOME="$thuis" "$1/Contents/MacOS/Jera" --version 2>&1; }
 
 bouw() {
-  ~/.cargo/bin/cargo build -q --manifest-path "$app_map/Cargo.toml" --features updateproef,schermafdruk || exit 1
+  "$cargo" build -q --manifest-path "$app_map/Cargo.toml" --features updateproef,schermafdruk || exit 1
   cp "$app_map/target/debug/jera" "$tmp/bouw/jera"
   strip -x "$tmp/bouw/jera" 2>/dev/null
   codesign --force --sign - "$tmp/bouw/jera" 2>/dev/null

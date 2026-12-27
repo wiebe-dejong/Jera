@@ -125,7 +125,7 @@ fn main() {
 }
 EINDE
 { printf '[package]\nname = "jera"\nversion = "0.5.10"\nedition = "2024"\n[workspace]\n[dependencies]\n'; grep '^self_update' "$app_map/Cargo.toml"; } > "$app_map/target/proef-0510/Cargo.toml"
-~/.cargo/bin/cargo build -q --offline --manifest-path "$app_map/target/proef-0510/Cargo.toml" || stop "0.5.10 bouwt niet"
+"$cargo" build -q --offline --manifest-path "$app_map/target/proef-0510/Cargo.toml" || stop "0.5.10 bouwt niet"
 vers
 cp "$app_map/target/proef-0510/target/debug/jera" "$app/Contents/MacOS/Jera"
 rm "$app/Contents/Resources/proefversie"; codesign --force --sign - "$app" 2>/dev/null
