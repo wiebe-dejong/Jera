@@ -411,7 +411,9 @@ f=$(foto) && git update-ref refs/jera/terug $f && echo $f && git rev-parse HEAD 
     )?;
     let project = format!("{pc}:{}/", weg.project_daar());
     kopieer(&["--exclude=/memory"], std::slice::from_ref(&project), &format!("{}/", weg.project.display()))?;
-    haal_geheugen(&format!("{project}memory/"), &weg.project.join("memory"));
+    if heeft_geheugen(Some(pc), &weg.project_daar())? {
+        haal_geheugen(&format!("{project}memory/"), &weg.project.join("memory"))?;
+    }
     let branch = verwerk(weg, foto, kop, branch)?;
 
     bewaar(&self::weg().into_iter().filter(|w| w.daar != weg.daar).collect::<Vec<_>>())?;
@@ -422,35 +424,36 @@ f=$(foto) && git update-ref refs/jera/terug $f && echo $f && git rev-parse HEAD 
     Ok(Terug { id: id.into(), branch })
 }
 
-fn haal_geheugen(van: &str, map: &Path) {
+fn heeft_geheugen(pc: Option<&str>, project: &str) -> Result<bool, String> {
+    let uit = script(pc, Path::new("/"), &format!("cd && if [ -d {} ]; then echo ja; fi", q(&format!("{project}/memory"))))?;
+    Ok(uit == "ja")
+}
+
+fn haal_geheugen(van: &str, map: &Path) -> Result<(), String> {
     let tijdelijk = map.join(".laptop");
-    let klaar = std::fs::create_dir_all(&tijdelijk)
-        .map_err(|e| e.to_string())
-        .and_then(|_| kopieer(&[], &[van.to_string()], &format!("{}/", tijdelijk.display())))
-        .and_then(|_| kopieer(&["--update", "--exclude=/MEMORY.md"], &[format!("{}/", tijdelijk.display())], &format!("{}/", map.display())));
-    if klaar.is_ok() {
-        let hier = match std::fs::read_to_string(map.join("MEMORY.md")) {
-            Ok(tekst) => tekst,
-            Err(fout) if fout.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(fout) => {
-                noteer("geheugen lezen", Err::<(), _>(fout));
-                let _ = std::fs::remove_dir_all(tijdelijk);
-                return;
-            }
-        };
-        let doel = |regel: &str| regel.split_once("](").and_then(|(_, r)| r.split_once(')')).map(|(d, _)| format!("]({d})"));
-        let nieuw: Vec<String> = std::fs::read_to_string(tijdelijk.join("MEMORY.md")).unwrap_or_default()
-            .lines()
-            .filter(|r| doel(r).is_some_and(|d| !hier.contains(&d)))
-            .map(str::to_string)
-            .collect();
-        if !nieuw.is_empty() {
-            let alles = format!("{}\n{}\n", hier.trim_end(), nieuw.join("\n"));
-            noteer("geheugen bewaren", opslag::schrijf(&map.join("MEMORY.md"), alles.trim_start().as_bytes()));
-        }
-    }
-    noteer("geheugen terughalen", klaar);
+    let klaar = voeg_geheugen_toe(van, &tijdelijk, map);
     let _ = std::fs::remove_dir_all(tijdelijk);
+    klaar
+}
+
+fn voeg_geheugen_toe(van: &str, tijdelijk: &Path, map: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(tijdelijk).map_err(|e| e.to_string())?;
+    kopieer(&[], &[van.to_string()], &format!("{}/", tijdelijk.display()))?;
+    kopieer(&["--update", "--exclude=/MEMORY.md"], &[format!("{}/", tijdelijk.display())], &format!("{}/", map.display()))?;
+    let lijst = map.join("MEMORY.md");
+    let fout = |pad: &Path, e: std::io::Error| format!("{}: {e}", pad.display());
+    let lees = |pad: &Path| match std::fs::read_to_string(pad) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        uit => uit.map_err(|e| fout(pad, e)),
+    };
+    let (hier, daar) = (lees(&lijst)?, lees(&tijdelijk.join("MEMORY.md"))?);
+    let doel = |regel: &str| regel.split_once("](").and_then(|(_, r)| r.split_once(')')).map(|(d, _)| format!("]({d})"));
+    let nieuw: Vec<&str> = daar.lines().filter(|r| doel(r).is_some_and(|d| !hier.contains(&d))).collect();
+    if nieuw.is_empty() {
+        return Ok(());
+    }
+    let alles = format!("{}\n{}\n", hier.trim_end(), nieuw.join("\n"));
+    opslag::schrijf(&lijst, alles.trim_start().as_bytes()).map_err(|e| fout(&lijst, e))
 }
 
 fn verwerk(weg: &Weg, foto: &str, kop: &str, branch: &str) -> Result<Option<String>, String> {
@@ -658,5 +661,34 @@ echo a2 > a; echo nieuw > nieuw; rm weg; echo geheim > .env; mkdir uit sub; echo
         assert_eq!(git(&p.laptop, &["status", "--porcelain"]).unwrap(), "M a\n D weg\n?? nieuw");
         assert_eq!(git(&p.laptop, &["branch", "--format=%(refname:short)"]).unwrap(), "main");
         assert!(p.laptop.join("uit/y").exists());
+    }
+
+    #[test]
+    fn geheugen_dat_niet_terugkomt_is_een_fout() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = proef("geheugen");
+        let (daar, hier) = (p._map.join("daar"), p._map.join("memory"));
+        let van = format!("{}/memory/", daar.display());
+        let project = daar.display().to_string();
+        assert_eq!(heeft_geheugen(None, &project), Ok(false));
+        assert!(haal_geheugen(&van, &hier).is_err());
+        assert!(!hier.join(".laptop").exists());
+
+        std::fs::create_dir_all(daar.join("memory")).unwrap();
+        std::fs::write(daar.join("memory/MEMORY.md"), "- [A](a.md) daar\n- [B](b.md)\n").unwrap();
+        std::fs::write(daar.join("memory/b.md"), "b").unwrap();
+        assert_eq!(heeft_geheugen(None, &project), Ok(true));
+        let lijst = hier.join("MEMORY.md");
+        std::fs::write(&lijst, "- [A](a.md) hier\n").unwrap();
+        for rechten in [0o000, 0o400] {
+            std::fs::set_permissions(&lijst, std::fs::Permissions::from_mode(rechten)).unwrap();
+            assert!(haal_geheugen(&van, &hier).is_err(), "{rechten:o}");
+            assert!(!hier.join(".laptop").exists());
+        }
+        std::fs::set_permissions(&lijst, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(haal_geheugen(&van, &hier), Ok(()));
+        assert_eq!(std::fs::read_to_string(&lijst).unwrap(), "- [A](a.md) hier\n- [B](b.md)\n");
+        assert_eq!(std::fs::read_to_string(hier.join("b.md")).unwrap(), "b");
+        assert!(!hier.join(".laptop").exists());
     }
 }
