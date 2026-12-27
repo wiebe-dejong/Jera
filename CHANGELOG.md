@@ -2,6 +2,12 @@
 
 What changed in Jera, per version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.1] - Unreleased
+
+### Changed
+
+- Notifications name the session, next to the project. With several sessions, each has its own line.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

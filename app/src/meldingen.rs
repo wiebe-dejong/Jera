@@ -1,5 +1,5 @@
 //! Meldingen van macOS als een sessie op mij wacht en Jera niet vooraan staat. In een melding staan
-//! het project en de staat, nooit iets uit het gesprek.
+//! het project, de naam van de sessie en de staat, verder niets uit het gesprek.
 //!
 //! `Volger` beslist wat er te melden is en weet niets van macOS; `macos` brengt het over. Dat kan
 //! alleen in een app-bundel: daarbuiten stopt macOS het programma. Dan is er niets te zien, en een
@@ -184,6 +184,8 @@ pub fn ruim_op() {
 pub struct Zicht {
     pub id: usize,
     pub project: String,
+    /// De naam in de sessielijst.
+    pub sessie: String,
     pub status: Status,
     /// De sessie is voorbij haar start. Een teruggezette sessie meldt daarvoor niets.
     pub opgestart: bool,
@@ -221,6 +223,7 @@ enum Reden {
 struct Kijk {
     status: Status,
     project: String,
+    sessie: String,
     opgestart: bool,
     /// Teruggezet bij de start van Jera, en nog niet opgestart.
     hersteld: bool,
@@ -257,6 +260,7 @@ impl Volger {
             let kijk = self.sessies.entry(z.id).or_insert_with(|| Kijk {
                 status: Status::Idle,
                 project: String::new(),
+                sessie: String::new(),
                 opgestart: false,
                 hersteld: eerste,
                 reden: None,
@@ -266,6 +270,7 @@ impl Volger {
                 laatst: None,
             });
             kijk.project.clone_from(&z.project);
+            kijk.sessie.clone_from(&z.sessie);
             let reden = match z.status {
                 Status::Antwoord | Status::Toestemming => Some(Reden::Wacht),
                 Status::Bezig => None,
@@ -349,7 +354,8 @@ fn wil(keuze: Keuze, reden: Reden) -> bool {
     }
 }
 
-/// Eén sessie: haar project en haar staat. Meer: de projecten, en hoeveel er wachten en klaar zijn.
+/// Het project als titel, en per sessie een regel met haar naam en staat. Bij meer projecten staat
+/// het project ook in de regel. Een sessie zonder eigen naam heet naar haar project: dan één keer.
 fn bericht<'a>(sleutel: String, stil: bool, sessies: impl Iterator<Item = &'a Kijk>) -> Bericht {
     let sessies: Vec<&Kijk> = sessies.collect();
     let woord = |k: &Kijk| match k.reden {
@@ -366,16 +372,15 @@ fn bericht<'a>(sleutel: String, stil: bool, sessies: impl Iterator<Item = &'a Ki
         0..=3 => projecten.join(", "),
         n => format!("{n} {}", t("projecten", "projects")),
     };
-    let tekst = match &sessies[..] {
-        [een] => woord(een).to_string(),
-        _ => {
-            let wachten = sessies.iter().filter(|k| k.reden == Some(Reden::Wacht)).count();
-            let delen = [(wachten, t("wachten", "waiting"), t("wacht", "waiting")), (sessies.len() - wachten, t("klaar", "finished"), t("klaar", "finished"))];
-            let delen: Vec<String> =
-                delen.iter().filter(|(n, ..)| *n > 0).map(|(n, meer, een)| format!("{n} {}", if *n == 1 { een } else { meer })).collect();
-            delen.join(", ")
+    let regel = |k: &&Kijk| {
+        let eigen = k.sessie != k.project;
+        match (projecten.len() > 1, eigen) {
+            (true, true) => format!("{} · {}: {}", k.project, k.sessie, woord(k)),
+            (false, false) => woord(k).to_string(),
+            _ => format!("{}: {}", k.sessie, woord(k)),
         }
     };
+    let tekst = sessies.iter().map(regel).collect::<Vec<_>>().join("\n");
     Bericht { sleutel, titel, tekst, stil }
 }
 
@@ -534,7 +539,7 @@ mod tests {
     }
 
     fn zicht(id: usize, project: &str, status: Status, opgestart: bool) -> Zicht {
-        Zicht { id, project: project.into(), status, opgestart, bekeken: false }
+        Zicht { id, project: project.into(), sessie: format!("s{id}"), status, opgestart, bekeken: false }
     }
 
     /// Sessies die bij de start terugkwamen en nu rustig zijn.
@@ -575,11 +580,11 @@ mod tests {
     fn een_melding_per_keer_wachten() {
         let mut p = proef(&["orbit"]);
         assert_eq!(p.zet(0, Status::Bezig).duurt(60), []);
-        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(600)), ["orbit: wacht op toestemming"]);
+        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(600)), ["orbit: s0: wacht op toestemming"]);
         assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(5)), ["-"]);
-        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: s0: wacht op antwoord"]);
         // Een andere vraag in dezelfde keer verandert alleen de tekst.
-        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(5)), ["~orbit: wacht op toestemming"]);
+        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(5)), ["~orbit: s0: wacht op toestemming"]);
         // De sessie stopt.
         p.zichten.clear();
         assert_eq!(teksten(&p.duurt(5)), ["-"]);
@@ -593,7 +598,7 @@ mod tests {
         // Wat ik zag, komt niet alsnog als ik wegga; wat daarna komt wel.
         p.vooraan = false;
         assert_eq!(p.duurt(60), []);
-        assert_eq!(teksten(&p.zet(1, Status::Antwoord).duurt(5)), ["harbor: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(1, Status::Antwoord).duurt(5)), ["harbor: s1: wacht op antwoord"]);
         // Jera naar voren laat hem staan; de sessie kiezen haalt hem weg.
         p.vooraan = true;
         assert_eq!(p.duurt(5), []);
@@ -608,17 +613,27 @@ mod tests {
         assert_eq!(p.duurt(1), []);
         p.zet(1, Status::Toestemming).zet(2, Status::Antwoord);
         let doen = p.duurt(5);
-        assert_eq!(teksten(&doen), ["orbit, harbor: 3 wachten"]);
+        assert_eq!(teksten(&doen), ["orbit, harbor: orbit · s0: wacht op antwoord\nharbor · s1: wacht op toestemming\norbit · s2: wacht op antwoord"]);
         let [Doe::Toon(bericht)] = &doen[..] else { panic!() };
         // De klik gaat naar wie op toestemming wacht.
         assert_eq!(p.volger.sessie(&bericht.sleutel), Some(1));
-        assert_eq!(teksten(&p.zet(1, Status::Bezig).duurt(3)), ["~orbit: 2 wachten"]);
-        assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(3)), ["~orbit: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(1, Status::Bezig).duurt(3)), ["~orbit: s0: wacht op antwoord\ns2: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(3)), ["~orbit: s2: wacht op antwoord"]);
         assert_eq!(p.volger.sessie(&bericht.sleutel), Some(2));
         // Later is het een eigen melding.
-        assert_eq!(teksten(&p.zet(3, Status::Antwoord).duurt(3)), ["tide: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(3, Status::Antwoord).duurt(3)), ["tide: s3: wacht op antwoord"]);
         assert_eq!(teksten(&p.zet(2, Status::Bezig).duurt(3)), ["-"]);
         assert_eq!(p.volger.sessie(&bericht.sleutel), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn zonder_eigen_naam_staat_het_project_er_een_keer() {
+        let mut p = proef(&["orbit", "harbor"]);
+        p.zichten[0].sessie = "orbit".into();
+        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: wacht op antwoord"]);
+        p.zet(0, Status::Bezig).duurt(60);
+        p.zet(0, Status::Antwoord).zet(1, Status::Antwoord);
+        assert_eq!(teksten(&p.duurt(5)), ["orbit, harbor: orbit: wacht op antwoord\nharbor · s1: wacht op antwoord"]);
     }
 
     #[::core::prelude::v1::test]
@@ -657,10 +672,10 @@ mod tests {
         p.zichten[0] = zicht(0, "orbit", Status::Idle, true);
         assert_eq!(p.duurt(5), []);
         p.zet(0, Status::Bezig).duurt(5);
-        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: s0: wacht op antwoord"]);
         // Een sessie die ik nu start en die meteen iets vraagt, ook.
         p.zichten.push(zicht(20, "tide", Status::Toestemming, false));
-        assert_eq!(teksten(&p.duurt(5)), ["tide: wacht op toestemming"]);
+        assert_eq!(teksten(&p.duurt(5)), ["tide: s20: wacht op toestemming"]);
     }
 
     #[::core::prelude::v1::test]
@@ -672,10 +687,10 @@ mod tests {
         p.keuze = Keuze::OokKlaar;
         assert_eq!(p.duurt(60), []);
         p.zet(0, Status::Bezig).duurt(5);
-        assert_eq!(teksten(&p.zet(0, Status::NetKlaar).duurt(60)), ["orbit: klaar"]);
+        assert_eq!(teksten(&p.zet(0, Status::NetKlaar).duurt(60)), ["orbit: s0: klaar"]);
         // De gekozen sessie wordt idle in plaats van net klaar.
         assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(60)), ["-"]);
-        assert_eq!(teksten(&p.zet(0, Status::Idle).duurt(60)), ["orbit: klaar"]);
+        assert_eq!(teksten(&p.zet(0, Status::Idle).duurt(60)), ["orbit: s0: klaar"]);
         // Uit haalt weg wat er staat, en meldt niets.
         p.keuze = Keuze::Uit;
         assert_eq!(teksten(&p.duurt(5)), ["-"]);
