@@ -282,8 +282,7 @@ pub fn draai(mut cmd: Command, loop_: Loop) -> Result<Uit, Fout> {
 }
 
 fn commando(map: &Path) -> Result<Command, Fout> {
-    let proef_zonder = cfg!(feature = "schermafdruk") && crate::thuis().join(".proef/zonder-git").exists();
-    if proef_zonder || programma::vind("git").is_none() {
+    if programma::vind("git").is_none() {
         return Err(Fout::new(Soort::GeenGit, ""));
     }
     let mut cmd = programma::git();

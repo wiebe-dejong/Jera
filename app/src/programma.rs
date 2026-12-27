@@ -110,6 +110,10 @@ fn uitvoerbaar(pad: &Path) -> bool {
 }
 
 pub fn vind(naam: &str) -> Option<PathBuf> {
+    #[cfg(feature = "schermafdruk")]
+    if naam == "git" && crate::thuis().join(".proef/zonder-git").exists() {
+        return None;
+    }
     if naam == "git" {
         return git_pad();
     }

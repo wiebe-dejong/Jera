@@ -45,10 +45,6 @@ pub fn vluchtig() -> Vec<&'static str> {
 }
 
 fn vind(naam: &str) -> bool {
-    #[cfg(feature = "schermafdruk")]
-    if naam == "git" && crate::thuis().join(".proef/zonder-git").exists() {
-        return false;
-    }
     programma::vind(naam).is_some()
 }
 

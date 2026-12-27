@@ -8,6 +8,7 @@
 
 - **De nagespeelde claude** (`bin/claude`): schrijft hetzelfde sessiebestand en gesprek als Claude Code (`research/sessies.md`) en speelt een scenario, een lijst stappen uit `~/.proef/scenario/<naam>.json`. Welk scenario een sessie krijgt, staat per start op de eerste regel van `~/.proef/rij`; is die leeg, dan wacht de sessie op een opdracht. Een stap is een object met een of meer van: `wacht` (seconden), `stand` (`busy`, `idle`, `permission` of `question`), `titel` (tekst), `druk` (tekst, ANSI mag), `typ` (tekst, teken voor teken), `toets: true` (wacht op een toets; Enter gaat door) en `wis: true` (leeg scherm).
 - **Bestanden die een storing naspelen** (`bin/claude`, `bin/gh`): claude is uitgelogd zolang `~/.proef/uitgelogd` bestaat, gh is niet ingelogd zolang `~/.proef/gh-uit` bestaat en kapot zolang `~/.proef/gh-stuk` bestaat.
+- **Een Mac zonder git** (`programma.rs`, `vind`; `lege-mac.sh`): zolang `~/.proef/zonder-git` bestaat, vindt een build met `schermafdruk` geen git. Dat staat alleen in `vind`, zodat heel Jera hetzelfde ziet.
 - **Installeren haalt niets op** (`maak.sh`): de knop Installeren draait `curl … | bash`; in een proef is `curl` daarom nagespeeld.
 - **Een schone omgeving** (`start.sh`): Jera start zoals een app uit Finder; alleen variabelen die met `JERA_` beginnen gaan mee.
 - **Eerst de gegevensmap controleren** (`meet.sh`, `film/maak.sh`): een build die de proefmap niet kent, zou bij de echte gegevens komen. Noemt `--gegevens` niet de proefmap, dan start hij niet.
