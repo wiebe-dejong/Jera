@@ -84,7 +84,7 @@ pub fn met_origin(naam: &str) -> (PathBuf, PathBuf) {
     let ander = werk.with_extension("ander");
     let _ = std::fs::remove_dir_all(&origin);
     let _ = std::fs::remove_dir_all(&ander);
-    g(&werk, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+    g(&werk, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
     g(&werk, &["remote", "add", "origin", origin.to_str().unwrap()]);
     g(&werk, &["branch", "feat/a"]);
     g(&werk, &["push", "-q", "origin", "main", "feat/a"]);

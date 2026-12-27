@@ -821,7 +821,7 @@ fn staten_van_een_map() {
     assert_eq!(lees(&map).ongeboren.unwrap().1, 1);
     // een kale repo is geen map zonder repo
     let bare = map.join("bare.git");
-    g(&map, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    g(&map, &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
     assert!(Lezer::default().lees(&bare, DIEP).is_err());
     assert!(Lezer::default().lees(Path::new("/bestaat/niet"), DIEP).is_err());
     weg(&map);
