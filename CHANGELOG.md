@@ -8,6 +8,10 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 - Notifications name the session, next to the project. With several sessions, each has its own line.
 
+### Fixed
+
+- Git: with a recent git, fetching works again when a branch such as `feat/x` on the remote made way for `feat`, or the other way round.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
