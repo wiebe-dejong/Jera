@@ -235,52 +235,30 @@ fn stashes(map: &Path) -> Result<Vec<(String, String)>, Fout> {
     Ok(lijst.lines().filter_map(|r| r.split_once(' ')).map(|(h, s)| (h.to_string(), s.to_string())).collect())
 }
 
-fn onder_branch(map: &Path, h: String, branch: &str) -> Result<String, Fout> {
-    let bericht = format!("On {branch}{PARKEER}");
-    if stashes(map)?.iter().any(|(s, b)| *s == h && *b == bericht) {
-        return Ok(h);
-    }
-    let ouders = git(map, &["rev-parse", &format!("{h}^@")])?;
-    let boom = format!("{h}^{{tree}}");
-    let mut args = vec!["-c", "user.name=git stash", "-c", "user.email=git@stash", "commit-tree", &boom, "-m", &bericht];
-    args.extend(ouders.lines().flat_map(|ouder| ["-p", ouder]));
-    let nieuw = git(map, &args)?;
-    logboek::noteer("git", &format!("stash {h} bewaard als {nieuw}"));
-    doe(map, &["stash", "store", "-q", "-m", &bericht, &nieuw])?;
-    if let Some(i) = stashes(map)?.iter().position(|(s, _)| *s == h) {
-        doe(map, &["stash", "drop", "-q", &format!("stash@{{{i}}}")])?;
-    }
-    Ok(nieuw)
+fn haal_weg(map: &Path, h: &str) -> Result<bool, Fout> {
+    let Some(i) = stashes(map)?.iter().position(|(s, _)| s == h) else { return Ok(false) };
+    doe(map, &["stash", "drop", "-q", &format!("stash@{{{i}}}")]).map(|_| true)
 }
 
 fn hernoem_stash(map: &Path, h: &str, branch: &str) {
-    let i = match stashes(map) {
-        Ok(lijst) => lijst.iter().position(|(s, _)| s == h),
-        Err(fout) => return draai::noteer("stash list", &fout),
-    };
-    let Some(i) = i else { return };
-    logboek::noteer("git", &format!("stash {h} bewaard als kopie"));
-    if doe(map, &["stash", "drop", "-q", &format!("stash@{{{i}}}")]).is_ok() {
-        if let Err(fout) = doe(map, &["stash", "store", "-q", "-m", &format!("On {branch}{PARKEER} conflict"), h]) {
-            draai::noteer("stash store", &fout);
-        }
+    logboek::noteer("git", &format!("stash {h} wordt een kopie"));
+    let uitkomst = haal_weg(map, h).and_then(|weg| if weg { doe(map, &["stash", "store", "-q", "-m", &format!("On {branch}: {PARKEER} conflict"), h]) } else { Ok(()) });
+    if let Err(fout) = uitkomst {
+        draai::noteer("stash hernoemen", &fout);
     }
 }
 
 fn zet_terug(map: &Path, h: &str, branch: &str) -> Uitkomst {
-    let pop = |index: bool| {
-        let Some(i) = stashes(map)?.iter().position(|(s, _)| s == h) else { return Ok(()) };
-        let plek = format!("stash@{{{i}}}");
-        let args: &[&str] = if index { &["stash", "pop", "-q", "--index", &plek] } else { &["stash", "pop", "-q", &plek] };
-        doe(map, args)
-    };
+    if !stashes(map)?.iter().any(|(s, _)| s == h) {
+        return Ok(());
+    }
     let stand = || git(map, &["status", "--porcelain", "-uall", "--ignore-submodules=dirty"]);
     let voor = stand()?;
-    let mut uitkomst = pop(true);
+    let mut uitkomst = doe(map, &["stash", "apply", "-q", "--index", h]);
     if uitkomst.as_ref().is_err_and(|f| f.melding.contains("without --index")) {
-        uitkomst = pop(false);
+        uitkomst = doe(map, &["stash", "apply", "-q", h]);
     }
-    let Err(fout) = uitkomst else { return Ok(()) };
+    let Err(fout) = uitkomst else { return haal_weg(map, h).map(|_| ()) };
     if stand().is_ok_and(|nu| nu != voor) {
         hernoem_stash(map, h, branch);
         return Err(Fout::new(Soort::ConflictBewaard, fout.melding));
@@ -310,9 +288,16 @@ pub fn checkout(map: &Path, branch: &str) -> Uitkomst {
     }
 
     let volgt = if hash_van(map, &format!("refs/heads/{branch}"))?.is_some() { None } else { Some(format!("{}/{branch}", met_remote(map)?)) };
-    let voor = stash_kop(map)?;
-    let parkeer = if gewijzigd { doe(map, &["stash", "push", "-q", "-u", "-m", "jera"]) } else { Ok(()) };
-    let mijn = stash_kop(map).map(|kop| kop.filter(|h| Some(h) != voor.as_ref()));
+    let mijn_bericht = format!(": {}", parkeer_bericht(nu));
+    let geparkeerd = || Ok(stashes(map)?.into_iter().filter(|(_, s)| s.ends_with(&mijn_bericht)).map(|(h, _)| h).collect::<Vec<_>>());
+    let (parkeer, mijn) = if gewijzigd {
+        op_branch(map, nu)?;
+        let voor = geparkeerd()?;
+        let parkeer = doe(map, &["stash", "push", "-q", "-u", "-m", &parkeer_bericht(nu)]);
+        (parkeer, geparkeerd().map(|na| na.into_iter().find(|h| !voor.contains(h))))
+    } else {
+        (Ok(()), Ok(None))
+    };
     if let Err(fout) = parkeer {
         if let Ok(Some(h)) = mijn {
             match wijzigingen(map) {
@@ -323,16 +308,7 @@ pub fn checkout(map: &Path, branch: &str) -> Uitkomst {
         }
         return Err(fout);
     }
-    let mijn = match mijn? {
-        Some(h) => match onder_branch(map, h.clone(), nu) {
-            Ok(h) => Some(h),
-            Err(fout) => {
-                zet_terug(map, &h, nu)?;
-                return Err(fout);
-            }
-        },
-        None => None,
-    };
+    let mijn = mijn?;
     let wissel = match &volgt {
         None => doe(map, &["switch", "-q", "--no-guess", "--no-overwrite-ignore", branch]),
         Some(daar) => doe(map, &["switch", "-q", "--no-overwrite-ignore", "-c", branch, "--track", daar]),

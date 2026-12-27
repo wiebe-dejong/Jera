@@ -370,7 +370,7 @@ fn checkout_met_een_hook_die_daarna_mislukt() {
     let fout = checkout(&map, "x").unwrap_err();
     assert_eq!((fout.soort, fout.melding.as_str()), (Soort::HookDaarna, "git-lfs ontbreekt"));
     assert_eq!(g(&map, &["branch", "--show-current"]), "x");
-    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("van x\n".into(), "On main: jera".into()));
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("van x\n".into(), "On main: jera refs/heads/main".into()));
     weg(&map);
 }
 
@@ -809,7 +809,7 @@ fn terugzetten_zonder_leesbare_stash_is_een_fout() {
     assert!(checkout(&map, "main").is_err());
     assert!(Lezer::default().lees(&map, DIEP).is_err());
     heel();
-    assert_eq!(stashes(&map), "On main: jera");
+    assert_eq!(stashes(&map), "On main: jera refs/heads/main");
     haal_terug(&map, "main").unwrap();
     assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("wip\n".into(), String::new()));
     weg(&map);
@@ -986,7 +986,7 @@ fn geparkeerd_werk_blijft_bij_zijn_branch_naast_een_submodule() {
     schrijf(&map, "nieuw.txt", "n\n");
     checkout(&map, "main").unwrap();
     assert_eq!((inhoud(&map, "a.txt"), map.join("nieuw.txt").exists()), ("a\n".into(), false));
-    assert_eq!(stashes(&map), "On x: jera");
+    assert_eq!(stashes(&map), "On main: jera refs/heads/x");
     let r = lees(&map);
     assert_eq!((branch(&r, "x").geparkeerd, branch(&r, "main").geparkeerd), (2, 0));
     checkout(&map, "x").unwrap();
@@ -995,19 +995,110 @@ fn geparkeerd_werk_blijft_bij_zijn_branch_naast_een_submodule() {
     weg(&map);
 }
 
+fn stash_van_een_ander(map: &Path, bericht: &str) -> String {
+    schrijf(map, "a.txt", "van een ander\n");
+    let h = g(map, &["stash", "create", "ander"]);
+    g(map, &["checkout", "-q", "a.txt"]);
+    let klaar = map.join(".git/klaar");
+    let tekst = "[ \"$1\" = committed ] && [ ! -e 'KLAAR' ] && grep -q refs/stash && touch 'KLAAR' && git stash store -m 'BERICHT' HASH; exit 0";
+    hook(map, "reference-transaction", &tekst.replace("KLAAR", klaar.to_str().unwrap()).replace("BERICHT", bericht).replace("HASH", &h));
+    h
+}
+
 #[test]
-fn zonder_goede_naam_voor_de_stash_geen_checkout() {
-    let map = met_submodule("sub-naam-stuk");
+fn de_stash_van_een_ander_blijft_staan() {
+    for (n, bericht) in ["On main: van een ander", "On main: jera"].into_iter().enumerate() {
+        let map = repo(&format!("ander-{n}"));
+        g(&map, &["branch", "x"]);
+        let h = stash_van_een_ander(&map, bericht);
+        schrijf(&map, "a.txt", "van mij\n");
+        checkout(&map, "x").unwrap();
+        assert_eq!(stashes(&map), format!("{bericht}\nOn main: jera refs/heads/main"));
+        assert_eq!(g(&map, &["rev-parse", "stash@{0}"]), h);
+        weg(&map);
+    }
+}
+
+#[test]
+fn een_mislukte_wissel_zet_alleen_mijn_stash_terug() {
+    let map = repo("ander-wissel");
     g(&map, &["switch", "-q", "-c", "x"]);
-    schrijf(&map, "a.txt", "van x\n");
-    let objecten = map.join(".git/objects");
-    hook(&map, "reference-transaction", &format!("grep -q refs/stash && [ \"$1\" = committed ] && chmod -R a-w '{}'; exit 0", objecten.display()));
-    assert!(checkout(&map, "main").is_err());
-    g(&map, &["config", "core.hooksPath", "/dev/null"]);
-    assert!(std::process::Command::new("chmod").args(["-R", "u+w"]).arg(&objecten).status().unwrap().success());
-    assert_eq!((g(&map, &["branch", "--show-current"]), inhoud(&map, "a.txt")), ("x".into(), "van x\n".into()));
-    assert_eq!(stashes(&map), "");
+    schrijf(&map, "bouw", "van x\n");
+    commit_pad(&map, "bouw", &["bouw"]);
+    g(&map, &["switch", "-q", "main"]);
+    schrijf(&map, "bouw", "genegeerd\n");
+    schrijf(&map, ".git/info/exclude", "bouw\n");
+    let h = stash_van_een_ander(&map, "On main: van een ander");
+    schrijf(&map, "a.txt", "van mij\n");
+    assert_eq!(checkout(&map, "x").unwrap_err().soort, Soort::InDeWeg);
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("van mij\n".into(), "On main: van een ander".into()));
+    assert_eq!(g(&map, &["rev-parse", "stash@{0}"]), h);
     weg(&map);
+}
+
+#[test]
+fn een_stash_die_er_tijdens_het_terugzetten_bij_komt_blijft() {
+    let map = repo("ander-tijdens");
+    schrijf(&map, "a.txt", "van een ander\n");
+    let h = g(&map, &["stash", "create", "ander"]);
+    schrijf(&map, "a.txt", "van mij\n");
+    g(&map, &["stash", "push", "-q", "-m", "jera"]);
+    commit_op(&map, "main", "a.txt", "verder\n");
+    schrijf(&map, ".git/info/attributes", "a.txt merge=erbij\n");
+    g(&map, &["config", "merge.erbij.driver", &format!("git stash store -m 'On main: van een ander' {h} && cp %B %A")]);
+    haal_terug(&map, "main").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("van mij\n".into(), "On main: van een ander".into()));
+    assert_eq!(g(&map, &["rev-parse", "stash@{0}"]), h);
+    weg(&map);
+}
+
+#[test]
+fn een_stash_van_een_eerdere_versie_komt_nog_terug() {
+    let map = repo("oude-vorm");
+    g(&map, &["branch", "x"]);
+    schrijf(&map, "a.txt", "wip\n");
+    g(&map, &["stash", "push", "-q", "-m", "jera"]);
+    g(&map, &["switch", "-q", "x"]);
+    assert_eq!(branch(&lees(&map), "main").geparkeerd, 1);
+    checkout(&map, "main").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("wip\n".into(), String::new()));
+    weg(&map);
+}
+
+#[test]
+fn een_branch_die_conflict_heet() {
+    let map = repo("heet-conflict");
+    g(&map, &["branch", "conflict"]);
+    schrijf(&map, "a.txt", "kopie\n");
+    let kopie = g(&map, &["stash", "create"]);
+    g(&map, &["checkout", "-q", "a.txt"]);
+    g(&map, &["stash", "store", "-m", "On main: jera conflict", &kopie]);
+    g(&map, &["switch", "-q", "conflict"]);
+    schrijf(&map, "a.txt", "wip\n");
+    checkout(&map, "main").unwrap();
+    assert_eq!(stashes(&map), "On conflict: jera refs/heads/conflict\nOn main: jera conflict");
+    let r = lees(&map);
+    assert_eq!((branch(&r, "conflict").geparkeerd, branch(&r, "main").geparkeerd), (1, 0));
+    checkout(&map, "conflict").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("wip\n".into(), "On main: jera conflict".into()));
+    weg(&map);
+}
+
+#[test]
+fn alleen_het_eigen_bericht_is_geparkeerd() {
+    for (bericht, verwacht) in [
+        ("On main: jera", Some("main")),
+        ("On main: jera refs/heads/feat/x", Some("feat/x")),
+        ("On (no branch): jera refs/heads/x", Some("x")),
+        ("On main: jera conflict", None),
+        ("On main: jera: klein ding", None),
+        ("On main: iets: jera", None),
+        ("On main: jera2", None),
+        ("WIP on main: 1234567 jera", None),
+        ("autostash", None),
+    ] {
+        assert_eq!(geparkeerd_bij(bericht), verwacht, "{bericht}");
+    }
 }
 
 #[test]

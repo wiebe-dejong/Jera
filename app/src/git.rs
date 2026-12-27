@@ -22,10 +22,18 @@ const VAST: [&str; 6] = ["main", "master", "staging", "develop", "development", 
 
 pub const DIEP: usize = 150;
 
-const PARKEER: &str = ": jera";
+const PARKEER: &str = "jera";
+
+fn parkeer_bericht(branch: &str) -> String {
+    format!("{PARKEER} refs/heads/{branch}")
+}
 
 fn geparkeerd_bij(bericht: &str) -> Option<&str> {
-    bericht.strip_prefix("On ")?.strip_suffix(PARKEER)
+    let (branch_van_git, eigen) = bericht.strip_prefix("On ")?.split_once(": ")?;
+    match eigen.strip_prefix(PARKEER)? {
+        "" => Some(branch_van_git),
+        rest => rest.strip_prefix(" refs/heads/"),
+    }
 }
 
 #[derive(Clone)]
