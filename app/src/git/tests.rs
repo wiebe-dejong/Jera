@@ -772,6 +772,131 @@ fn staten_van_een_map() {
     weg(&map);
 }
 
+fn stuk(map: &Path, pad: &str) -> impl Fn() + use<> {
+    let pad = map.join(pad);
+    let heel = std::fs::read(&pad).ok();
+    std::fs::write(&pad, "1234567890123456789012345678901234567890\n").unwrap();
+    move || match &heel {
+        Some(heel) => std::fs::write(&pad, heel).unwrap(),
+        None => std::fs::remove_file(&pad).unwrap(),
+    }
+}
+
+#[test]
+fn geen_antwoord_is_iets_anders_dan_een_fout() {
+    let map = repo("antwoord");
+    let zoek = |args: &[&str]| draai::zoek(&map, args);
+    assert_eq!(zoek(&["config", "--get", "jera.niets"]), Ok(None));
+    assert_eq!(zoek(&["config", "--get", "user.name"]), Ok(Some("t".into())));
+    assert_eq!(zoek(&["rev-parse", "--verify", "-q", "refs/stash"]), Ok(None));
+    assert_eq!(draai::lees(&map, &["stash", "list"]), Ok(String::new()));
+    assert!(draai::lees(&map, &["rev-parse", "--verify", "-q", "refs/stash"]).is_err());
+    let heel = stuk(&map, ".git/config");
+    assert!(zoek(&["config", "--get", "jera.niets"]).is_err());
+    assert!(naam_en_mail(&map).is_err());
+    heel();
+    weg(&map);
+}
+
+#[test]
+fn terugzetten_zonder_leesbare_stash_is_een_fout() {
+    let map = repo("stash-stuk");
+    g(&map, &["branch", "x"]);
+    schrijf(&map, "a.txt", "wip\n");
+    checkout(&map, "x").unwrap();
+    let heel = stuk(&map, ".git/refs/stash");
+    assert!(haal_terug(&map, "main").is_err());
+    assert!(checkout(&map, "main").is_err());
+    assert!(Lezer::default().lees(&map, DIEP).is_err());
+    heel();
+    assert_eq!(stashes(&map), "On main: jera");
+    haal_terug(&map, "main").unwrap();
+    assert_eq!((inhoud(&map, "a.txt"), stashes(&map)), ("wip\n".into(), String::new()));
+    weg(&map);
+}
+
+#[test]
+fn terugzetten_met_een_onleesbare_stand_laat_de_stash_staan() {
+    let map = repo("stand-stuk");
+    schrijf(&map, "b.txt", "b\n");
+    commit_pad(&map, "b", &["b.txt"]);
+    schrijf(&map, "a.txt", "wip\n");
+    g(&map, &["stash", "push", "-q", "-m", "jera"]);
+    commit_op(&map, "main", "a.txt", "ander\n");
+    schrijf(&map, "b.txt", "ook wip\n");
+    schrijf(&map, ".git/info/attributes", "a.txt merge=stuk\n");
+    g(&map, &["config", "merge.stuk.driver", "git config status.showUntrackedFiles kapot; exit 1"]);
+    assert_eq!(haal_terug(&map, "main").unwrap_err().soort, Soort::Conflict);
+    assert!(wijzigingen(&map).is_err());
+    assert_eq!(stashes(&map), "On main: jera");
+    weg(&map);
+}
+
+#[test]
+fn onleesbare_refs_zijn_geen_lege_repo() {
+    let map = repo("refs-stuk");
+    let mut lezer = Lezer::default();
+    assert_eq!(lezer.lees(&map, DIEP).unwrap().unwrap().branches.len(), 1);
+    let heel = stuk(&map, ".git/packed-refs");
+    assert!(lezer.lees(&map, DIEP).is_err());
+    schrijf(&map, "a.txt", "wip\n");
+    assert!(checkout(&map, "x").is_err());
+    heel();
+    assert_eq!((stashes(&map), inhoud(&map, "a.txt")), (String::new(), "wip\n".into()));
+    assert_eq!(lezer.lees(&map, DIEP).unwrap().unwrap().branches.len(), 1);
+    weg(&map);
+}
+
+#[test]
+fn alleen_de_eigen_worktree_moet_leesbaar_zijn() {
+    let map = repo("boom-stuk");
+    let boom = map.with_extension("ander");
+    let _ = std::fs::remove_dir_all(&boom);
+    g(&map, &["worktree", "add", "-q", "-b", "w", boom.to_str().unwrap()]);
+    let index = g(&boom, &["rev-parse", "--git-path", "index"]);
+    let _ = stuk(&map, &index);
+    schrijf(&map, "a.txt", "wip\n");
+    let r = lees(&map);
+    assert_eq!((branch(&r, "main").wijzigingen, branch(&r, "w").wijzigingen), (1, 0));
+    assert!(branch(&r, "w").map.is_some());
+    assert!(Lezer::default().lees(&boom, DIEP).is_err());
+    weg(&map);
+}
+
+#[test]
+fn een_onleesbare_stash_telt_als_een_tot_hij_leesbaar_is() {
+    let map = repo("stash-telt");
+    schrijf(&map, "a.txt", "wip\n");
+    schrijf(&map, "nieuw.txt", "n\n");
+    g(&map, &["stash", "push", "-q", "-u", "-m", "jera"]);
+    let boom = g(&map, &["rev-parse", "stash@{0}^{tree}"]);
+    let pad = map.join(format!(".git/objects/{}/{}", &boom[..2], &boom[2..]));
+    let apart = map.join(".git/apart");
+    std::fs::rename(&pad, &apart).unwrap();
+    let mut lezer = Lezer::default();
+    let mut geparkeerd = || branch(&lezer.lees(&map, DIEP).unwrap().unwrap(), "main").geparkeerd;
+    assert_eq!(geparkeerd(), 1);
+    std::fs::rename(&apart, &pad).unwrap();
+    assert_eq!(geparkeerd(), 2);
+    weg(&map);
+}
+
+#[test]
+fn update_zonder_gedeelde_commit_let_ook_op_eigen_bestanden() {
+    let (werk, ander) = met_origin("los-van-elkaar");
+    g(&ander, &["switch", "-q", "--orphan", "nieuw"]);
+    schrijf(&ander, ".env", "van ander\n");
+    commit_pad(&ander, "nieuw begin", &[".env"]);
+    g(&ander, &["push", "-q", "-f", "origin", "nieuw:main"]);
+    schrijf(&werk, ".git/info/exclude", ".env\n");
+    schrijf(&werk, ".env", "van mij\n");
+    assert_eq!(update(&werk, "main", Some(&werk)).unwrap_err().soort, Soort::InDeWeg);
+    assert_eq!(inhoud(&werk, ".env"), "van mij\n");
+    std::fs::remove_file(werk.join(".env")).unwrap();
+    update(&werk, "main", Some(&werk)).unwrap();
+    weg(&werk);
+}
+
 #[test]
 fn opnieuw_lezen_ziet_wat_er_veranderde() {
     let map = repo("lezer");
