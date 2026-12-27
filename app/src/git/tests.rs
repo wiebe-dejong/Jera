@@ -898,6 +898,35 @@ fn update_zonder_gedeelde_commit_let_ook_op_eigen_bestanden() {
 }
 
 #[test]
+fn een_spatie_vooraan_hoort_bij_de_naam() {
+    let map = repo("spatie");
+    for naam in [" s.txt", "s.txt"] {
+        schrijf(&map, naam, "oud\n");
+    }
+    commit_pad(&map, "s", &[" s.txt", "s.txt"]);
+    hook(&map, "pre-commit", "echo mooi > ' s.txt'\ngit add ' s.txt'");
+    schrijf(&map, " s.txt", "lelijk\n");
+    schrijf(&map, "s.txt", "klaargezet\n");
+    g(&map, &["add", "s.txt"]);
+    commit(&map, "main", "x", &kies(&map, &[" s.txt"])).unwrap();
+    assert_eq!(g(&map, &["show", "HEAD: s.txt"]), "mooi");
+    assert_eq!(g(&map, &["status", "--porcelain"]), "M  s.txt");
+    weg(&map);
+}
+
+#[test]
+fn update_ziet_een_eigen_bestand_met_een_spatie_vooraan() {
+    let (werk, ander) = met_origin("spatie-weg");
+    commit_op(&ander, "main", " s.txt", "van ander\n");
+    g(&ander, &["push", "-q", "origin", "main"]);
+    schrijf(&werk, ".git/info/exclude", "*s.txt\n");
+    schrijf(&werk, " s.txt", "van mij\n");
+    assert_eq!(update(&werk, "main", Some(&werk)).unwrap_err().soort, Soort::InDeWeg);
+    assert_eq!(inhoud(&werk, " s.txt"), "van mij\n");
+    weg(&werk);
+}
+
+#[test]
 fn opnieuw_lezen_ziet_wat_er_veranderde() {
     let map = repo("lezer");
     let mut lezer = Lezer::default();

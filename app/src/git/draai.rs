@@ -321,16 +321,21 @@ pub fn vraag(map: &Path, args: &[&str], loop_: Loop) -> Result<Uit, Fout> {
 }
 
 fn gelezen(uit: Uit) -> Result<String, Fout> {
-    if uit.gelukt { Ok(String::from_utf8_lossy(&uit.uit).trim().to_string()) } else { Err(Fout::new(soort(&uit.fout), uit.fout.trim())) }
+    if uit.gelukt { Ok(String::from_utf8_lossy(&uit.uit).into_owned()) } else { Err(Fout::new(soort(&uit.fout), uit.fout.trim())) }
 }
 
 pub fn lees(map: &Path, args: &[&str]) -> Result<String, Fout> {
-    gelezen(vraag(map, args, Loop::tot(LEZEN))?)
+    gelezen(vraag(map, args, Loop::tot(LEZEN))?).map(|tekst| tekst.trim().to_string())
+}
+
+pub fn lees_rij(map: &Path, args: &[&str]) -> Result<Vec<String>, Fout> {
+    let tekst = gelezen(vraag(map, args, Loop::tot(LEZEN))?)?;
+    Ok(tekst.split('\0').filter(|deel| !deel.is_empty()).map(str::to_string).collect())
 }
 
 pub fn zoek(map: &Path, args: &[&str]) -> Result<Option<String>, Fout> {
     let uit = vraag(map, args, Loop::tot(LEZEN))?;
-    if uit.code == Some(1) { Ok(None) } else { gelezen(uit).map(Some) }
+    if uit.code == Some(1) { Ok(None) } else { gelezen(uit).map(|tekst| Some(tekst.trim().to_string())) }
 }
 
 pub fn doe(map: &Path, args: &[&str]) -> Result<(), Fout> {

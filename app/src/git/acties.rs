@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::draai::{self, ACTIE, Fout, Loop, OPHALEN, Soort, doe, doe_met, lees as git, zoek};
+use super::draai::{self, ACTIE, Fout, Loop, OPHALEN, Soort, doe, doe_met, lees as git, lees_rij, zoek};
 use super::lezen::{git_map, remote, tussenstand};
 use super::*;
 use crate::{logboek, programma, taal::t};
@@ -79,8 +79,8 @@ fn open_conflict(map: &Path, pad: &str) -> Result<bool, Fout> {
     if inhoud.split(|&b| b == b'\n').any(|r| r.starts_with(b"<<<<<<< ")) {
         return Ok(true);
     }
-    let kanten = git(map, &["--literal-pathspecs", "ls-files", "-u", "-z", "--", pad])?;
-    let kant = |n: &str| kanten.split('\0').filter_map(|r| r.split_once('\t')?.0.split_once(' ')?.1.split_once(' ')).find(|(_, k)| *k == n).map(|(h, _)| h);
+    let kanten = lees_rij(map, &["--literal-pathspecs", "ls-files", "-u", "-z", "--", pad])?;
+    let kant = |n: &str| kanten.iter().filter_map(|r| r.split_once('\t')?.0.split_once(' ')?.1.split_once(' ')).find(|(_, k)| *k == n).map(|(h, _)| h);
     let (mijn, ander) = (kant("2"), kant("3"));
     let zonder_tekens = mijn.is_none() || ander.is_none() || inhoud.iter().take(8000).any(|b| *b == 0) || git(map, &["check-attr", "merge", "--", pad])?.ends_with(": merge: unset");
     Ok(zonder_tekens && [mijn, ander].contains(&Some(git(map, &["hash-object", "--", pad])?.as_str())))
@@ -140,8 +140,8 @@ pub fn commit(map: &Path, branch: &str, bericht: &str, gekozen: &[Wijziging]) ->
 
 fn index_als_commit(map: &Path) {
     let args = ["diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "HEAD"];
-    let uitkomst = git(map, &args).and_then(|tekst| {
-        let paden: Vec<&str> = tekst.split('\0').filter(|p| !p.is_empty()).collect();
+    let uitkomst = lees_rij(map, &args).and_then(|rij| {
+        let paden: Vec<&str> = rij.iter().map(String::as_str).collect();
         if paden.is_empty() { Ok(()) } else { doe_met(map, &["reset", "-q"], Some(&paden)) }
     });
     if let Err(fout) = uitkomst {
@@ -180,12 +180,12 @@ fn werk_bij(root: &Path, remote: &str, branch: &str, map: Option<&Path>) -> Uitk
     }
     op_branch(map, branch)?;
     let basis = zoek(map, &["merge-base", "HEAD", &daar])?.unwrap_or_else(|| "HEAD".to_string());
-    let nieuw = git(map, &["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", &basis, &daar])?;
-    let mut in_de_weg: Vec<&str> = nieuw.split('\0').filter(|p| !p.is_empty() && map.join(p).symlink_metadata().is_ok()).collect();
+    let nieuw = lees_rij(map, &["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", &basis, &daar])?;
+    let mut in_de_weg: Vec<&str> = nieuw.iter().map(String::as_str).filter(|p| map.join(p).symlink_metadata().is_ok()).collect();
     if !in_de_weg.is_empty() {
         let gelijk = zoek(map, &["config", "--type=bool", "--get", "core.ignorecase"])?.as_deref() == Some("true");
         let vorm = |p: &str| if gelijk { p.to_lowercase() } else { p.to_string() };
-        let bekend: std::collections::HashSet<String> = git(map, &["ls-files", "-z"])?.split('\0').map(vorm).collect();
+        let bekend: std::collections::HashSet<String> = lees_rij(map, &["ls-files", "-z"])?.iter().map(|p| vorm(p)).collect();
         in_de_weg.retain(|p| !bekend.contains(&vorm(p)));
     }
     if !in_de_weg.is_empty() {
