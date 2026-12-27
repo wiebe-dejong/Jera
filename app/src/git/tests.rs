@@ -957,6 +957,26 @@ fn terugzetten_naast_een_kapotte_submodule() {
 }
 
 #[test]
+fn checkout_vanaf_een_losse_commit_met_een_kapotte_ref() {
+    let map = repo("los-kapot");
+    g(&map, &["switch", "-q", "--detach"]);
+    schrijf(&map, ".git/refs/remotes/origin/HEAD", "");
+    checkout(&map, "main").unwrap();
+    g(&map, &["switch", "-q", "--detach"]);
+    schrijf(&map, "a.txt", "los\n");
+    commit_pad(&map, "los", &["a.txt"]);
+    let los = g(&map, &["rev-parse", "HEAD"]);
+    assert_eq!(checkout(&map, "main").unwrap_err().soort, Soort::Los);
+    let _ = stuk(&map, ".git/refs/remotes/origin/weg");
+    g(&map, &["tag", "geen-commit", "HEAD:a.txt"]);
+    assert_eq!(checkout(&map, "main").unwrap_err().soort, Soort::Los);
+    assert_eq!(g(&map, &["rev-parse", "HEAD"]), los);
+    g(&map, &["tag", "bewaard"]);
+    checkout(&map, "main").unwrap();
+    weg(&map);
+}
+
+#[test]
 fn opnieuw_lezen_ziet_wat_er_veranderde() {
     let map = repo("lezer");
     let mut lezer = Lezer::default();

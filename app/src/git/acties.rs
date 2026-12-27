@@ -287,7 +287,7 @@ pub fn checkout(map: &Path, branch: &str) -> Uitkomst {
     let nu = zoek(map, &["symbolic-ref", "-q", "HEAD"])?.unwrap_or_default();
     let nu = nu.strip_prefix("refs/heads/").unwrap_or_default();
     let gewijzigd = !wijzigingen(map)?.is_empty();
-    if nu.is_empty() && (gewijzigd || !git(map, &["rev-list", "-n1", "HEAD", "--not", "--branches", "--remotes", "--tags"])?.is_empty()) {
+    if nu.is_empty() && (gewijzigd || git(map, &["for-each-ref", "--count=1", "--contains=HEAD", "refs/heads", "refs/remotes", "refs/tags"])?.is_empty()) {
         return Err(Fout::new(Soort::Los, ""));
     }
 
