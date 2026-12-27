@@ -11,6 +11,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 ### Fixed
 
 - Files: the "new" and "copy path" submenus open next to their own row, also for a file with "open in app".
+- A crash is also reported when macOS has given the old process number to another program.
 
 ## [0.6.0] - 2026-12-27
 

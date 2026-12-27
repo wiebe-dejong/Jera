@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::{logboek, opslag, update::VERSIE};
+use crate::{claude, logboek, opslag, update::VERSIE};
 
 const DIEP: usize = 40;
 const MAX_NAAM: usize = 120;
@@ -86,7 +86,8 @@ pub fn veilig<T>(werk: impl FnOnce() -> T) -> Option<T> {
 
 pub fn begin() -> Option<Gestopt> {
     let gestopt = vorige(&markering(), &bestand());
-    let nu = json!({ "pid": std::process::id(), "opgestart": opgestart(), "versie": VERSIE });
+    let pid = std::process::id();
+    let nu = json!({ "pid": pid, "begin": claude::proces(pid).map(|p| p.start), "opgestart": opgestart(), "versie": VERSIE });
     if let Err(fout) = opslag::schrijf(&markering(), nu.to_string().as_bytes()) {
         logboek::noteer("start", &format!("markering: {fout}"));
     }
@@ -106,8 +107,8 @@ fn vorige(markering: &Path, crash: &Path) -> Option<Gestopt> {
     if json["opgestart"].as_str() != opgestart().as_deref() {
         return None;
     }
-    let pid = json["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 0)?;
-    if unsafe { libc::kill(pid, 0) } == 0 {
+    let pid = u32::try_from(json["pid"].as_u64()?).ok()?;
+    if claude::proces(pid).is_some_and(|p| json["begin"] == json!(p.start)) {
         return None;
     }
     let sinds = gewijzigd(markering)?;
@@ -200,16 +201,23 @@ mod tests {
         kind.wait().unwrap();
         std::fs::write(&crash, "panic").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
-        let zet = |pid: u32, boot: Option<String>| std::fs::write(&markering, json!({ "pid": pid, "opgestart": boot }).to_string()).unwrap();
-        zet(weg, opgestart());
+        let begin = claude::proces(std::process::id()).unwrap().start;
+        let zet = |pid: u32, begin: Value, boot: Option<String>| {
+            std::fs::write(&markering, json!({ "pid": pid, "begin": begin, "opgestart": boot }).to_string()).unwrap();
+        };
+        zet(weg, json!(begin), opgestart());
         assert_eq!(vorige(&markering, &crash), Some(Gestopt { verslag: None }));
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&crash, "panic").unwrap();
         assert_eq!(vorige(&markering, &crash), Some(Gestopt { verslag: Some("panic".into()) }));
-        zet(weg, Some("een andere keer".into()));
+        zet(weg, json!(begin), Some("een andere keer".into()));
         assert_eq!(vorige(&markering, &crash), None);
-        zet(std::process::id(), opgestart());
+        zet(std::process::id(), json!(begin), opgestart());
         assert_eq!(vorige(&markering, &crash), None);
+        for ander in [json!((begin.0 - 1, begin.1)), Value::Null] {
+            zet(std::process::id(), ander, opgestart());
+            assert_eq!(vorige(&markering, &crash), Some(Gestopt { verslag: None }), "het pid is nu van een ander proces");
+        }
         std::fs::remove_dir_all(map).unwrap();
     }
 
