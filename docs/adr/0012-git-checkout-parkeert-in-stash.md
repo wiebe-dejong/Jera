@@ -1,0 +1,26 @@
+# Een checkout parkeert niet-gecommit werk in git stash en gooit niets weg
+
+## Context
+
+Het git-paneel wisselt van branch terwijl er nog werk in de map kan staan. Een wissel kan halverwege mislukken, en git zegt niet altijd wat er gebeurde. Er mag nooit werk verdwijnen.
+
+## Besluit
+
+- **Geen verlies** (`git/acties.rs`): niets in dit bestand gooit werk weg. Wat niet gecommit is blijft in de map of in `git stash`, en een branch gaat alleen weg als hij nog precies is wat het paneel liet zien.
+- **Herkennen aan het bericht** (`git.rs`, `PARKEER` en `geparkeerd_bij`): Jera parkeert met het bericht `jera`. `git stash` maakt er zelf `On <branch>: jera` van, dus de constante is `: jera` en de branch staat ervoor.
+- **Niet bij een lopende merge** (`git/acties.rs`, `checkout`): er is geen checkout zolang er een merge loopt, want `git stash` zou die merge vergeten.
+- **Niet vanaf een losse commit met werk** (`git/acties.rs`, `checkout`): zonder branch is er niets om bij te parkeren, en een losse commit die nergens anders staat verdwijnt uit beeld. Dan komt `Soort::Los`.
+- **Parkeren mislukt halverwege** (`git/acties.rs`, `checkout`): is er dan al een stash en is de map leeg, dan zet Jera hem terug. Staan de wijzigingen er nog, dan krijgt de stash de naam van een kopie.
+- **Mislukte hook na de wissel** (`git/acties.rs`, `checkout`): `git switch` geeft ook een fout als de wissel lukte en daarna de `post-checkout`-hook mislukte. Jera kijkt daarom op welke branch de map staat, haalt het geparkeerde werk van die branch terug en meldt `Soort::HookDaarna`.
+- **Ergens anders beland** (`git/acties.rs`, `checkout`): na een mislukte wissel komt het werk alleen terug als de map nog op de oude branch staat. Anders blijft het geparkeerd bij zijn eigen branch.
+- **Terugzetten met een conflict** (`git/acties.rs`, `zet_terug`): eerst met `--index`, zodat ook terugkomt wat klaargezet was. Mislukt het en is de map toch veranderd, dan staat een deel er al met de conflicten erin. Nog een keer terugzetten zou het dubbel doen, dus de stash blijft als kopie en krijgt een andere naam.
+- **Kopie die niet vanzelf terugkomt** (`git/acties.rs`, `hernoem_stash`): de nieuwe naam `On <branch>: jera conflict` herkent Jera niet meer als geparkeerd. De inhoud blijft bewaard. Vooraf gaat de hash naar het logboek: staat de stash straks toch nergens meer, dan is hij daarmee terug te halen.
+- **Zelf terugzetten** (`git/acties.rs`, `haal_terug`; `gitpaneel/menu.rs`, `acties`): bij een checkout in Jera komt geparkeerd werk vanzelf terug. Wissel ik in de terminal, dan niet, en daarom heeft het menu `zet terug`. Hernoem ik een branch, dan is het werk nog te bereiken via `Repo::wees`.
+- **Bezette index bij stash** (`git/draai.rs`, `doe_een_keer`): `git stash` zegt niets als een ander de index vasthoudt. Is de melding leeg en bestaat `index.lock`, dan maakt Jera zelf de melding `Unable to create '...': File exists.`, zodat het als `Soort::Slot` telt.
+- **Aantal bestanden in een stash** (`git/lezen.rs`, `lees_stash`): minstens een, want een oudere git kent `--include-untracked` niet bij `git stash show`.
+
+## Gevolgen
+
+- Verander het bericht van de stash niet: bestaande stashes van gebruikers worden dan niet meer herkend.
+- Controleer na elke mislukte git-stap de echte stand van de map. De foutcode van git is niet genoeg.
+- De tests in `git/tests.rs` met echte repo's dekken deze gevallen.

@@ -1,0 +1,29 @@
+# De terminal zelf tekenen, per cel en op hele pixels
+
+## Context
+
+`alacritty_terminal` houdt bij wat er in beeld staat; Jera tekent het zelf in GPUI. Een regel is hoger dan de letter, letters uit een ander lettertype hebben een andere breedte, en het programma schrijft door terwijl Jera tekent.
+
+## Besluit
+
+- **Eerst lezen, dan tekenen** (`terminal/tekenen.rs`, `lees` en `teken`): `lees` haalt onder het slot op wat er te tekenen is, `teken` werkt zonder slot. Zo kan het programma intussen door.
+- **Lijnen, blokken, braille en Powerline** (`terminal/tekens.rs`): die tekent Jera zelf. Uit de letter zou er een naad blijven tussen twee regels, want een regel is hoger dan de letter.
+- **Hele pixels** (`terminal/tekenen.rs`, `Raster`): alle randen liggen op hele pixels van het scherm. Twee cellen naast elkaar delen hun rand, dus hun vlakken sluiten aan.
+- **De tabel van lijntekens** (`terminal/tekens.rs`, `ARMEN`): vier cijfers per teken van U+2500 tot U+257F: links, rechts, boven, onder. 0 is geen, 1 dun, 2 dik, 3 dubbel. Streepjes, afgeronde hoeken en schuine lijnen staan op 0000 en komen uit `lijnteken`.
+- **Schuine lijnen** (`terminal/tekenen.rs`, `teken_eigen`): die steken met hun hoeken buiten de cel, dus de cel snijdt ze af.
+- **Eén teken per cel** (`terminal/tekenen.rs`, `teken`): elk teken krijgt precies één cel, ook als het uit een ander lettertype komt.
+- **Emoji** (`terminal/tekenen.rs`, `teken` en `lees`): een emoji is breder dan zijn cellen en wordt kleiner getekend tot hij past. Een huidskleur, of wat na een verbinder komt, hoort bij de emoji ervoor en wordt er één beeld mee.
+- **Strepen in twee lijsten** (`terminal/tekenen.rs`, `lees`): lijnen onder en door de tekst kunnen op één rij door elkaar lopen. Per soort zijn ze wel op volgorde, en dat heeft `voeg_toe` nodig om ze aan elkaar te plakken.
+- **Wachten met een nieuwe maat** (`terminal.rs`, `RUST_NA_SLEPEN` en `paint`): een nieuwe maat gaat pas naar het programma als die 150 ms gelijk blijft. Claude Code tekent bij elke nieuwe maat alles opnieuw; tijdens slepen zou dat tientallen keren gebeuren, en de tussenversies blijven dan in beeld staan. Tijdens het wachten kan het oude raster breder zijn dan het vlak, dus wat erbuiten valt wordt afgesneden.
+- **Alles kiezen** (`terminal.rs`, `TerminalView::alles`): tekent het programma een regel opnieuw, dan wist de kern de selectie. Zolang `alles` aan staat, zet Jera haar bij elk tekenen terug.
+- **Slepen buiten de terminal** (`terminal.rs`, `render` van `TerminalView`): tijdens slepen luistert de terminal naar het hele venster, want de div hoort de muis alleen zolang die erboven staat.
+- **Loslaten op twee plekken** (`terminal.rs`, `render` van `TerminalView`): de div heeft ook een eigen `on_mouse_up`. Een tik op het trackpad laat los voor het volgende beeld, en dan luistert het venster nog niet.
+- **Schermlezer** (`terminal.rs`, `render` van `TerminalView`): de tekst in beeld gaat alleen mee als er een schermlezer meekijkt. Elk beeld opnieuw lezen kost tijd.
+- **Het zoekveld** (`terminal.rs`, `zoekveld`): dat ligt over de terminal, zodat het programma zijn maat houdt.
+- **Hoofdletters bij zoeken** (`terminal.rs`, `zoek_in`): die tellen alleen als ik ze typ. Dat doet `RegexSearch` van `alacritty_terminal` zelf.
+
+## Gevolgen
+
+- Houd het slot van de terminal niet vast tijdens het tekenen.
+- Reken in `tekens.rs` en `Raster` niet met halve pixels voor de randen van vlakken: dan komen er naden.
+- Laat beide manieren van loslaten staan.
