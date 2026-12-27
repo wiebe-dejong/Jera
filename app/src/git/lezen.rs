@@ -6,6 +6,7 @@ use std::{
 
 use super::draai::{self, Fout, LEZEN, Loop, Soort, lees as git};
 use super::graaf::{Graaf, Merk, Nr};
+use super::vertrouw::{git_mappen, mag_worktree};
 use super::*;
 
 const MEEST_EIGEN: usize = 300;
@@ -14,6 +15,7 @@ const MEEST_KOPIE: usize = 20;
 
 #[derive(Default)]
 pub struct Lezer {
+    pub vertrouwd: bool,
     graaf: Graaf,
     verschil: HashMap<(String, String), u64>,
     paden: HashMap<(String, String), u64>,
@@ -73,6 +75,10 @@ pub(super) fn remote(map: &Path) -> Result<Option<String>, Fout> {
 impl Lezer {
     pub fn lees(&mut self, map: &Path, diep: usize) -> Result<Option<Repo>, Fout> {
         let Some(plek) = hoofd(map)? else { return Ok(None) };
+        let top_van_map = std::fs::canonicalize(map).is_ok_and(|m| m == plek.top);
+        if !top_van_map && git_mappen(&plek.top).is_none_or(|(git_map, _)| git_map != plek.git_map) {
+            return Err(Fout::new(Soort::Anders, format!("core.worktree: {}", plek.top.display())));
+        }
         let nu = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         let opgehaald = std::fs::metadata(plek.common.join("FETCH_HEAD"))
             .ok()
@@ -104,7 +110,7 @@ impl Lezer {
             }
         }
 
-        let (worktrees, kop_h, op_branch) = lees_worktrees(map, &plek, &lokaal)?;
+        let (worktrees, kop_h, op_branch) = lees_worktrees(map, &plek, &lokaal, self.vertrouwd)?;
         let tussen = tussenstand(&plek.git_map);
         let geparkeerd = self.lees_stash(map)?;
         let wees = geparkeerd.iter().filter(|(b, _)| !lokaal.iter().any(|(l, _)| l == *b)).map(|(b, n)| (b.clone(), *n)).collect();
@@ -422,7 +428,7 @@ impl Lezer {
 
 type Worktrees = (HashMap<String, Worktree>, Option<String>, Option<String>);
 
-fn lees_worktrees(map: &Path, plek: &Hoofd, lokaal: &[(String, String)]) -> Result<Worktrees, Fout> {
+fn lees_worktrees(map: &Path, plek: &Hoofd, lokaal: &[(String, String)], vertrouwd: bool) -> Result<Worktrees, Fout> {
     let mut gevonden: Vec<(String, PathBuf, bool)> = Vec::new();
     let (mut kop_h, mut op_branch) = (None, None);
     let (mut pad, mut hier, mut h) = (PathBuf::new(), false, String::new());
@@ -450,16 +456,19 @@ fn lees_worktrees(map: &Path, plek: &Hoofd, lokaal: &[(String, String)]) -> Resu
             .into_iter()
             .map(|(b, pad, hier)| {
                 s.spawn(move || {
+                    if !hier && !mag_worktree(&pad, &plek.common, map, vertrouwd) {
+                        return Ok(None);
+                    }
                     let n = match wijzigingen(&pad) {
                         Ok(w) => w.len() as u32,
                         Err(fout) if hier => return Err(fout),
                         Err(_) => 0,
                     };
-                    Ok((b, Worktree { pad, hier, wijzigingen: n }))
+                    Ok(Some((b, Worktree { pad, hier, wijzigingen: n })))
                 })
             })
             .collect();
-        bezig.into_iter().filter_map(|t| t.join().ok()).collect::<Result<_, Fout>>()
+        bezig.into_iter().filter_map(|t| t.join().ok()?.transpose()).collect::<Result<_, Fout>>()
     })?;
     Ok((worktrees, kop_h, op_branch))
 }

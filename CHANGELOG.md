@@ -18,6 +18,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 - Git: when git cannot be read, Jera says so. Before, a failed read could look like an empty repository, or like parked changes that were put back.
 - Git: in a repository with a submodule, changes parked on one branch could come back on another. They now stay with their own branch.
 - Git: with a recent git, fetching works again when a branch such as `feat/x` on the remote made way for `feat`, or the other way round.
+- Git: showing a repository from someone else no longer starts programs from that repository. Jera checks every worktree before reading it, and reading runs no hooks.
 
 ## [0.6.0] - 2026-12-27
 

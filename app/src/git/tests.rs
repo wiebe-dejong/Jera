@@ -169,7 +169,7 @@ fn checkout_vanaf_een_losse_commit() {
 fn checkout_van_een_branch_die_alleen_op_origin_staat() {
     let (werk, ander) = met_origin("alleen");
     g(&ander, &["push", "-q", "origin", "main:refs/heads/staging"]);
-    haal_op(&werk).unwrap();
+    haal_op(&werk, false).unwrap();
     assert!(branch(&lees(&werk), "staging").alleen_origin);
     checkout(&werk, "staging").unwrap();
     let r = lees(&werk);
@@ -468,12 +468,12 @@ fn update_alles_werkt_uitgecheckt_en_niet_uitgecheckt_bij() {
     commit_op(&ander, "main", "m.txt", "m\n");
     commit_op(&ander, "feat/a", "f.txt", "f\n");
     g(&ander, &["push", "-q", "origin", "main", "feat/a"]);
-    haal_op(&werk).unwrap();
+    haal_op(&werk, false).unwrap();
     let r = lees(&werk);
     assert!(branch(&r, "main").bij_te_werken() && branch(&r, "feat/a").bij_te_werken());
     schrijf(&werk, "a.txt", "wip\n");
 
-    update_alles(&werk).unwrap();
+    update_alles(&werk, false).unwrap();
     for tak in ["main", "feat/a"] {
         assert_eq!(g(&werk, &["rev-parse", tak]), g(&werk, &["rev-parse", &format!("origin/{tak}")]));
     }
@@ -489,7 +489,7 @@ fn update_alles_haalt_eerst_op() {
     g(&ander, &["push", "-q", "origin", "main"]);
     assert!(!branch(&lees(&werk), "main").bij_te_werken());
 
-    update_alles(&werk).unwrap();
+    update_alles(&werk, false).unwrap();
     assert_eq!(g(&werk, &["rev-parse", "main"]), g(&ander, &["rev-parse", "main"]));
     weg(&werk);
 }
@@ -502,7 +502,7 @@ fn update_alles_slaat_een_branch_over_die_aan_beide_kanten_verder_is() {
     commit_op(&werk, "feat/a", "g.txt", "van werk\n");
     let voor = g(&werk, &["rev-parse", "feat/a"]);
 
-    update_alles(&werk).unwrap();
+    update_alles(&werk, false).unwrap();
     assert_eq!(g(&werk, &["rev-parse", "feat/a"]), voor);
     let r = lees(&werk);
     let o = branch(&r, "feat/a").origin.as_ref().unwrap();
@@ -521,7 +521,7 @@ fn update_alles_gaat_door_na_een_conflict() {
     schrijf(&werk, "a.txt", "ook niet gecommit\n");
     let voor = g(&werk, &["rev-parse", "main"]);
 
-    let fout = update_alles(&werk).unwrap_err();
+    let fout = update_alles(&werk, false).unwrap_err();
     assert_eq!((fout.soort, fout.bij.as_deref()), (Soort::Conflict, Some("main")));
     assert_eq!(g(&werk, &["rev-parse", "feat/a"]), g(&werk, &["rev-parse", "origin/feat/a"]));
     assert_eq!(g(&werk, &["rev-parse", "main"]), voor);
@@ -563,15 +563,16 @@ fn update_over_een_bestand_dat_git_al_kent() {
 fn ophalen_ruimt_een_branch_in_de_weg_op() {
     let (werk, ander) = met_origin("botsing");
     let op_origin = || g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]).replace("HEAD\n", "");
-    haal_op(&werk).unwrap();
+    haal_op(&werk, false).unwrap();
     g(&ander, &["push", "-q", "origin", "--delete", "feat/a"]);
     g(&ander, &["push", "-q", "origin", "main:refs/heads/feat"]);
-    haal_op(&werk).unwrap();
+    haal_op(&werk, false).unwrap();
     assert_eq!(op_origin(), "feat\nmain");
     g(&ander, &["push", "-q", "origin", "--delete", "feat"]);
     g(&ander, &["push", "-q", "origin", "main:refs/heads/feat/b"]);
-    update_alles(&werk).unwrap();
-    assert_eq!(op_origin(), "feat/b\nmain");
+    update_alles(&werk, false).unwrap();
+    assert_eq!(op_origin(), "feat/b
+main");
     g(&werk, &["branch", "-m", "feat/a", "feat"]);
     assert_eq!(checkout(&werk, "feat/b").unwrap_err().soort, Soort::Botsing);
     weg(&werk);
@@ -584,7 +585,7 @@ fn ssh_blijft_niet_hangen() {
     std::fs::set_permissions(map.join("bin/ssh"), std::fs::Permissions::from_mode(0o755)).unwrap();
     g(&map, &["config", "core.sshCommand", map.join("bin/ssh").to_str().unwrap()]);
     g(&map, &["remote", "add", "origin", "ssh://bestaat.niet/x"]);
-    assert_eq!(haal_op(&map).unwrap_err().soort, Soort::Onbereikbaar);
+    assert_eq!(haal_op(&map, true).unwrap_err().soort, Soort::Onbereikbaar);
     let args = inhoud(&map, "bin/args");
     assert!(args.contains("BatchMode=yes") && args.contains("ServerAliveInterval=30"), "{args}");
     weg(&map);
@@ -639,9 +640,9 @@ fn update_alles_tegelijk_met_ophalen() {
         g(&ander, &["push", "-q", "origin", "main"]);
         let paneel = {
             let werk = werk.clone();
-            std::thread::spawn(move || haal_op(&werk))
+            std::thread::spawn(move || haal_op(&werk, false))
         };
-        update_alles(&werk).unwrap();
+        update_alles(&werk, false).unwrap();
         let _ = paneel.join().unwrap();
         assert_eq!(g(&werk, &["rev-parse", "main"]), g(&ander, &["rev-parse", "main"]));
     }
@@ -662,12 +663,12 @@ fn push_en_wat_er_mis_kan_gaan() {
     schrijf(&werk, "x.txt", "x\n");
     commit_pad(&werk, "x", &["x.txt"]);
     assert_eq!(push(&werk, "main", false).unwrap_err().soort, Soort::Hook);
-    haal_op(&werk).unwrap();
+    haal_op(&werk, false).unwrap();
     let mut lezer = Lezer::default();
     let toen = lezer.lees(&werk, DIEP).unwrap().unwrap().opgehaald;
     assert!(toen.is_some());
     g(&werk, &["remote", "set-url", "origin", "/bestaat/niet"]);
-    assert_eq!(haal_op(&werk).unwrap_err().soort, Soort::Onbereikbaar);
+    assert_eq!(haal_op(&werk, false).unwrap_err().soort, Soort::Onbereikbaar);
     assert_eq!(lezer.lees(&werk, DIEP).unwrap().unwrap().opgehaald, toen);
     g(&werk, &["remote", "remove", "origin"]);
     assert_eq!(lees(&werk).remote, None);

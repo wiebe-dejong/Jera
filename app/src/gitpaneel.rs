@@ -212,9 +212,9 @@ impl GitPaneel {
             return;
         }
         self.haalt_op = true;
-        let root = self.root.clone();
+        let (root, vertrouwd) = (self.root.clone(), self.vertrouwd);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let uitkomst = cx.background_executor().spawn(async move { veilig(|| git::haal_op(&root)) }).await;
+            let uitkomst = cx.background_executor().spawn(async move { veilig(|| git::haal_op(&root, vertrouwd)) }).await;
             let _ = this.update(cx, |p, cx| {
                 p.haalt_op = false;
                 p.opgehaald = Some(Instant::now());
@@ -222,7 +222,7 @@ impl GitPaneel {
                 match uitkomst {
                     Ok(()) => p.ophaal_fout = None,
                     Err(fout) if p.ophaal_fout.as_ref().is_some_and(|m| m.fout.soort == fout.soort) => {}
-                    Err(fout) if fout.soort == Soort::Slot => {}
+                    Err(fout) if matches!(fout.soort, Soort::Slot | Soort::NietVertrouwd) => {}
                     Err(fout) => {
                         git::noteer("ophalen", &fout);
                         p.ophaal_fout = Some(Melding::new(fout, Some((Actie::Ophalen, String::new()))));
@@ -249,6 +249,7 @@ impl GitPaneel {
             }
             let mut lezer = slot(&lezer);
             let mut nu = std::mem::take(&mut *lezer);
+            nu.vertrouwd = vertrouwd;
             #[cfg(feature = "schermafdruk")]
             let begin = Instant::now();
             let gelezen = nu.lees(&root, diep);

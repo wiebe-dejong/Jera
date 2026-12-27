@@ -318,6 +318,9 @@ fn naar_remote(cmd: &mut Command, map: &Path) -> Result<(), Fout> {
 
 pub fn vraag(map: &Path, args: &[&str], loop_: Loop) -> Result<Uit, Fout> {
     let mut cmd = commando(map)?;
+    if !args.contains(&"--git-path") {
+        cmd.args(["-c", "core.hooksPath=/dev/null"]);
+    }
     cmd.env("GIT_OPTIONAL_LOCKS", "0").args(args);
     draai(cmd, loop_)
 }

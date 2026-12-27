@@ -160,8 +160,14 @@ impl GitPaneel {
                 let weg: Vec<Weg> = repo.as_ref()?.branches.iter().filter(|b| gemerged(b)).map(weg).collect();
                 Box::new(move || git::verwijder(&root, &weg))
             }
-            Actie::UpdateAlles => Box::new(move || git::update_alles(&root)),
-            Actie::Ophalen => Box::new(move || git::haal_op(&root)),
+            Actie::UpdateAlles => {
+                let vertrouwd = self.vertrouwd;
+                Box::new(move || git::update_alles(&root, vertrouwd))
+            }
+            Actie::Ophalen => {
+                let vertrouwd = self.vertrouwd;
+                Box::new(move || git::haal_op(&root, vertrouwd))
+            }
             Actie::Begin => Box::new(move || git::begin(&root)),
             Actie::MaakBranch => Box::new(move || git::maak_branch(&root)),
             Actie::OpGithub => {

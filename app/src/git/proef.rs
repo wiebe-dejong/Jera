@@ -61,6 +61,12 @@ pub fn lees(map: &Path) -> Repo {
     Lezer::default().lees(map, DIEP).unwrap().unwrap()
 }
 
+pub fn lees_vertrouwd(map: &Path) -> Repo {
+    let mut lezer = Lezer::default();
+    lezer.vertrouwd = true;
+    lezer.lees(map, DIEP).unwrap().unwrap()
+}
+
 pub fn branch<'a>(r: &'a Repo, naam: &str) -> &'a Branch {
     r.branches.iter().find(|b| b.naam == naam).unwrap()
 }
@@ -90,4 +96,30 @@ pub fn commit_op(map: &Path, tak: &str, bestand: &str, tekst: &str) {
     schrijf(map, bestand, tekst);
     commit_pad(map, bestand, &[bestand]);
     g(map, &["switch", "-q", &terug]);
+}
+
+pub fn starter(map: &Path) -> (String, PathBuf) {
+    let bewijs = map.join("bewijs");
+    schrijf(map, "start.sh", &format!("#!/bin/sh\ntouch '{}'\ncat\n", bewijs.display()));
+    let script = map.join("start.sh");
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    (script.display().to_string(), bewijs)
+}
+
+pub fn met_filter(naam: &str) -> PathBuf {
+    let map = kaal(naam);
+    schrijf(&map, ".gitattributes", "a.txt filter=z\n");
+    schrijf(&map, "a.txt", "a\n");
+    commit_pad(&map, "eerste", &[".gitattributes", "a.txt"]);
+    map
+}
+
+pub fn met_deel(naam: &str, filter: &str) -> PathBuf {
+    let (map, bron) = (repo(naam), met_filter(&format!("{naam}-bron")));
+    g(&map, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", bron.to_str().unwrap(), "deel"]);
+    g(&map, &["commit", "-q", "-m", "deel"]);
+    g(&map.join("deel"), &["config", "filter.z.clean", filter]);
+    schrijf(&map, "deel/a.txt", "b\n");
+    weg(&bron);
+    map
 }

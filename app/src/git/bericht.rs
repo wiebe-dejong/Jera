@@ -34,7 +34,7 @@ fn vraag(map: &Path, gekozen: &[Wijziging]) -> String {
     let open = |w: &&Wijziging| !w.nieuw && !geheim(&w.pad) && !w.oud.as_deref().is_some_and(geheim);
     let paden: Vec<&str> = gekozen.iter().filter(open).flat_map(|w| [Some(w.pad.as_str()), w.oud.as_deref()]).flatten().take(MEEST_NAMEN * 5).collect();
     let diff = |soort: &[&str]| {
-        let vast = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv"];
+        let vast = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short"];
         let args: Vec<&str> = vast.iter().chain(soort).chain(&["--"]).chain(&paden).copied().collect();
         let uit = draai::vraag(map, &args, Loop { genoeg: Some(MEEST), ..Loop::tot(LEZEN) });
         uit.map(|u| String::from_utf8_lossy(&u.uit).into_owned()).unwrap_or_default()
@@ -104,5 +104,25 @@ mod tests {
             assert!(!tekst.contains(weg), "{weg}: {tekst}");
         }
         weg(&map);
+    }
+
+    #[test]
+    fn diff_van_een_submodule_start_niets() {
+        let hulp = leeg("vraag-deel-hulp");
+        let (script, bewijs) = starter(&hulp);
+        let map = met_deel("vraag-deel", &script);
+        let gekozen = [Wijziging { soort: 'M', pad: "deel".into(), oud: None, nieuw: false, klaargezet: false, uit_index: false }];
+        vraag(&map, &gekozen);
+        assert!(!bewijs.exists(), "het filter van de submodule draaide");
+
+        let deel = map.join("deel");
+        g(&deel, &["config", "filter.z.clean", "cat"]);
+        commit_pad(&deel, "tweede", &["a.txt"]);
+        g(&deel, &["config", "diff.external", &script]);
+        g(&map, &["config", "diff.submodule", "diff"]);
+        let tekst = vraag(&map, &gekozen);
+        assert!(!bewijs.exists(), "de diff van de submodule draaide");
+        assert!(tekst.contains("+Subproject commit"), "{tekst}");
+        [&map, &hulp].into_iter().for_each(|m| weg(m));
     }
 }

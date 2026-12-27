@@ -14,7 +14,10 @@ fn met_remote(map: &Path) -> Result<String, Fout> {
     remote(map)?.ok_or_else(|| Fout::new(Soort::Onbereikbaar, "no remote"))
 }
 
-pub fn haal_op(map: &Path) -> Uitkomst {
+pub fn haal_op(map: &Path, vertrouwd: bool) -> Uitkomst {
+    if !vertrouwd {
+        mag_lezen(map)?;
+    }
     fetch(map, &met_remote(map)?, None)
 }
 
@@ -201,7 +204,7 @@ fn werk_bij(root: &Path, remote: &str, branch: &str, map: Option<&Path>) -> Uitk
     }
     uitkomst?;
     if stash_kop(map)? != voor {
-        return Err(Fout::new(Soort::ConflictBewaard, git(map, &["status", "--short"]).unwrap_or_else(|fout| fout.melding)));
+        return Err(Fout::new(Soort::ConflictBewaard, git(map, &["status", "--short", "--ignore-submodules=dirty"]).unwrap_or_else(|fout| fout.melding)));
     }
     Ok(())
 }
@@ -214,10 +217,12 @@ fn alle<T>(rij: &[T], naam: impl Fn(&T) -> &str, doe: impl Fn(&T) -> Uitkomst) -
     Err(fout)
 }
 
-pub fn update_alles(root: &Path) -> Uitkomst {
+pub fn update_alles(root: &Path, vertrouwd: bool) -> Uitkomst {
     let remote = met_remote(root)?;
     fetch(root, &remote, None)?;
-    let Some(repo) = Lezer::default().lees(root, 1)? else { return Ok(()) };
+    let mut lezer = Lezer::default();
+    lezer.vertrouwd = vertrouwd;
+    let Some(repo) = lezer.lees(root, 1)? else { return Ok(()) };
     let bij: Vec<&Branch> = repo.branches.iter().filter(|b| b.bij_te_werken()).collect();
     alle(&bij, |b| &b.naam, |b| werk_bij(root, &remote, &b.naam, b.map.as_deref()))
 }
