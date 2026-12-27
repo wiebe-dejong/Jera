@@ -1,5 +1,3 @@
-//! Markdown, getekend door de TextView van GPUI Kit in de letter en kleuren van Jera.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
@@ -9,7 +7,6 @@ use gpui_kit::{
 
 use crate::thema::{self as t, Thema};
 
-/// Zo breed wordt de tekst hoogstens; daarbuiten blijft het venster leeg.
 pub(super) const BREED: f32 = 760.0;
 
 pub(super) fn toon(tekst: &Entity<TextViewState>, pad: &Path, th: &Thema, window: &Window) -> AnyElement {
@@ -30,7 +27,6 @@ pub(super) fn toon(tekst: &Entity<TextViewState>, pad: &Path, th: &Thema, window
         .into_any_element()
 }
 
-/// Koppen zijn vet en even groot als de tekst, zoals alles in Jera.
 fn stijl(th: &Thema) -> TextViewStyle {
     let kleur = |c: u32| -> Hsla { rgb(c).into() };
     let lijn = kleur(th.line);
@@ -56,9 +52,6 @@ fn stijl(th: &Thema) -> TextViewStyle {
         .with_dark(!th.licht)
 }
 
-/// Een afbeelding in de tekst: een pad telt vanaf de map van het bestand. Een afbeelding van internet
-/// haalt Jera niet op, want dat verklapt aan een ander dat ik dit lees; er staat het icoon van een
-/// afbeelding in kleur `mute`.
 fn bron(uri: &SharedUri, map: &Path, mute: u32) -> ImageSource {
     let tekst = uri.as_ref();
     if tekst.starts_with("//") || tekst.contains("://") && !tekst.starts_with("file://") {
@@ -68,12 +61,10 @@ fn bron(uri: &SharedUri, map: &Path, mute: u32) -> ImageSource {
     ImageSource::Resource(Resource::Path(pad(tekst.trim_start_matches("file://"), map).into()))
 }
 
-/// Of een link naar een website of een mailadres gaat. Een ander soort link kan een app iets laten doen.
 fn naar_buiten(url: &str) -> bool {
     ["http://", "https://", "mailto:"].iter().any(|begin| url.get(..begin.len()).is_some_and(|b| b.eq_ignore_ascii_case(begin)))
 }
 
-/// Een link naar een website gaat naar de browser, een link naar een bestand naar `open_pad`.
 fn link(url: &str, map: &Path, cx: &mut App) {
     if url.starts_with('#') {
         return;
@@ -86,7 +77,6 @@ fn link(url: &str, map: &Path, cx: &mut App) {
     }
     let deel = url.trim_start_matches("file://").split('#').next().unwrap_or_default();
     let pad = pad(deel, map);
-    // Na deze klik: het venster is nu bezig en kan zichzelf niet bijwerken.
     cx.defer(move |cx| super::open_pad(&pad, cx));
 }
 
@@ -98,7 +88,6 @@ fn pad(tekst: &str, map: &Path) -> PathBuf {
     }
 }
 
-/// `%20` en dergelijke terug naar hun teken.
 pub fn ontcijfer(tekst: &str) -> String {
     let bytes = tekst.as_bytes();
     let mut uit = Vec::with_capacity(bytes.len());

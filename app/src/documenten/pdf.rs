@@ -1,6 +1,3 @@
-//! Pdf: CoreGraphics tekent elke pagina als afbeelding, alleen de pagina's in beeld, op de
-//! achtergrond. Een handvol blijft bewaard; wat verder weg is, gaat uit het geheugen.
-
 use std::{
     collections::{HashMap, HashSet},
     ffi::c_void,
@@ -16,16 +13,11 @@ use objc2_core_graphics::{CGColorSpace, CGContext, CGPDFBox, CGPDFDocument, CGPD
 use crate::taal::t;
 use crate::thema::{self as t};
 
-/// Zo breed staat een pagina hoogstens in beeld.
 const MAX_BREED: f32 = 900.0;
-/// Zoveel pixels breed tekent CoreGraphics een pagina: scherp op een Retina-scherm.
 const PIXELS: usize = 1800;
-/// Zoveel getekende pagina's blijven bewaard.
 const BEWAAR: usize = 12;
-/// Ruimte rond een pagina.
 const MARGE: f32 = 24.0;
 
-/// De maat van elke pagina in punten, breedte en hoogte, zoals hij in beeld staat.
 pub fn lees(pad: &Path) -> Result<Vec<(f32, f32)>, String> {
     let fout = || t("Kan deze pdf niet lezen.", "Cannot read this pdf.").to_string();
     let doc = document(pad).ok_or_else(fout)?;
@@ -49,7 +41,6 @@ fn document(pad: &Path) -> Option<CFRetained<CGPDFDocument>> {
 fn maat(pagina: &CGPDFPage) -> (f32, f32) {
     let vak = CGPDFPage::box_rect(Some(pagina), CGPDFBox::CropBox);
     let (b, h) = (vak.size.width as f32, vak.size.height as f32);
-    // Een kapotte pagina kan geen maat hebben, of een onmogelijke; dan staat er een leeg vel.
     let heel = |n: f32| n.is_finite() && n >= 1.0;
     let (b, h) = if heel(b) && heel(h) && (0.02..50.0).contains(&(h / b)) { (b, h) } else { (595.0, 842.0) };
     match CGPDFPage::rotation_angle(Some(pagina)).rem_euclid(360) {
@@ -70,10 +61,8 @@ unsafe extern "C-unwind" {
     ) -> Option<NonNull<CGContext>>;
 }
 
-/// kCGImageAlphaPremultipliedFirst met kCGBitmapByteOrder32Little: BGRA, zoals GPUI het wil.
 const BGRA: u32 = 2 | (2 << 12);
 
-/// Tekent pagina `index` (vanaf 0) op een wit vlak van `PIXELS` breed.
 fn teken(pad: &Path, index: usize) -> Option<image::RgbaImage> {
     let doc = document(pad)?;
     let pagina = CGPDFDocument::page(Some(&doc), index + 1)?;
@@ -82,7 +71,6 @@ fn teken(pad: &Path, index: usize) -> Option<image::RgbaImage> {
     let hoog = (h as f64 * schaal).round().max(1.0) as usize;
     let mut buffer = vec![0u8; PIXELS * hoog * 4];
     let ruimte = CGColorSpace::new_device_rgb()?;
-    // Veilig: de buffer is precies zo groot als breedte × hoogte × 4 en leeft langer dan de context.
     let context = unsafe {
         let ptr = CGBitmapContextCreate(buffer.as_mut_ptr().cast(), PIXELS, hoog, 8, PIXELS * 4, Some(&ruimte), BGRA)?;
         CFRetained::from_raw(ptr)
@@ -102,13 +90,10 @@ pub struct Pdf {
     pad: PathBuf,
     maten: Vec<(f32, f32)>,
     lijst: ListState,
-    /// De breedte van een pagina in beeld, bij het vorige tekenen.
     breed: f32,
     paginas: HashMap<usize, Arc<RenderImage>>,
     bezig: HashSet<usize>,
-    /// Afbeeldingen die uit het geheugen van de GPU moeten, bij het volgende tekenen.
     weg: Vec<Arc<RenderImage>>,
-    /// Telt op bij elke nieuwe versie van het bestand, zodat een oude tekening niet terugkomt.
     versie: usize,
 }
 
@@ -118,7 +103,6 @@ impl Pdf {
         Self { pad, maten, lijst, breed: 0.0, paginas: HashMap::new(), bezig: HashSet::new(), weg: Vec::new(), versie: 0 }
     }
 
-    /// Het bestand veranderde: alle pagina's opnieuw, de plek blijft.
     pub fn vervang(&mut self, maten: Vec<(f32, f32)>, cx: &mut Context<Self>) {
         let oud = self.maten.len();
         self.maten = maten;
@@ -133,7 +117,6 @@ impl Pdf {
         &self.lijst
     }
 
-    /// De tab gaat dicht: alles uit het geheugen van de GPU.
     pub fn ruim_op(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.weg.extend(self.paginas.drain().map(|(_, beeld)| beeld));
         for beeld in self.weg.drain(..) {
@@ -164,7 +147,6 @@ impl Pdf {
         .detach();
     }
 
-    /// Houdt de `BEWAAR` pagina's die het dichtst bij `index` liggen.
     fn vergeet(&mut self, index: usize) {
         while self.paginas.len() > BEWAAR {
             let Some(verst) = self.paginas.keys().copied().max_by_key(|p| p.abs_diff(index)) else { break };

@@ -1,5 +1,3 @@
-"""Maakt het geluid van de film, helemaal uit sinussen en ruis: een zachte grond van akkoorden met
-losse tonen, en een geluid bij wat er gebeurt. Gebruik: geluid.py <map met ochtend/ en terug/> <uit.wav>"""
 import sys, wave
 import numpy as np
 
@@ -17,14 +15,12 @@ def toon(noot):
 
 
 def leg(t, klank, sterkte, plek=0.0):
-    """Legt een klank neer op tijd `t`; `plek` is links (-1) tot rechts (1)."""
     n = round(t * SR)
     hoek = (plek + 1) * np.pi / 4
     mix[n : n + len(klank)] += klank[: len(mix) - n, None] * [np.cos(hoek), np.sin(hoek)] * sterkte
 
 
 def ruis(duur, laag, hoog):
-    """Ruis tussen twee frequenties."""
     n = round(duur * SR)
     f = np.fft.rfft(rng.normal(size=n))
     hz = np.fft.rfftfreq(n, 1 / SR)
@@ -38,7 +34,6 @@ def tijd(duur):
 
 
 def tok(noot, duur=0.9):
-    """Een zachte aangeslagen toon."""
     t = tijd(duur)
     f = toon(noot)
     return (np.sin(2 * np.pi * f * t) * np.exp(-t * 6) + 0.25 * np.sin(2 * np.pi * 4 * f * t) * np.exp(-t * 26)) * np.minimum(t / 0.004, 1)
@@ -62,14 +57,12 @@ def toets():
 
 
 def zucht(duur, omhoog):
-    """Een venster dat schuift."""
     t = np.linspace(0, 1, round(duur * SR))
     laag, hoog = ruis(duur, 180, 700), ruis(duur, 600, 2200)
     d = t if omhoog else 1 - t
     return (laag * (1 - d) + 0.7 * hoog * d) * np.sin(np.pi * t) ** 1.6
 
 
-# De grond: vier akkoorden, twee keer.
 AKKOORDEN = [(38, 57, 61, 64, 66), (35, 54, 57, 62, 66), (43, 55, 59, 62, 66), (45, 52, 59, 62, 64)]
 MAAT = DUUR / 8 - 0.35
 for n in range(8):
@@ -85,14 +78,12 @@ for n in range(8):
             klank = np.sin(2 * np.pi * f * t + fase) + 0.22 * np.sin(4 * np.pi * f * t) + 0.07 * np.sin(6 * np.pi * f * t)
             klank *= 1 + 0.18 * np.sin(2 * np.pi * (0.11 + 0.03 * k) * t + fase)
             leg(begin, klank * vorm, 0.05 if k == 0 else 0.026, zij)
-    # Losse tonen uit hetzelfde akkoord, om de halve tel.
     tel = MAAT / 16
     for stap in (0, 3, 6, 8, 11, 14):
         if n * MAAT + stap * tel < SLOT + 2:
             noot = akkoord[1 + (stap * 2 + n) % 4] + 12
             leg(n * MAAT + stap * tel, tok(noot), 0.030 if stap % 8 else 0.042, (-0.35, 0.35)[stap % 2])
 
-# Wat er gebeurt.
 for van, tot, naam, begin in CLIPS:
     for t, stap in verloop(f"{sys.argv[1]}/{naam}")[1]:
         if begin <= t < begin + tot - van and stap in ("neer", "op"):
@@ -112,7 +103,6 @@ leg(START, zucht(0.5, True), 0.09)
 for k, noot in enumerate((62, 69, 74, 78)):
     leg(SLOT + 0.25 + 0.11 * k, bel(noot, 3.5), 0.05, -0.3 + 0.2 * k)
 
-# Een kleine ruimte eromheen, en zacht uit.
 nagalm = np.stack([ruis(1.8, 300, 4000) * np.exp(-tijd(1.8) * 3.2) for _ in (0, 1)], 1)
 nagalm /= np.sqrt((nagalm ** 2).sum(0))
 M = len(mix) + len(nagalm)

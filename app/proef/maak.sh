@@ -1,8 +1,4 @@
 #!/bin/sh
-# Maakt een proefomgeving in een lege map: een eigen thuismap, verzonnen projecten en nagespeelde
-# programma's. Raakt niets buiten die map.
-# Gebruik: app/proef/maak.sh <map> [--kaal]      --kaal: zonder claude, gh en projecten
-# Daarna:  app/proef/start.sh <map> [map van een project ...]
 set -e
 hier="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$1" ] || { echo "Gebruik: app/proef/maak.sh <map> [--kaal]" >&2; exit 1; }
@@ -13,7 +9,6 @@ thuis="$map/thuis"
 mkdir -p "$thuis/.proef/scenario" "$thuis/.local/bin" "$thuis/.claude/sessions" "$thuis/.claude/projects"
 printf 'export PATH="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"\nPROMPT="%%1~ $ "\n' > "$thuis/.zshrc"
 printf '[user]\n\tname = Sam Example\n\temail = sam@example.com\n[init]\n\tdefaultBranch = main\n' > "$thuis/.gitconfig"
-# De knop Installeren draait `curl … | bash`: die haalt in een proef nooit iets op.
 printf '#!/bin/sh\necho "curl: een proef haalt niets op" >&2\nexit 6\n' > "$thuis/.local/bin/curl"
 chmod +x "$thuis/.local/bin/curl"
 [ "$2" != --kaal ] || { echo "$map"; exit 0; }

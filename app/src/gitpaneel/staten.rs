@@ -1,15 +1,9 @@
-//! Wat er mis of nog niet klaar is, met de volgende stap: bovenaan het paneel als een rij, of op de plek
-//! van de graaf als er nog geen graaf is.
-
 use super::*;
 use crate::git::Tussen;
 
-/// Een fout in beeld.
 pub(super) struct Melding {
     pub(super) fout: Fout,
-    /// Wat er misging, om nog een keer te proberen.
     opnieuw: Option<(Actie, String)>,
-    /// De melding van git zelf is opengeklapt.
     open: bool,
 }
 
@@ -19,7 +13,6 @@ impl Melding {
     }
 }
 
-/// Welke van de meldingen van het paneel.
 #[derive(Clone, Copy, PartialEq)]
 enum Welke {
     Actie,
@@ -28,7 +21,6 @@ enum Welke {
     Gh,
 }
 
-/// Een rij bovenaan het paneel, met een lijn eronder.
 fn rij(th: &Thema) -> Div {
     div().flex().flex_none().items_center().gap(px(t::GAP)).min_h(px(t::H_RIJ + 8.0)).px(px(t::PAD)).border_b(px(t::LIJN)).border_color(rgb(th.line))
 }
@@ -43,7 +35,6 @@ impl GitPaneel {
         }
     }
 
-    /// Wat er over de hele repo te zeggen is: een lopende merge, losse commits, werk zonder branch en geen remote.
     pub(super) fn staat_rijen(&self, th: &Thema, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(repo) = self.repo() else { return Vec::new() };
         let mut rijen: Vec<AnyElement> = Vec::new();
@@ -58,7 +49,6 @@ impl GitPaneel {
                     Tussen::Anders => taal::t("cherry-pick of bisect bezig", "cherry-pick or bisect in progress"),
                 };
                 let vak = rij(th).child(tekst(woord.into()));
-                // een merge rond ik af met een commit, een rebase in de terminal
                 let hier = repo.branches.iter().find(|b| b.hier).map(|b| b.naam.clone());
                 rijen.push(match (tussen, hier) {
                     (Tussen::Merge, Some(naam)) => vak.child(knop("rond-af", "commit").on_click(cx.listener(move |p, _, window, cx| p.open_commit(naam.clone(), window, cx)))),
@@ -92,14 +82,12 @@ impl GitPaneel {
             let knop = knop("wees", taal::t("Zet terug", "Restore")).id(("wees", i));
             rijen.push(vak.child(knop.on_click(cx.listener(move |p, _, window, cx| p.doe(Actie::Terug, naam.clone(), window, cx)))).into_any_element());
         }
-        // zonder commits is er nog niets om op GitHub te zetten
         if repo.remote.is_none() && !repo.branches.is_empty() {
             rijen.extend(self.op_github_rij(th, cx));
         }
         rijen
     }
 
-    /// Bovenaan het paneel, zolang Jera iets doet of als het mislukte.
     pub(super) fn melding_vak(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         if let Some(bezig) = &self.bezig {
             let tekst = div().w_full().min_w_0().truncate().child(bezig.clone());
@@ -115,7 +103,6 @@ impl GitPaneel {
         Some(self.fout_vak(welke, melding, th, cx))
     }
 
-    /// Een fout: één regel, en eronder de melding van git zelf en wat ermee kan.
     fn fout_vak(&self, welke: Welke, melding: &Melding, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let fout = &melding.fout;
         let commando = fout.commando();
@@ -183,7 +170,6 @@ impl GitPaneel {
                         .overflow_y_scroll()
                         .text_size(px(t::KLEIN))
                         .text_color(rgb(th.mute))
-                        // een regel uit een hook kan heel lang zijn
                         .children(fout.melding.lines().take(200).map(|r| div().w_full().min_h(px(t::KLEIN * t::REGEL)).child(r.chars().take(500).collect::<String>()))),
                 )
             })
@@ -191,7 +177,6 @@ impl GitPaneel {
             .into_any_element()
     }
 
-    /// Bovenaan het paneel, als de repo geen remote heeft: de eigenaar en Op GitHub, of wat daar nog voor nodig is.
     fn op_github_rij(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         if let Some(melding) = &self.gh_fout {
             return Some(self.fout_vak(Welke::Gh, melding, th, cx));
@@ -209,7 +194,6 @@ impl GitPaneel {
                         .flex_1()
                         .min_w_0()
                         .items_center()
-                        // Onder de muis een vlak zo hoog als de knop ernaast; het woord blijft op `pad` van de rand.
                         .h(px(t::H_KNOP))
                         .px(px(8.0))
                         .ml(px(-8.0))
@@ -229,7 +213,6 @@ impl GitPaneel {
         )
     }
 
-    /// Zoekt op waar de repo op GitHub kan komen, als hij nog nergens staat.
     pub(super) fn lees_eigenaars(&mut self, cx: &mut Context<Self>) {
         let nodig = self.repo().is_some_and(|r| r.remote.is_none());
         if !nodig || !self.zichtbaar || self.gh_leest || !self.eigenaars.is_empty() {
@@ -254,7 +237,6 @@ impl GitPaneel {
         .detach();
     }
 
-    /// Op de plek van de graaf: wat er nog niet is, en de knop die het maakt.
     pub(super) fn leeg_vak(&self, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let vak = || div().flex().flex_col().items_start().w_full().flex_1().min_h_0().gap(px(t::GAP)).p(px(t::PAD));
         let regel = |s: &'static str| div().text_color(rgb(th.mute)).child(s);
@@ -264,7 +246,6 @@ impl GitPaneel {
             (Map::Onbekend, _) => vak(),
             (Map::GeenGit, _) => vak().child(regel(taal::t("Git ontbreekt", "Git is missing"))).child(
                 knop("installeer-git", taal::t("Installeer", "Install").into()).on_click(|_, _, _| {
-                    // opent het installatievenster van macOS
                     if let Err(fout) = std::process::Command::new("/usr/bin/xcode-select").arg("--install").spawn() {
                         crate::logboek::noteer("git", &format!("installeren: {fout}"));
                     }
@@ -274,7 +255,6 @@ impl GitPaneel {
                 Some(melding) => return div().w_full().flex_1().min_h_0().child(self.fout_vak(Welke::Lezen, melding, th, cx)).into_any_element(),
                 None => vak(),
             },
-            // van de hele thuismap maakt niemand een repo
             (Map::GeenRepo, _) => vak().child(regel(taal::t("Geen git in deze map", "No git in this folder"))).when(self.root != crate::thuis(), |d| {
                 d.child(knop("maak-repo", taal::t("Maak repo", "Create repo").into()).on_click(cx.listener(|p, _, window, cx| p.doe(Actie::Begin, String::new(), window, cx))))
             }),
@@ -286,7 +266,6 @@ impl GitPaneel {
     }
 }
 
-/// Het kruisje van het paneel, zo breed als een icoon.
 pub(super) fn kruis(th: &Thema, id: &'static str) -> Stateful<Div> {
     crate::toegankelijk::kruis(th, id).w(px(t::ICOON))
 }

@@ -1,5 +1,3 @@
-//! De menubalk, met de instellingen onder Jera. Die staan in `instellingen.json` in de gegevensmap.
-
 mod sneltoetsen;
 
 use std::{
@@ -22,21 +20,17 @@ actions!(jera, [
     Zoom, VolledigScherm, ProbleemMelden, LogboekTonen, Sneltoetsen, WatIsNieuw, Website,
 ]);
 
-// Voor het hoofdvenster. Zonder `on_action` in `venster.rs` staan ze grijs in het menu.
 actions!(jera, [ToonGit, ToonBestanden, ToonPoorten]);
-// Zo ook deze, die `Hoofd` in `melden.rs` doet.
 actions!(jera, [ZoekTerminal, LettersGroter, LettersKleiner, LettersGewoon, NaarTerminal]);
 
 const WEBSITE: &str = "https://github.com/wiebe-dejong/Jera";
 
-/// De iconen in de bestandsboom: zwartwit (de standaard, `zed` in instellingen.json) of in kleur (GitLab en Catppuccin).
 static ZED: AtomicBool = AtomicBool::new(true);
 
 pub fn zed() -> bool {
     ZED.load(Ordering::Relaxed)
 }
 
-/// Of Claude in de commit view vanzelf een bericht voorstelt. Hij leest daarvoor de wijzigingen.
 static BERICHT: AtomicBool = AtomicBool::new(true);
 
 pub fn bericht_van_claude() -> bool {
@@ -51,24 +45,20 @@ fn lees() -> serde_json::Value {
     crate::opslag::lees_json(&bestand())
 }
 
-/// Na de actie zelf: tijdens de actie is het venster bezig en kan het zichzelf niet bijwerken.
 fn straks<A: Action>(cx: &mut App, doe: impl Fn(&mut App) + Clone + 'static) {
     cx.on_action(move |_: &A, cx| cx.defer(doe.clone()));
 }
 
-/// Doet `doe` met het venster dat vooraan staat.
 fn met_venster(cx: &mut App, doe: impl FnOnce(&Window)) {
     if let Some(venster) = cx.active_window() {
         let _ = venster.update(cx, |_, window, _| doe(window));
     }
 }
 
-/// De tweede Mac van Naar laptop, met zijn naam in ssh. Alleen met de hand in het bestand te zetten.
 pub fn laptop() -> Option<String> {
     lees()["laptop"].as_str().map(String::from)
 }
 
-/// De breedte van de linkerkolom en van het git-paneel, als ik ze versleepte.
 pub fn breedtes() -> (Option<f32>, Option<f32>) {
     let json = lees();
     let breed = |sleutel: &str| json[sleutel].as_f64().map(|b| b as f32);
@@ -80,7 +70,6 @@ pub fn bewaar_breedtes(kolom: Option<f32>, git: Option<f32>) {
     bewaar("breedte_git", git);
 }
 
-/// De grootte van de letter in de terminals, als bits van een `f32`. 0 is de gewone.
 static LETTER: AtomicU32 = AtomicU32::new(0);
 
 pub fn lettergrootte() -> f32 {
@@ -90,7 +79,6 @@ pub fn lettergrootte() -> f32 {
     }
 }
 
-/// Maakt de letter in de terminals `stap` groter, of zonder stap weer gewoon.
 pub fn zet_lettergrootte(stap: Option<f32>, cx: &mut App) {
     let nieuw = stap.map(|stap| (lettergrootte() + stap).clamp(LETTER_MIN, LETTER_MAX)).filter(|g| *g != crate::thema::TEKST);
     LETTER.store(nieuw.map_or(0, f32::to_bits), Ordering::Relaxed);
@@ -101,10 +89,8 @@ pub fn zet_lettergrootte(stap: Option<f32>, cx: &mut App) {
 const LETTER_MIN: f32 = 7.5;
 const LETTER_MAX: f32 = 32.5;
 
-/// Zet `sleutel` op `waarde`; de andere instellingen blijven staan.
 fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
     let mut json = lees();
-    // Een bestand met iets anders dan een lijst van instellingen telt als leeg.
     if !json.is_object() {
         json = serde_json::json!({});
     }
@@ -115,7 +101,6 @@ fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
     }
 }
 
-/// Leest de instellingen en zet het menu.
 pub fn init(cx: &mut App) {
     let json = lees();
     ZED.store(json["iconen"] != "kleur", Ordering::Relaxed);
@@ -168,7 +153,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-0", LettersGewoon, Some("Terminal")),
         KeyBinding::new("cmd-o", OpenProject, None),
         KeyBinding::new("cmd-n", NieuwProject, None),
-        // GPUI Kit maakt van Tab en Shift-Tab een focussprong; in de terminal gaan ze naar de sessie.
         KeyBinding::new("tab", NoAction, Some("Terminal")),
         KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
     ]);
@@ -270,7 +254,6 @@ fn menu(cx: &mut App) {
             MenuItem::action(t("Logboek tonen", "Show Log"), LogboekTonen),
         ]),
     ]);
-    // macOS zet zelf de open vensters in het ene menu en het zoekveld in het andere.
     let Some(mtm) = objc2::MainThreadMarker::new() else { return };
     let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
     let Some(balk) = app.mainMenu() else { return };
@@ -279,14 +262,12 @@ fn menu(cx: &mut App) {
     app.setHelpMenu(laatste(1).as_deref());
 }
 
-/// Het venster van macOS met het icoon en de versie. Een build zonder Jera.app kent die zelf niet.
 fn over_jera() {
     use objc2::runtime::AnyObject;
     use objc2_app_kit::{NSAboutPanelOptionApplicationName, NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionVersion, NSApplication};
     use objc2_foundation::{NSDictionary, NSString};
     let Some(mtm) = objc2::MainThreadMarker::new() else { return };
     let (naam, versie, leeg) = (NSString::from_str("Jera"), NSString::from_str(crate::update::VERSIE), NSString::new());
-    // Veilig: de sleutels zijn van AppKit, en bij elk ervan hoort een NSString.
     unsafe {
         let sleutels = [NSAboutPanelOptionApplicationName, NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionVersion];
         let waarden: [&AnyObject; 3] = [&naam, &versie, &leeg];

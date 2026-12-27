@@ -1,7 +1,4 @@
 #!/bin/sh
-# Beproeft de updater met een nagemaakte release: ophalen, plaatsen, terugzetten en alles wat mis kan
-# gaan. Raakt de echte Jera niet. Gebruik: app/proef/test-updaten.sh [--venster]
-#   --venster: ook met een echt venster, dat even vooraan komt
 . "$(dirname "$0")/test-hulp.sh"
 netjes() {
   [ -z "$volumes" ] || for v in $volumes; do hdiutil detach -force "$v" >/dev/null 2>&1; done
@@ -18,7 +15,6 @@ stand="$gegevens/update/stand.json"
 for v in 0.9.0 0.9.1 0.9.2; do maak_app $v "$tmp/klaar/$v"; done
 pak_in "$tmp/klaar/0.9.1" 0.9.1
 pak_in "$tmp/klaar/0.9.2" 0.9.2 "$tmp/vals.key"
-# Een build die niet draait, en een oud pakket onder een nieuwe naam.
 mkdir -p "$tmp/klaar/kapot/Jera.app/Contents/MacOS"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/klaar/kapot/Jera.app/Contents/MacOS/Jera"
 chmod +x "$tmp/klaar/kapot/Jera.app/Contents/MacOS/Jera"
@@ -26,14 +22,13 @@ pak_in "$tmp/klaar/kapot" 0.9.3
 cp "$web/pakket/jera-0.9.1-aarch64-apple-darwin.tar.gz" "$web/pakket/jera-0.9.4-aarch64-apple-darwin.tar.gz"; meld 0.9.4
 cp "$releases/tags/v0.9.1" "$tmp/goed.json"
 
-# Een schone Jera 0.9.0 en een lege gegevensmap.
 vers() {
   chmod -R u+w "$apps" 2>/dev/null; rm -rf "$apps" "$gegevens"; mkdir -p "$apps"
   cp -cR "$tmp/klaar/0.9.0/Jera.app" "$app"
   rm -f "$web/pakket/"*.half "$web/pakket/"*.traag
   nieuwste "${1:-0.9.1}"
 }
-jera() { # jera [NAAM=waarde ...]: start de app zonder venster en noem de staat
+jera() {
   env -i HOME="$thuis" PATH=/usr/bin:/bin TMPDIR="$tmp" JERA_GEGEVENS="$gegevens" JERA_UPDATE_BRON="$bron" \
     JERA_UPDATE_SLEUTEL="$tmp/pub.key" JERA_PROEF_KIJK=1 "$@" "$app/Contents/MacOS/Jera" 2>>"$tmp/fouten.log"
 }
@@ -88,14 +83,12 @@ goed "geen schrijfrecht bij het ophalen" "$(jera)" '0.9.0 *Mislukt("0.9.1", Rech
 goed "en dan haalt hij niets op" "$(ls "$gegevens/update")" "slot
 stand.json"
 
-# Twee tegelijk: de tweede wacht op het slot van de gegevensmap en plaatst dan wat de eerste ophaalde.
 vers; touch "$web/pakket/jera-0.9.1-aarch64-apple-darwin.tar.gz.traag"
 jera > "$tmp/een" & een=$!
 sleep 1.5
 goed "tweede Jera tijdens het ophalen" "$(jera)" '0.9.1 *staat=Rust gevraagd=Some(true)*'
 wait $een
 goed "de eerste gaat door" "$(cat "$tmp/een")" '0.9.0 *Klaar("0.9.1")*'
-# Hard gestopt tijdens het ophalen.
 vers; touch "$web/pakket/jera-0.9.1-aarch64-apple-darwin.tar.gz.traag"
 env -i HOME="$thuis" TMPDIR="$tmp" JERA_GEGEVENS="$gegevens" JERA_UPDATE_BRON="$bron" JERA_UPDATE_SLEUTEL="$tmp/pub.key" \
   JERA_PROEF_KIJK=1 "$app/Contents/MacOS/Jera" 2>/dev/null & een=$!
@@ -103,7 +96,6 @@ sleep 1.5; kill -9 $een; wait $een 2>/dev/null
 rm "$web/pakket/"*.traag
 goed "na een harde stop" "$(jera) $(jera)" '0.9.0 *Klaar("0.9.1")* 0.9.1 *'
 
-# Een alleen-lezen volume, zoals App Translocation, en een volume zonder ruimte.
 vers
 hdiutil create -quiet -srcfolder "$apps" -volname JeraProef -format UDRO "$tmp/vol.dmg"
 mkdir "$tmp/lees"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$tmp/lees" "$tmp/vol.dmg"; volumes="$tmp/lees"
@@ -117,7 +109,6 @@ goed "volle schijf" "$(jera)" '0.9.0 *Mislukt("0.9.1", Vol)*'
 goed "en de app werkt nog" "$(noemt "$app")" 0.9.0
 app="$apps/Jera.app"
 
-# De overgang: de updater van 0.5.10 zelf, alleen met een andere bron en sleutel, neemt deze release aan.
 git -C "$app_map" show 3606c39:app/src/update.rs > "$tmp/oud.rs" || stop "commit 3606c39 ontbreekt"
 mkdir -p "$app_map/target/proef-0510/src"
 sed -e "s|\.\./update\.pub|$app_map/target/proef-0510/update.pub|" -e 's|cfg!(debug_assertions)|false|' \
@@ -140,7 +131,6 @@ cp "$app_map/target/proef-0510/target/debug/jera" "$app/Contents/MacOS/Jera"
 rm "$app/Contents/Resources/proefversie"; codesign --force --sign - "$app" 2>/dev/null
 goed "dit is 0.5.10" "$(noemt "$app")" 0.5.10
 mkdir -p "$gegevens" "$thuis/project"
-# Zoals 0.5.10 ze schrijft.
 printf '{"actief":0,"tabs":[{"root":"%s","gekozen":0,"sessies":[{"map":"%s","soort":"terminal","gesprek":null,"naam":"mijn sessie"}]}]}' \
   "$thuis/project" "$thuis/project" > "$gegevens/sessies.json"
 printf '{"breedte_kolom":333.0,"breedte_git":null,"iconen":"kleur","taal":"en"}' > "$gegevens/instellingen.json"
@@ -148,8 +138,6 @@ goed "0.5.10 neemt de nieuwe release aan" "$(jera)" '0.9.1 *'
 goed "en de app is vervangen" "$(noemt "$app")" 0.9.1
 
 if [ "$1" = --venster ]; then
-  # Met een venster: de bestanden van 0.5.10 worden gelezen, en herstarten plaatst de update, zonder
-  # nog een vraag over het programma dat in de terminal draait.
   rm -rf "$app" "$gegevens/update"; cp -cR "$tmp/klaar/0.9.0/Jera.app" "$app"
   env -i HOME="$thuis" SHELL=/bin/zsh PATH=/usr/bin:/bin TMPDIR="$tmp" JERA_GEGEVENS="$gegevens" JERA_UPDATE_BRON="$bron" \
     JERA_UPDATE_SLEUTEL="$tmp/pub.key" JERA_SHOT="${JERA_SHOT:-$tmp/beeld.png}" JERA_TYPE='cat\r|@wacht|@wacht|@wacht|@wacht|@wacht|@update herstart' \

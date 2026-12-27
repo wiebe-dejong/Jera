@@ -1,5 +1,3 @@
-//! Een sessie naar de laptop brengen en terughalen, uit haar menu. Het werk doet `laptop.rs`.
-
 use super::*;
 use crate::crash;
 use crate::instellingen;
@@ -7,10 +5,8 @@ use crate::instellingen;
 pub(super) const WERELDBOL: &[u8] = include_bytes!("../../iconen/wereldbol.svg");
 pub(super) const LAPTOP: &[u8] = include_bytes!("../../iconen/laptop.svg");
 
-/// Zo vaak vraagt Jera de laptop de stand, zolang daar een sessie is.
 const LAPTOP_ELKE: Duration = Duration::from_secs(3);
 
-/// Doet `werk` op de achtergrond. Valt het om, dan is het mislukt en staat het verslag in het logboek.
 async fn op_achtergrond<T: Send + 'static>(cx: &AsyncApp, werk: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     let uit = cx.background_executor().spawn(async move { crash::veilig(werk) }).await;
     uit.unwrap_or_else(|| Err(t("mislukt", "failed").into()))
@@ -21,7 +17,6 @@ impl Jera {
         self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id)
     }
 
-    /// Of deze sessie naar de laptop kan: Claude, in een repo, en er is een laptop ingesteld.
     pub(super) fn kan_naar_laptop(&self, sessie: &Sessie) -> bool {
         let Some(root) = self.tabs.iter().find(|tab| tab.sessies.iter().any(|s| s.id == sessie.id)).map(|tab| &tab.root) else { return false };
         sessie.soort == Soort::Claude
@@ -33,7 +28,6 @@ impl Jera {
             && instellingen::laptop().is_some()
     }
 
-    /// Zet de sessies die op de laptop staan in hun tab: allemaal, of alleen die van `root`.
     pub fn koppel_laptop(&mut self, root: Option<&Path>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pc) = instellingen::laptop() else { return };
         for weg in laptop::weg() {
@@ -48,7 +42,6 @@ impl Jera {
         }
     }
 
-    /// Vraagt de laptop steeds de stand van zijn sessies, zolang Jera er een heeft.
     pub(super) fn volg_laptop(cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
@@ -73,12 +66,10 @@ impl Jera {
         .detach();
     }
 
-    /// Geeft de sessie een nieuwe terminal, op haar plek in de lijst.
     fn zet_terminal(&mut self, id: usize, commando: &str, laptop: Option<Weg>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(map) = self.sessie_mut(id).map(|s| s.map.clone()) else { return };
         let terminal = Self::maak_terminal(id, map, commando, cx);
         if laptop.is_some() {
-            // De laptop was er net nog.
             self.laptop_standen.get_or_insert_default();
         }
         let Some(sessie) = self.sessie_mut(id) else { return };
@@ -97,7 +88,6 @@ impl Jera {
         drop(window.prompt(PromptLevel::Warning, kop, Some(fout), &["OK"], cx));
     }
 
-    /// Brengt sessie `id` naar de laptop. Ze werkt hier door tot de code daar staat.
     pub(super) fn naar_laptop(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.sessie_menu = None;
         cx.notify();
@@ -139,7 +129,6 @@ impl Jera {
                 cx.notify();
                 Some(bezig)
             });
-            // Intussen gesloten: dan blijft ze hier, bij oud.
             let Ok(Some(bezig)) = bezig else {
                 cx.background_executor().spawn(async move { crash::veilig(|| klaar.laat_hier(&pc)) }).await;
                 return;
@@ -160,7 +149,6 @@ impl Jera {
         .detach();
     }
 
-    /// Haalt sessie `id` terug van de laptop, met haar code. Ze gaat hier verder.
     pub(super) fn haal_terug(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.sessie_menu = None;
         let Some(pc) = instellingen::laptop() else { return };
@@ -168,7 +156,6 @@ impl Jera {
         let Some(weg) = sessie.laptop.clone() else { return };
         let bezig = sessie.status == Status::Bezig;
         sessie.onderweg = true;
-        // Eerst de terminal hier: die zou de sessie daar anders opnieuw starten.
         sessie.terminal.read(cx).stop();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -191,7 +178,6 @@ impl Jera {
         .detach();
     }
 
-    /// De wereldbol in de regel van een sessie op de laptop, in de kleur van de lijn.
     pub(super) fn wereldbol(&self, sessie: &Sessie, th: &Thema) -> Option<impl IntoElement> {
         let (kleur, woord) = match (&sessie.laptop, sessie.onderweg || sessie.klaarzetten) {
             (None, false) => return None,

@@ -1,8 +1,3 @@
-//! Het venster met het toetsenbord. ⌘J gaat uit de terminal naar de linkerkolom en terug, want in de
-//! terminal zijn Tab en de pijlen van het programma. Daarbuiten gaat Tab van onderdeel naar onderdeel,
-//! gaan de pijlen door een lijst en brengt Escape me terug in de terminal. Een klik met de muis haalt
-//! de focus nooit uit de terminal.
-
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -12,10 +7,8 @@ use super::*;
 use crate::instellingen::NaarTerminal;
 use crate::toegankelijk::stap_in;
 
-/// Zoveel verschuift een pijl de lijn naast een paneel.
 const STAP: f32 = 16.0;
 
-/// Een lijst waar de pijlen doorheen gaan. Voor Tab is elke lijst één halte.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Lijst {
     Tabs,
@@ -23,34 +16,25 @@ pub(super) enum Lijst {
     Boom,
     Oud,
     Menu,
-    /// De lijst naast nieuw of pad kopiëren in het menu.
     Sub,
 }
 
-/// De lijsten die samen met de linkerkolom scrollen.
 pub(super) const IN_KOLOM: [Lijst; 2] = [Lijst::Sessies, Lijst::Boom];
 
-/// Wat in een lijst de focus kan hebben.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Rij {
     Tab(PathBuf),
-    /// De + van een map in de sessielijst.
     Plus(PathBuf),
     Sessie(usize),
-    /// Agent n van een sessie.
     Agent(usize, usize),
-    /// De knop Overnemen van de sessie met dit pid.
     Overnemen(u32),
     Boom(PathBuf),
-    /// De kop van het blok oud, een dag erin, en een oude sessie met haar id.
     Oud,
     Dag(String),
     Hervat(String),
-    /// Een regel in een menu.
     Regel(&'static str),
 }
 
-/// Wat er over het venster ligt en de toetsen krijgt.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Boven {
     Menu,
@@ -60,48 +44,36 @@ pub(super) enum Boven {
 #[derive(Default)]
 struct Rijen {
     rijen: Vec<Rij>,
-    /// De rij waar Tab uitkomt: die met de focus, anders de gekozen rij, anders de eerste.
     halte: Option<Rij>,
 }
 
 pub(super) struct Toetsen {
     handvatten: RefCell<HashMap<(Lijst, Rij), FocusHandle>>,
     lijsten: RefCell<HashMap<Lijst, Rijen>>,
-    /// De rij met de focus toen er voor het laatst getekend werd, en waar ze staat.
     rij: RefCell<Option<Rij>>,
-    /// De gekozen rij van de linkerkolom, en of die nog in beeld moet komen.
     gekozen: RefCell<Option<Rij>>,
     toon: Cell<bool>,
     plek: Rc<Cell<Bounds<Pixels>>>,
     pub(super) kolom_rol: ScrollHandle,
-    /// Wat er in de lade scrolt.
     pub(super) boven_rol: ScrollHandle,
     pub(super) oud_rol: UniformListScrollHandle,
     boven: Option<Boven>,
-    /// Waar de focus was voor er iets over het venster kwam.
     terug: Option<FocusHandle>,
-    /// Het venster zelf, voor als er geen terminal is. Zonder focus komt er geen toets aan.
     pub(super) venster: FocusHandle,
-    /// De rij met sessies en bestanden.
     pub(super) schakelaar: FocusHandle,
-    /// Het menu of de lade die erover ligt.
     pub(super) vak: FocusHandle,
 }
 
 impl Toetsen {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Jera>) -> Self {
-        // Verdwijnt wat de focus had, dan gaat die naar de dialoog die openstaat, terug naar waar hij voor de
-        // dialoog was, naar het zoekveld van Openen, of naar de terminal.
         cx.on_focus_lost(window, |this, window, cx| {
             let dialoog = dialoog::open(window, cx).and_then(|open| {
-                // Alleen in dit venster is deze actie te vinden.
                 [Some(open.focus), open.terug].into_iter().flatten().find(|focus| window.is_action_available_in(&NaarTerminal, focus))
             });
             if let Some(focus) = dialoog {
                 window.focus(&focus, cx);
             } else if this.openen_open {
                 this.openen.update(cx, |openen, cx| openen.focus(window, cx));
-            // Of er stopte iets in de lade: die houdt de toetsen.
             } else if this.boven().is_some() {
                 window.focus(&this.toetsen.vak, cx);
             } else {
@@ -131,8 +103,6 @@ impl Toetsen {
         self.handvatten.borrow_mut().entry((lijst, rij.clone())).or_insert_with(|| cx.focus_handle()).clone()
     }
 
-    /// Begint een lijst opnieuw, voor haar rijen getekend worden. `gekozen` is de rij waar Tab uitkomt
-    /// zolang de focus ergens anders is.
     pub(super) fn begin(&self, lijst: Lijst, gekozen: Option<Rij>, window: &Window, cx: &App) {
         if IN_KOLOM.contains(&lijst) && *self.gekozen.borrow() != gekozen {
             self.toon.set(gekozen.is_some());
@@ -145,7 +115,6 @@ impl Toetsen {
         rijen.halte = focus.or(gekozen);
     }
 
-    /// Zet een rij achteraan in de lijst, ook als ze buiten beeld valt en niet getekend wordt.
     pub(super) fn erbij(&self, lijst: Lijst, rij: Rij) {
         let mut lijsten = self.lijsten.borrow_mut();
         let rijen = lijsten.entry(lijst).or_default();
@@ -153,7 +122,6 @@ impl Toetsen {
         rijen.rijen.push(rij);
     }
 
-    /// Geeft het element van een rij de focus en de ring, en schuift het in beeld.
     pub(super) fn maak(&self, lijst: Lijst, rij: &Rij, d: Stateful<Div>, window: &Window, th: &Thema, cx: &App) -> Stateful<Div> {
         let halte = self.is_halte(lijst, rij);
         let handvat = self.handvat(lijst, rij, cx).tab_index(0).tab_stop(halte);
@@ -187,23 +155,19 @@ impl Toetsen {
         }))
     }
 
-    /// `erbij` en `maak` samen.
     pub(super) fn rij(&self, lijst: Lijst, rij: Rij, d: Stateful<Div>, window: &Window, th: &Thema, cx: &App) -> Stateful<Div> {
         self.erbij(lijst, rij.clone());
         self.maak(lijst, &rij, d, window, th, cx)
     }
 
-    /// Een regel in een menu, met zijn naam voor schermlezers.
     pub(super) fn regel(&self, lijst: Lijst, id: &'static str, naam: &'static str, d: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         self.rij(lijst, Rij::Regel(id), d.role(Role::MenuItem).aria_label(naam), window, t::thema(window), cx)
     }
 
-    /// Of Tab op deze rij uitkomt. De knoppen in een rij zijn alleen dan een halte.
     pub(super) fn is_halte(&self, lijst: Lijst, rij: &Rij) -> bool {
         self.lijsten.borrow().get(&lijst).is_some_and(|rijen| rijen.halte.as_ref() == Some(rij))
     }
 
-    /// De rij die nu de focus heeft, of een knop erin.
     fn met_focus(&self, lijst: Lijst, window: &Window, cx: &App) -> Option<Rij> {
         let (lijsten, handvatten) = (self.lijsten.borrow(), self.handvatten.borrow());
         lijsten.get(&lijst)?.rijen.iter().find(|rij| handvatten.get(&(lijst, (*rij).clone())).is_some_and(|h| h.contains_focused(window, cx))).cloned()
@@ -222,7 +186,6 @@ impl Toetsen {
         self.lijsten.borrow().get(&lijst)?.rijen.iter().position(|r| r == rij)
     }
 
-    /// De rij waar Tab in deze lijst uitkomt.
     fn halte(&self, lijst: Lijst) -> Option<Rij> {
         let lijsten = self.lijsten.borrow();
         let rijen = lijsten.get(&lijst)?;
@@ -230,7 +193,6 @@ impl Toetsen {
     }
 }
 
-/// Een toets die door een lijst gaat: naar de plek ernaast, of naar het begin of eind.
 fn stap(toets: &str, staand: bool, plek: Option<usize>, aantal: usize) -> Option<usize> {
     let laatste = aantal.checked_sub(1)?;
     match (toets, staand) {
@@ -242,8 +204,6 @@ fn stap(toets: &str, staand: bool, plek: Option<usize>, aantal: usize) -> Option
     }
 }
 
-/// De sneltoetsen van het hele venster, ook als de focus op een melding eronder staat. Het vak van een
-/// dialoog ligt over alles heen: dan doen ze niets.
 pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window) -> Div {
     fn doe<A: Action>(vak: Div, jera: &Entity<Jera>, window: &Window, werk: impl Fn(&mut Jera, &mut Window, &mut Context<Jera>) + 'static) -> Div {
         vak.on_action(window.listener_for(jera, move |jera, _: &A, window, cx| {
@@ -264,7 +224,6 @@ pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window
         jera.zet_stand(if jera.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden }, cx);
     });
     doe::<ToonPoorten>(vak, jera, window, |jera, _, cx| {
-        // De lade pakt de focus, en Openen ligt erboven.
         if !jera.openen_open {
             jera.poorten_open = !jera.poorten_open;
             cx.notify();
@@ -273,7 +232,6 @@ pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window
 }
 
 impl Jera {
-    /// Geeft de terminal de focus, als hij die niet al heeft.
     pub(crate) fn naar_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let terminal = self.hulp_terminal().or(self.gekozen_terminal());
         if !self.openen_open && !terminal.is_some_and(|terminal| terminal.read(cx).focus.contains_focused(window, cx)) {
@@ -289,7 +247,6 @@ impl Jera {
         }
     }
 
-    /// Komt er iets over het venster, dan krijgt dat de focus; gaat het weg, dan gaat de focus terug.
     pub(super) fn volg_boven(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let nu = self.boven();
         let voor = std::mem::replace(&mut self.toetsen.boven, nu);
@@ -298,7 +255,6 @@ impl Jera {
         }
         if nu.is_none() {
             let terug = self.toetsen.terug.take();
-            // Koos ik iets, dan staat de focus al waar ze hoort.
             let nog = self.toetsen.vak.contains_focused(window, cx);
             match terug.filter(|_| nog) {
                 Some(terug) => window.focus(&terug, cx),
@@ -312,16 +268,13 @@ impl Jera {
         }
         window.focus(&self.toetsen.vak, cx);
         if window.last_input_was_keyboard() {
-            // Na dit beeld, want nu staan de regels er nog niet.
             cx.defer_in(window, |this, window, cx| match this.toetsen.halte(Lijst::Menu).filter(|_| this.boven() == Some(Boven::Menu)) {
                 Some(rij) => this.toetsen.geef(Lijst::Menu, &rij, window, cx),
-                // in een lege lade is er niets
                 None => _ = stap_in(&this.toetsen.vak, false, window, cx),
             });
         }
     }
 
-    /// Sluit wat er over het venster ligt.
     fn sluit_boven(&mut self, cx: &mut Context<Self>) {
         match self.boven() {
             Some(Boven::Menu) => (self.menu, self.sessie_menu, self.plus_menu) = (None, None, None),
@@ -331,7 +284,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// De pijlen omhoog en omlaag scrollen de lade een regel. Geeft of dat zo'n pijl was.
     fn rol_boven(&self, toets: &str, cx: &mut Context<Self>) -> bool {
         let stap = match toets {
             "up" => px(t::H_RIJ),
@@ -344,7 +296,6 @@ impl Jera {
         true
     }
 
-    /// Escape die niemand gebruikte: sluit wat erboven ligt, of gaat terug naar de terminal.
     fn losse_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.boven() == Some(Boven::Lade) && self.rol_boven(&e.keystroke.key, cx) {
             return cx.stop_propagation();
@@ -363,7 +314,6 @@ impl Jera {
         cx.stop_propagation();
     }
 
-    /// ⌘J: uit de terminal naar de linkerkolom, en van overal terug.
     fn wissel_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.openen_open {
             return;
@@ -374,13 +324,11 @@ impl Jera {
             return self.focus(window, cx);
         }
         let lijst = if self.stand == Stand::Sessies { Lijst::Sessies } else { Lijst::Boom };
-        // Zonder sessies naar de tabs.
         if let Some((lijst, rij)) = [lijst, Lijst::Tabs].into_iter().find_map(|lijst| Some((lijst, self.toetsen.halte(lijst)?))) {
             self.toetsen.geef(lijst, &rij, window, cx);
         }
     }
 
-    /// Een toets in een lijst: de pijlen, en wat er bij de rij hoort. Enter en spatie zijn een klik.
     pub(super) fn lijst_toets(&mut self, lijst: Lijst, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.naam_veld.is_some() {
             return;
@@ -389,7 +337,6 @@ impl Jera {
         let m = &e.keystroke.modifiers;
         let rij = self.toetsen.met_focus(lijst, window, cx);
         let gedaan = match (toets, m.control, m.shift, m.alt) {
-            // Zoals macOS het menu bij een twee-vingerklik met het toetsenbord opent.
             ("enter", true, false, false) | ("f10", false, true, false) => rij.is_some_and(|rij| self.menu_van(rij, cx)),
             ("up" | "down", false, false, true) if lijst == Lijst::Sessies => self.schuif_sessie(rij, toets == "down", cx),
             _ if m.modified() => false,
@@ -415,7 +362,6 @@ impl Jera {
         true
     }
 
-    /// Wat links, rechts en wissen op deze rij doen. Geeft of er iets gebeurde.
     fn rij_toets(&mut self, lijst: Lijst, rij: Rij, toets: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match (rij, toets) {
             (Rij::Tab(root), "backspace" | "delete") if root != crate::thuis() => self.sluit_tab(root, window, cx),
@@ -471,7 +417,6 @@ impl Jera {
         true
     }
 
-    /// Opent de lijst naast een regel van het menu en gaat erin.
     pub(super) fn open_sub(&mut self, sub: bestandsboom::Sub, window: &mut Window, cx: &mut Context<Self>) {
         self.zet_sub(Some(sub), cx);
         let eerste = match sub {
@@ -481,7 +426,6 @@ impl Jera {
         self.toetsen.geef(Lijst::Sub, &Rij::Regel(eerste), window, cx);
     }
 
-    /// Opent het menu van een rij, onder haar eigen regel.
     fn menu_van(&mut self, rij: Rij, cx: &mut Context<Self>) -> bool {
         let vak = self.toetsen.plek.get();
         let plek = point(vak.left() + px(t::PAD), vak.bottom());
@@ -495,7 +439,6 @@ impl Jera {
         true
     }
 
-    /// Zet een sessie een plek hoger of lager binnen haar map, zoals slepen.
     fn schuif_sessie(&mut self, rij: Option<Rij>, omlaag: bool, cx: &mut Context<Self>) -> bool {
         let (Some(Rij::Sessie(id)), Some(tab)) = (rij, self.tabs.get(self.actief)) else { return false };
         let Some(map) = tab.sessies.iter().find(|s| s.id == id).map(|s| &s.map) else { return false };
@@ -508,7 +451,6 @@ impl Jera {
         true
     }
 
-    /// Een pijl op de lijn naast een paneel verschuift haar.
     pub(super) fn rand_toets(&mut self, rand: Rand, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stap = match e.keystroke.key.as_str() {
             "left" => -STAP,
@@ -547,12 +489,10 @@ mod tests {
         assert_eq!(stap("down", true, Some(1), 3), Some(2));
         assert_eq!(stap("down", true, Some(2), 3), Some(2));
         assert_eq!(stap("up", true, Some(0), 3), Some(0));
-        // Een menu waarin nog niets de focus heeft.
         assert_eq!(stap("down", true, None, 3), Some(0));
         assert_eq!(stap("up", true, None, 3), Some(2));
         assert_eq!(stap("end", false, Some(0), 3), Some(2));
         assert_eq!(stap("right", false, Some(0), 3), Some(1));
-        // De andere pijlen zijn voor de rij zelf.
         assert_eq!(stap("right", true, Some(0), 3), None);
         assert_eq!(stap("down", true, None, 0), None);
     }

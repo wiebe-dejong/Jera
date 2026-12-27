@@ -1,23 +1,17 @@
-//! Bestanden in de linkerkolom: de boom met de open mappen en het menu van een twee-vingerklik.
-
 use gpui_kit::base::FocusTrapElement;
 
 use super::*;
 use crate::crash;
 
-/// Een map of bestand in de bestandsboom.
 pub(super) struct Item {
     pub(super) pad: PathBuf,
     pub(super) map: bool,
 }
 
-/// Het menu van een twee-vingerklik op een regel in de bestandsboom.
 pub(super) struct Menu {
     pad: PathBuf,
     plek: Point<Pixels>,
-    /// Wat er op het klembord van macOS staat om te plakken.
     plakbaar: Vec<PathBuf>,
-    /// De lijst naast nieuw of naast pad kopiëren staat open.
     sub: Option<Sub>,
 }
 
@@ -33,7 +27,6 @@ pub(super) enum Sub {
     Pad,
 }
 
-/// Een bestand of map die ik uit de bestandsboom sleep.
 #[derive(Clone)]
 pub(super) struct Gesleept(pub(super) PathBuf);
 
@@ -48,7 +41,6 @@ impl Render for Gesleept {
     }
 }
 
-/// Wat ik onder nieuw kan maken, na de map: het woord en de extensie.
 pub(super) const SOORTEN: [(&str, &str); 13] = [
     ("bestand", ""),
     ("markdown", ".md"),
@@ -69,19 +61,15 @@ pub(super) const SOORTEN: [(&str, &str); 13] = [
 pub(super) enum Keuze {
     Nieuw(Option<&'static str>),
     Kopieer,
-    /// Het pad als tekst: vanaf de hoofdmap van het project, of helemaal.
     Pad { vanaf_root: bool },
     Plak,
     Hernoem,
     Prullenmand,
-    /// In de app die macOS ervoor heeft, in plaats van in Documenten.
     InApp,
 }
 
-/// Deze namen staan niet in de bestandsboom.
 pub(super) const VERBORGEN: [&str; 2] = [".git", ".DS_Store"];
 
-/// Wat er in `map` staat: eerst de mappen, dan de bestanden, op naam.
 pub(super) fn lees_map(map: &Path) -> Vec<Item> {
     let mut items: Vec<Item> = std::fs::read_dir(map)
         .into_iter()
@@ -94,7 +82,6 @@ pub(super) fn lees_map(map: &Path) -> Vec<Item> {
     items
 }
 
-/// De map waar `map` in staat, met ~ voor de thuismap.
 pub(super) fn kort_pad(map: &Path) -> String {
     let ouder = map.parent().unwrap_or(map);
     let thuis = crate::thuis();
@@ -106,17 +93,13 @@ pub(super) fn kort_pad(map: &Path) -> String {
 }
 
 impl Jera {
-    /// Een map gaat open of dicht. Een bestand opent in Documenten als Jera het zelf toont,
-    /// anders in de app die macOS ervoor heeft.
     pub(super) fn klik_boom(&mut self, pad: &Path, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         if !pad.is_dir() {
             let p = pad.to_path_buf();
-            // Na deze klik: Documenten opent een venster, en dat kan niet midden in het bijwerken van dit.
             cx.defer(move |cx| crate::documenten::open_pad(&p, cx));
             tab.bestand = Some(pad.to_path_buf());
         } else if tab.open.contains_key(pad) {
-            // Dicht, met alles eronder.
             tab.open.retain(|map, _| !map.starts_with(pad));
         } else {
             tab.open.insert(pad.to_path_buf(), lees_map(pad));
@@ -141,12 +124,10 @@ impl Jera {
     pub(super) fn kies(&mut self, keuze: Keuze, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Menu { pad, plakbaar, .. }) = self.menu.take() else { return };
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
-        // Nieuw en plakken gaan in de map zelf, of in de map waar het bestand in staat.
         let map = if pad.is_dir() { pad.clone() } else { pad.parent().map(Path::to_path_buf).unwrap_or_default() };
         match keuze {
             Keuze::Nieuw(ext) => {
                 tab.open.entry(map.clone()).or_insert_with(|| lees_map(&map));
-                // De cursor staat voor de extensie.
                 self.start_naam(Doel::Nieuw { map, ext }, ext.unwrap_or(""), 0..0, window, cx);
             }
             Keuze::Hernoem => {
@@ -187,10 +168,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// Kopieert `bronnen` naar `map` in de actieve tab, en zet de mappen tot `map` open.
-    /// Met `pad_kopieren` (uit Finder) is het eerste nieuwe bestand daarna gekozen en staan de
-    /// nieuwe paden vanaf de hoofdmap op het klembord en in het kaartje in de kolom. Een grote map kopiëren duurt even; het
-    /// venster wacht er niet op.
     pub(super) fn plak_in(&mut self, bronnen: Vec<PathBuf>, map: PathBuf, pad_kopieren: bool, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         for m in map.ancestors().take_while(|m| m.starts_with(&tab.root)) {
@@ -224,7 +201,6 @@ impl Jera {
         .detach();
     }
 
-    /// Een regel uit de bestandsboom is neergezet op `map`. Op zijn eigen regel is het een klik.
     pub(super) fn zet_neer(&mut self, bron: &Path, doel: &Path, map: PathBuf, cx: &mut Context<Self>) {
         if bron == doel {
             return self.klik_boom(bron, cx);
@@ -246,13 +222,10 @@ impl Jera {
         }
     }
 
-    /// Het menu op de plek van de klik. Onder de muis gaat naast nieuw de lijst met soorten open,
-    /// naast pad kopiëren het volledige pad en het pad vanaf de hoofdmap.
     pub(super) fn menu_vak(&self, menu: &Menu, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.toetsen.begin(Lijst::Menu, None, window, cx);
         self.toetsen.begin(Lijst::Sub, None, window, cx);
         let hoofdmap = self.tabs.get(self.actief).is_some_and(|tab| tab.root == menu.pad);
-        // Een regel: icoon, woord en rechts eventueel iets in `mute`.
         let regel = |id: &'static str, icoon: AnyElement, label: &'static str, rechts: Option<AnyElement>| {
             div()
                 .id(id)
@@ -267,7 +240,6 @@ impl Jera {
         };
         let actie = |keuze: Keuze, icoon: &'static [u8], label: &'static str, kan: bool| {
             let regel = regel(label, actie_icoon(icoon, th), label, None);
-            // Wat niet kan, slaan de pijlen over.
             let regel = if kan { self.toetsen.regel(Lijst::Menu, label, label, regel, window, cx) } else { regel };
             regel
                 .on_hover(cx.listener(|this, hover: &bool, _, cx| {
@@ -281,7 +253,6 @@ impl Jera {
                 })
                 .when(!kan, |d| d.text_color(rgb(th.mute)))
         };
-        // Een regel met een lijst ernaast, die onder de muis opengaat.
         let met_lijst = |id: &'static str, icoon: &'static [u8], label: &'static str, sub: Sub| {
             let regel = regel(id, actie_icoon(icoon, th), label, Some(pijl(PIJL_DICHT, th).into_any_element()));
             self.toetsen
@@ -309,7 +280,6 @@ impl Jera {
         };
         let root = self.tabs.get(self.actief).map(|tab| tab.root.clone()).unwrap_or_default();
         let paden = (menu.sub == Some(Sub::Pad)).then(|| {
-            // Afgekapt aan het begin: het eind van een pad zegt het meest.
             let waarde = |tekst: String| {
                 div().max_w(px(240.0)).overflow_hidden().whitespace_nowrap().text_ellipsis_start().text_color(rgb(th.mute)).child(tekst).into_any_element()
             };
@@ -323,7 +293,6 @@ impl Jera {
             };
             vak(Lijst::Sub, "menu-pad", t("pad kopiëren", "copy path").into())
                 .ml(px(-t::LIJN))
-                // Naast de regel pad kopiëren, niet bovenaan het menu.
                 .mt(px(t::H_RIJ * 3.0 + 9.0))
                 .child(pad("pad-root", t("vanaf projectmap", "from project root"), true, bewerk::vanaf(&menu.pad, &root)))
                 .child(pad("pad-volledig", t("volledig pad", "full path"), false, menu.pad.display().to_string()))
@@ -337,7 +306,6 @@ impl Jera {
                     .on_click(cx.listener(move |this, _, window, cx| this.kies(Keuze::Nieuw(ext), window, cx)))
             };
             vak(Lijst::Sub, "menu-nieuw", t("nieuw", "new").into())
-                // De randen van beide vakken vallen samen.
                 .ml(px(-t::LIJN))
                 .child(soort("soort-map", bestandsicoon::map(false, th), t("map", "folder"), None))
                 .child(scheiding())
@@ -363,7 +331,6 @@ impl Jera {
                     }))
                     .child(
                         vak(Lijst::Menu, "menu-hoofd", naam(&menu.pad))
-                            // Wat Jera ook bewerkt, hoeft niet naar een andere app.
                             .when(crate::documenten::kan(&menu.pad) && !crate::documenten::bewerkt(&menu.pad), |d| {
                                 let icoon = bestandsicoon::bestand(&menu.pad, th);
                                 let woord = t("in app openen", "open in app");
@@ -399,7 +366,6 @@ impl Jera {
         .with_priority(1)
     }
 
-    /// De regels van de bestandsboom onder `map`, met de open mappen erin.
     pub(super) fn boom(
         &self,
         tab: &Tab,
@@ -441,7 +407,6 @@ impl Jera {
         }
     }
 
-    /// Eén regel van de bestandsboom. Bij de hoofdmap staat `waar` naast de naam.
     pub(super) fn boom_rij(
         &self,
         tab: &Tab,
@@ -453,7 +418,6 @@ impl Jera {
     ) -> AnyElement {
         let th = t::thema(window);
         let open = item.map && tab.open.contains_key(&item.pad);
-        // Met het menu open is de regel van het menu gekozen, anders het laatst geopende bestand.
         let gekozen = match &self.menu {
             Some(menu) => menu.pad == item.pad,
             None => tab.bestand.as_ref() == Some(&item.pad),
@@ -516,7 +480,6 @@ impl Jera {
             .child(pijl)
             .child(icoon)
             .child(tekst)
-            // Het boogje van bezig zolang er in deze map geplakt wordt.
             .when(tab.plakken.contains(&item.pad), |d| {
                 d.child(
                     svg()
@@ -547,15 +510,12 @@ impl Jera {
                 let pad = pad.clone();
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_menu(pad.clone(), e.position, cx))
             })
-            // Slepen verplaatst binnen het project; buiten het venster is het een gewoon bestand,
-            // voor Finder of een andere app. De hoofdmap blijft staan.
             .when(diepte > 0, |d| {
                 d.on_drag(Gesleept(pad.clone()), |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
                     .external_drag_payload::<Gesleept>(|gesleept, _, _| {
                         Some(ExternalDragPayload::Files(FileDragPaths::new([(gesleept.0.clone(), gesleept.0.is_dir())])))
                     })
             })
-            // Neerzetten gaat in de map zelf, of in de map waar het bestand in staat.
             .drag_over::<Gesleept>(move |d, _, _, _| d.bg(rgb(sel)).border_color(rgb(accent)))
             .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)).border_color(rgb(accent)))
             .on_drop::<Gesleept>({

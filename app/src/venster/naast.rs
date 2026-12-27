@@ -1,19 +1,14 @@
-//! De tweede terminal, naast die van de gekozen sessie. De gekozen sessie heeft de focus; een klik
-//! in de andere terminal kiest die, en ze blijven allebei op hun plek.
-
 use super::sessielijst::GesleepteSessie;
 use super::*;
 
 pub(super) const NAAST: &[u8] = include_bytes!("../../iconen/naast.svg");
 
 impl Tab {
-    /// De sessie in de tweede terminal, als die er is.
     pub(super) fn naast_sessie(&self) -> Option<&Sessie> {
         let gekozen = self.sessies.get(self.gekozen)?.id;
         self.sessies.iter().find(|s| Some(s.id) == self.naast && s.id != gekozen)
     }
 
-    /// Kiest sessie `index`. Staat ze al in de tweede terminal, dan gaat alleen de focus daarheen.
     pub(super) fn kies(&mut self, index: usize) {
         let Some(id) = self.sessies.get(index).map(|s| s.id) else { return };
         if self.naast_sessie().is_some_and(|s| s.id == id) {
@@ -24,8 +19,6 @@ impl Tab {
     }
 }
 
-/// Welke sessie blijft staan als `id` links of rechts in beeld komt, met `gekozen` en `naast` nu in
-/// beeld. Niets als `id` al alleen in beeld is.
 fn blijft(id: usize, links: bool, gekozen: usize, naast: Option<usize>, naast_links: bool) -> Option<usize> {
     let Some(naast) = naast else { return (gekozen != id).then_some(gekozen) };
     let (l, r) = if naast_links { (naast, gekozen) } else { (gekozen, naast) };
@@ -38,7 +31,6 @@ fn blijft(id: usize, links: bool, gekozen: usize, naast: Option<usize>, naast_li
 }
 
 impl Jera {
-    /// Zet sessie `id` links of rechts in beeld, naast wat er al staat.
     pub(super) fn zet_naast(&mut self, id: usize, links: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.sessie_menu = None;
         cx.notify();
@@ -53,13 +45,11 @@ impl Jera {
         self.focus(window, cx);
     }
 
-    /// Opent sessie `id` in de tweede terminal: rechts, of op de plek van wat daar al stond.
     pub(super) fn open_ernaast(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let links = self.tabs.get(self.actief).is_some_and(|tab| tab.naast_sessie().is_some() && tab.naast_links);
         self.zet_naast(id, links, window, cx);
     }
 
-    /// Haalt de terminal van sessie `id` uit beeld. De sessie zelf loopt door.
     pub(super) fn sluit_paneel(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.get_mut(self.actief) {
             if tab.sessies.get(tab.gekozen).is_some_and(|s| s.id == id) {
@@ -73,7 +63,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// De terminal van de gekozen sessie, met de tweede ernaast als die er is.
     pub(super) fn panelen(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let gekozen = tab.sessies.get(tab.gekozen)?;
         let vak = || div().relative().flex_1().min_w_0().h_full();
@@ -105,7 +94,6 @@ impl Jera {
                 .child(div().flex_1().min_h_0().child(terminal))
                 .child(neerzetten(links, move |gesleept| gesleept != id, th, cx).left_0().w_full())
                 .when(!actief, |d| {
-                    // De klik gaat daarna gewoon door naar de terminal zelf.
                     d.capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
                         let plek = this.tabs.get(this.actief).and_then(|tab| tab.sessies.iter().position(|s| s.id == id));
                         if let Some(plek) = plek {
@@ -131,7 +119,6 @@ impl Jera {
         )
     }
 
-    /// Boven elk van de twee terminals: de status, de titel en het kruisje.
     fn paneel_kop(&self, sessie: &Sessie, actief: bool, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = sessie.id;
         div()
@@ -161,7 +148,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// Verdeelt een breedte over de twee terminals. Geen wordt smaller dan `MIN_TERMINAL`.
     pub(super) fn verdeel(&mut self, breed: f32, deel: impl FnOnce(f32) -> f32) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         let smalst = (MIN_TERMINAL / breed).min(0.5);
@@ -169,7 +155,6 @@ impl Jera {
     }
 }
 
-/// Waar ik een sessie uit de lijst neerzet, links of rechts. Te zien zolang ze erboven hangt.
 fn neerzetten(links: bool, mag: impl Fn(usize) -> bool + 'static, th: &Thema, cx: &mut Context<Jera>) -> Div {
     let (bar, accent) = (th.bar, th.accent);
     div()
@@ -191,15 +176,12 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn wat_er_blijft_staan() {
-        // Eén terminal in beeld.
         assert_eq!(blijft(1, false, 1, None, false), None);
         assert_eq!(blijft(2, false, 1, None, false), Some(1));
-        // 1 links en 2 rechts, met 1 gekozen.
         assert_eq!(blijft(3, false, 1, Some(2), false), Some(1));
         assert_eq!(blijft(3, true, 1, Some(2), false), Some(2));
         assert_eq!(blijft(1, false, 1, Some(2), false), Some(2));
         assert_eq!(blijft(2, true, 1, Some(2), false), Some(1));
-        // Hetzelfde met 2 gekozen.
         assert_eq!(blijft(3, false, 2, Some(1), true), Some(1));
     }
 }

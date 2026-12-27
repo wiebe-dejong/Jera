@@ -1,25 +1,14 @@
 #!/bin/sh
-# Installs Jera @VERSIE@ in /Applications, or in ~/Applications if you cannot write there.
-# After that Jera keeps itself up to date.
-#   curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/installeer.sh | sh
-# In another folder:
-#   curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/installeer.sh | sh -s -- ~/Tools
-#
-# `uitbrengen.sh` vult de versie, het controlegetal en de laagste macOS in en zet dit bij de release.
-
 stop() { echo "$1" >&2; exit 1; }
 
-# Of er een Jera draait uit deze app. `ps` noemt het volle pad van het programma.
 draait() { ps -axo comm= | grep -qxF "$1/Contents/MacOS/Jera"; }
 
 ruim_op() {
-  # Staat de oude app nog opzij, dan gaat die eerst terug.
   [ ! -d "$tmp/oud/Jera.app" ] || [ -e "$app" ] || mv "$tmp/oud/Jera.app" "$app" ||
     stop "Could not put the old Jera back. It is in $tmp/oud."
   rm -rf "$tmp"
 }
 
-# In een functie, en de aanroep op de laatste regel: een half opgehaald script doet niets.
 installeer() {
   versie=@VERSIE@
   sha256=@SHA256@
@@ -50,7 +39,6 @@ installeer() {
   [ "$(df -Pk "$map" | awk 'NR == 2 { print $4 }')" -ge 153600 ] ||
     stop "Not enough disk space: Jera needs 150 MB in $map."
 
-  # Naast het doel, dus op hetzelfde volume: wisselen is dan alleen een andere naam.
   tmp="$(mktemp -d "$map/.Jera-install.XXXXXX")" || stop "Cannot write to $map."
   trap ruim_op EXIT
   trap 'exit 1' HUP INT TERM

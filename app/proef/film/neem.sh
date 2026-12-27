@@ -1,6 +1,4 @@
 #!/bin/sh
-# Neemt een draaiboek op in een proefomgeving van `thuis.py`, zonder Jera naar voren te halen.
-# Gebruik: neem.sh <proefmap> <draaiboek> <lege map voor de beelden>     JERA_BIN is de build.
 set -e
 map="$(cd "$1" && pwd)"
 mkdir "$3"

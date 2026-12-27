@@ -1,25 +1,17 @@
-//! Waar alles in de graaf staat: welke branches een lijn krijgen, de rijen op tijd en de bolletjes ertussen.
-//! Eén keer uitgerekend per gelezen repo; het tekenen pakt eruit wat in beeld is.
-
 use std::ops::Range;
 
 use super::*;
 
-/// Meer lijnen toont de graaf niet vanzelf: de rest zit achter de knop `meer`.
 const MEEST_LIJNEN: usize = 14;
-/// Zo breed wordt het paneel vanzelf hooguit; daarna schuift de graaf opzij.
 const VANZELF_MEEST: f32 = 560.0;
 
-/// Wat ik in de graaf openklapte.
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Staat {
     pub(super) agents: bool,
-    /// Ook de branches die niet bij de laatste horen.
     pub(super) alles: bool,
     pub(super) open: HashSet<String>,
 }
 
-/// Een bolletje op een lijn, tussen twee rijen of op een rij.
 pub(super) enum Item {
     Groep { n: usize, key: String, vaag: bool },
     Los { vaag: bool, key: Option<String>, bron: Option<usize>, ruit: bool },
@@ -32,33 +24,23 @@ struct Rij {
 }
 
 pub(super) struct Lijn {
-    /// De plek van de branch in `Repo::branches`.
     pub(super) b: usize,
-    /// Loopt door tot onderaan.
     pub(super) door: bool,
-    /// De merges en andere commits die op een rij staan, van beneden naar boven.
     pub(super) vast: Vec<(usize, Item)>,
-    /// Per rij wat er tussen die rij en de rij erboven staat, van beneden naar boven.
     pub(super) vakken: BTreeMap<usize, Vec<Item>>,
-    /// De rij van de oudste commit, als er oudere zijn die niet gelezen zijn.
     lees_verder: Option<Option<usize>>,
 }
 
 pub(super) struct Indeling {
     pub(super) repo: Arc<Repo>,
-    /// De lijnen, van links naar rechts.
     pub(super) l: Vec<Lijn>,
     pub(super) lane: HashMap<String, usize>,
     rijen: Vec<Rij>,
     pub(super) rij: HashMap<String, usize>,
-    /// De plek van elke rij vanaf boven, zonder scrollen: de nieuwste rij staat bovenaan.
     pub(super) ys: Vec<f32>,
-    /// Tot waar de doorlopende lijnen lopen.
     pub(super) bodem: f32,
     pub(super) kop_h: f32,
-    /// Hoe breed de graaf is.
     pub(super) breed: f32,
-    /// Hoeveel branches er achter `meer` zitten.
     pub(super) verborgen: usize,
 }
 
@@ -70,13 +52,10 @@ pub(super) fn agent(b: &Branch) -> bool {
     b.naam.starts_with("worktree-agent-")
 }
 
-/// Welke branches een lijn krijgen, en hoeveel er achter `meer` zitten. Vaste branches, wat ergens uitgecheckt staat
-/// en wat gewijzigd is staan er altijd; daarna de laatste.
 fn kies(repo: &Repo, staat: &Staat) -> (Vec<bool>, usize) {
     let br = &repo.branches;
     let mut zicht: Vec<bool> = br.iter().map(|b| staat.agents || !agent(b)).collect();
     let mut rij: Vec<usize> = (0..br.len()).filter(|&i| zicht[i]).collect();
-    // één of twee achter een knop scheelt niets
     if rij.len() <= MEEST_LIJNEN + 2 {
         return (zicht, 0);
     }
@@ -89,7 +68,6 @@ fn kies(repo: &Repo, staat: &Staat) -> (Vec<bool>, usize) {
         if plek >= MEEST_LIJNEN && !altijd(&br[i]) {
             break;
         }
-        // met de branch waar hij aan hangt
         let mut c = Some(i);
         while let Some(i) = c.filter(|&i| zicht[i] && !kern[i]) {
             kern[i] = true;
@@ -103,7 +81,6 @@ fn kies(repo: &Repo, staat: &Staat) -> (Vec<bool>, usize) {
     (zicht, verborgen)
 }
 
-/// De volgorde van de lijnen: de hoofdbranch, dan steeds wat erop aansluit.
 fn volgorde(repo: &Repo, zicht: &[bool]) -> Vec<usize> {
     let br = &repo.branches;
     let op_naam: HashMap<&str, usize> = br.iter().enumerate().map(|(i, b)| (b.naam.as_str(), i)).collect();
@@ -129,9 +106,6 @@ fn volgorde(repo: &Repo, zicht: &[bool]) -> Vec<usize> {
     uit
 }
 
-/// Per branch of zijn lijn doorloopt tot onderaan: een vaste branch, een branch zonder basis, een met commits
-/// van voor zijn aftakpunt, of een die aftakte voordat zijn basis dat deed: daar bestond de lijn
-/// van de basis nog niet. Al het andere is een zijtakje, ook als er een branch aan hangt.
 fn doorlopend(repo: &Repo) -> Vec<bool> {
     let br = &repo.branches;
     let op_naam: HashMap<&str, usize> = br.iter().enumerate().map(|(i, b)| (b.naam.as_str(), i)).collect();
@@ -140,7 +114,6 @@ fn doorlopend(repo: &Repo) -> Vec<bool> {
             return door;
         }
         let b = &br[i];
-        // een kring kan niet, maar mag hier ook nooit eindeloos zijn
         uit[i] = Some(true);
         let door = match b.basis.as_deref().and_then(|n| op_naam.get(n)) {
             None => true,
@@ -156,7 +129,6 @@ fn doorlopend(repo: &Repo) -> Vec<bool> {
     (0..br.len()).map(|i| een(i, br, &op_naam, &mut uit)).collect()
 }
 
-/// Hoe groot een bolletje is: een merge uit een andere lijn is een ruit.
 pub(super) fn straal(item: &Item) -> f32 {
     if matches!(item, Item::Los { ruit: true, .. }) { RUIT } else { PUNT }
 }
@@ -170,7 +142,6 @@ impl Indeling {
         let door = doorlopend(&repo);
         let kop_h = 16.0 + l.len() as f32 * RN;
 
-        // de rijen: de punten die ertoe doen, het moment van ophalen, en de middernacht van elke dag
         let commits: Vec<Vec<&Commit>> =
             l.iter().map(|&b| if door[b] { br[b].eigen.iter().chain(br[b].oud.iter()).collect() } else { br[b].eigen.iter().collect() }).collect();
         let mut rijen: Vec<Rij> = Vec::new();
@@ -201,7 +172,6 @@ impl Indeling {
             commits[i].iter().for_each(|c| dagen.zet(c.ts));
             b.op_origin.iter().for_each(|c| dagen.zet(c.ts));
         }
-        // de merge van een gemergde branch: daar loopt zijn lijn naartoe
         let mut merge_van: HashMap<&str, usize> = HashMap::new();
         for (i, &bi) in l.iter().enumerate() {
             if let Some(m) = &br[bi].merged_into {
@@ -219,7 +189,6 @@ impl Indeling {
         rijen.sort_by(|a, b| a.ts.cmp(&b.ts).then(b.dag.cmp(&a.dag)));
         let rij: HashMap<String, usize> = rijen.iter().enumerate().map(|(i, r)| (r.h.clone(), i)).collect();
 
-        // commits per branch, verdeeld over de vakken tussen twee rijen, op tijd
         let lijnen: Vec<Lijn> = l
             .iter()
             .enumerate()
@@ -267,14 +236,12 @@ impl Indeling {
                         .collect(),
                     lees_verder: (b.meer && door[bi]).then(|| {
                         let oudste = b.oud.iter().chain(b.eigen.iter()).map(|c| c.ts).min().unwrap_or(b.ts);
-                        // de rij net boven de oudste commit
                         rijen.iter().position(|r| r.ts >= oudste)
                     }),
                 }
             })
             .collect();
 
-        // de hoogte van elk vak, en de plek van elke rij vanaf boven
         let mut gaps = vec![RHMIN; rijen.len()];
         for lijn in &lijnen {
             for (&q, items) in &lijn.vakken {
@@ -294,7 +261,6 @@ impl Indeling {
             acc += gaps[q];
         }
 
-        // zo breed als de lijnen en de getrapte namen vragen, en op de eerste regel de naam met de knoppen ernaast
         let naam_breed = |b: usize| kort(&br[b].naam).chars().count() as f32 * 12.0 * TEKEN;
         let kop = l.first().map_or(0.0, |&b| x(0) + 7.0 + naam_breed(b) + knoppen(&repo, staat, verborgen).iter().map(|(k, _)| 8.0 + knop_breedte(k)).sum::<f32>() + 8.0);
         let breed = l.iter().enumerate().map(|(i, &b)| x(i) + 7.0 + naam_breed(b) + 50.0).fold(VANZELF.max(kop), f32::max);
@@ -305,24 +271,19 @@ impl Indeling {
         &self.repo.branches[self.l[i].b]
     }
 
-    /// Hoe breed het paneel vanzelf is.
     pub(super) fn vanzelf(&self) -> f32 {
         self.breed.min(VANZELF_MEEST)
     }
 
-    /// Hoe ver de graaf gescrold kan zijn: hooguit tot de oudste rij onderaan staat.
     pub(super) fn begrens(&self, schuif: f32, hh: f32) -> f32 {
         schuif.min(self.bodem - hh).max(0.0)
     }
 
-    /// Of een doorlopende lijn in beeld ophoudt terwijl er oudere commits zijn.
     pub(super) fn lees_verder(&self, schuif: f32, hh: f32) -> bool {
         self.l.iter().filter_map(|l| l.lees_verder).any(|q| q.is_none_or(|q| self.ys[q] - schuif < hh))
     }
 
-    /// De rijen waarvan het vak erboven tussen `van` en `tot` valt.
     pub(super) fn in_beeld(&self, van: f32, tot: f32) -> Range<usize> {
-        // de plekken lopen af: de eerste rij staat onderaan
         let begin = self.ys.partition_point(|&y| y > tot).saturating_sub(1);
         let eind = self.ys.partition_point(|&y| y >= van);
         begin..eind.max(begin)
@@ -337,7 +298,6 @@ impl Indeling {
     }
 }
 
-/// Hoe groot wat er van een lijn op rij `r` staat.
 fn straal_op_rij(rijen: &[Rij], repo: &Repo, lijn: &Lijn, r: usize) -> f32 {
     let (Some(rij), b) = (rijen.get(r), &repo.branches[lijn.b]) else { return 0.0 };
     if rij.h == b.h {
@@ -346,7 +306,6 @@ fn straal_op_rij(rijen: &[Rij], repo: &Repo, lijn: &Lijn, r: usize) -> f32 {
     if b.origin.as_ref().is_some_and(|o| o.h == rij.h) || lijn.vast.binary_search_by_key(&r, |(q, _)| *q).is_ok() { PUNT } else { 0.0 }
 }
 
-/// De dagen waar iets op gebeurde. De meeste commits vallen op een dag die er al is.
 #[derive(Default)]
 struct Dagen {
     dagen: BTreeMap<i64, i64>,
@@ -354,7 +313,6 @@ struct Dagen {
 
 impl Dagen {
     fn zet(&mut self, ts: i64) {
-        // van middernacht tot de laatste keer dat er iets op die dag viel; een dag duurt hooguit 25 uur
         if let Some((&m, tot)) = self.dagen.range_mut(..=ts).next_back() {
             if ts <= *tot {
                 return;
@@ -374,8 +332,6 @@ impl Dagen {
     }
 }
 
-/// Drie of meer gewone commits op een rij worden één groep: een bolletje met het aantal ernaast.
-/// Een merge uit een andere lijn (met pijl) blijft los en breekt de rij. Een klik klapt een groep uit of in.
 fn groepeer(naam: &str, lijst: &[(&Commit, bool)], open: &HashSet<String>, merge: &dyn Fn(&Commit) -> bool, los: &dyn Fn(&Commit, bool, Option<String>) -> Item) -> Vec<Item> {
     let mut uit = Vec::new();
     let mut run: Vec<(&Commit, bool)> = Vec::new();

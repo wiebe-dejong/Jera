@@ -1,13 +1,3 @@
-//! De artifacts die een sessie publiceerde, uit de bestanden van het programma erin
-//! (`research/poorten.md`):
-//! - Claude Code: het gesprek in `~/.claude/projects/<map>/<sessie-id>.jsonl`. Het resultaat van de
-//!   tool Artifact staat in `toolUseResult`: bij publish en open met `url` en `title`, bij read alleen de link.
-//! - Claude Code en Codex: een aanroep van de MCP-server claude-artifacts, in het gesprek.
-//! - Gebo: de tabel `artifact` in zijn database.
-//! - Antigravity: de bestanden met een `.metadata.json` ernaast in de map van het gesprek.
-//!
-//! Gelezen artifacts tellen niet mee.
-
 use std::{
     collections::HashMap,
     io::{Read, Seek, SeekFrom},
@@ -25,29 +15,22 @@ use crate::venster::Soort;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Artifact {
-    /// De link, of bij Antigravity het pad van het bestand.
     pub url: String,
     pub titel: String,
-    /// Het id bij claude.ai, waarmee een sessie het ook verwijdert. Leeg als het programma er geen geeft.
     id: String,
 }
 
-/// Hoe ver een gesprek gelezen is en wat erin stond, zodat elke ronde alleen het nieuwe leest.
 #[derive(Default)]
 struct Gesprek {
     pad: PathBuf,
     tot: u64,
     lijst: Vec<Artifact>,
-    /// De aanroepen van claude-artifacts die nog geen resultaat hebben: het id met de tool en de invoer.
     open: HashMap<String, (String, Value)>,
 }
 
 static GELEZEN: Mutex<Vec<Gesprek>> = Mutex::new(Vec::new());
 
-/// De artifacts van de sessies die nu draaien, in de volgorde van de eerste keer. Die van Claude
-/// staan onder het sessie-id, de andere onder het kenmerk van hun terminal.
 pub fn lees(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
-    // Dit leest elke paar seconden bestanden van andere programma's; een fout daarin stopt Jera niet.
     crate::crash::veilig(|| lees_alles(terminals)).unwrap_or_default()
 }
 
@@ -87,13 +70,10 @@ fn lees_alles(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
     uit
 }
 
-/// De rijen van een vraag aan een database van een ander programma. Leeg als dat niet lukt.
 pub fn rijen(db: &Path, vraag: &str) -> Vec<Value> {
     if !db.exists() {
         return Vec::new();
     }
-    // Sloot het programma zijn database netjes af, dan is er geen `-wal`, en dan opent `-readonly`
-    // een database in de stand WAL niet. Met `immutable` wel; dat slaat een `-wal` juist over.
     let wal = PathBuf::from(format!("{}-wal", db.display()));
     let db = if wal.exists() { db.display().to_string() } else {
         let pad = db.display().to_string().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
@@ -108,8 +88,6 @@ pub fn rijen(db: &Path, vraag: &str) -> Vec<Value> {
     Vec::new()
 }
 
-/// Wat een sessie van Gebo publiceerde. De eigen server van Gebo toont een artifact alleen met een
-/// wachtwoord, onder een link zonder adres; die telt niet mee.
 fn gebo(db: &Path, sessie: &str) -> Vec<Artifact> {
     if !sessie.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Vec::new();
@@ -122,8 +100,6 @@ fn gebo(db: &Path, sessie: &str) -> Vec<Artifact> {
     rijen.iter().map(|rij| Artifact { url: tekst(rij, "url"), titel: tekst(rij, "title"), id: tekst(rij, "id") }).collect()
 }
 
-/// De artifacts in de map van een gesprek van Antigravity: `<naam>` met `<naam>.metadata.json`
-/// ernaast, als dat zegt dat hij voor mij is.
 fn antigravity(map: &Path) -> Vec<Artifact> {
     let mut uit: Vec<Artifact> = std::fs::read_dir(map)
         .into_iter()
@@ -142,10 +118,8 @@ fn antigravity(map: &Path) -> Vec<Artifact> {
 }
 
 impl Gesprek {
-    /// Leest vanaf `tot` tot de laatste hele regel.
     fn lees_verder(&mut self) {
         let Ok(mut bestand) = std::fs::File::open(&self.pad) else { return };
-        // Korter dan gelezen: het bestand is opnieuw begonnen.
         if bestand.metadata().map(|m| m.len()).unwrap_or(0) < self.tot {
             *self = Self { pad: std::mem::take(&mut self.pad), ..Self::default() };
         }
@@ -160,9 +134,7 @@ impl Gesprek {
         self.tot += einde as u64 + 1;
     }
 
-    /// Neemt over wat er in één regel van het gesprek gepubliceerd of verwijderd is.
     fn voeg_toe(&mut self, regel: &str) {
-        // De meeste regels niet als JSON lezen: een gesprek kan tientallen MB zijn.
         let wacht = self.open.keys().any(|id| regel.contains(id.as_str()));
         let mcp = regel.contains("\"McpToolCall\"") || (regel.contains("\"tool_use\"") && regel.contains("\"mcp__"));
         if !wacht && !mcp && !regel.contains("\"toolUseResult\"") {
@@ -170,7 +142,6 @@ impl Gesprek {
         }
         let Ok(json) = serde_json::from_str::<Value>(regel) else { return };
 
-        // Codex zet de aanroep en het resultaat in één regel.
         let item = &json["payload"]["item"];
         if item["type"] == "McpToolCall" {
             if let (Some(tool), Some(tekst)) = (item["tool"].as_str(), item["result"]["content"][0]["text"].as_str()) {
@@ -179,7 +150,6 @@ impl Gesprek {
             return;
         }
 
-        // Claude Code zet ze in twee berichten.
         for deel in json["message"]["content"].as_array().into_iter().flatten() {
             match deel["type"].as_str() {
                 Some("tool_use") => {
@@ -205,7 +175,6 @@ impl Gesprek {
         }
     }
 
-    /// Het resultaat van een tool van de MCP-server claude-artifacts. Een mislukte aanroep geeft geen JSON.
     fn mcp(&mut self, tool: &str, invoer: &Value, tekst: &str) {
         let Ok(json) = serde_json::from_str::<Value>(tekst) else { return };
         let id = json["slug"].as_str().unwrap_or_default();
@@ -217,7 +186,6 @@ impl Gesprek {
         }
     }
 
-    /// Een nieuwe versie telt niet opnieuw, maar haar titel wint.
     fn neem_op(&mut self, url: &str, titel: Option<&str>, id: &str) {
         if !url.starts_with("https://claude.ai/") {
             return;
@@ -232,11 +200,9 @@ impl Gesprek {
     }
 }
 
-/// De tools van claude-artifacts die iets publiceren, en die iets verwijdert.
 const PUBLICEERT: [&str; 4] = ["publish_files", "publish_version", "edit_version", "create_from_type"];
 const VERWIJDERT: &str = "delete_artifact";
 
-/// Opent een link in de standaardbrowser, en een bestand in Documenten of anders in de standaard-app.
 pub fn open(url: &str, cx: &mut App) {
     if url.starts_with("https://") || url.starts_with("http://") {
         cx.open_url(url);
@@ -281,7 +247,6 @@ mod tests {
         );
     }
 
-    /// Claude Code: de aanroep en het resultaat staan in twee regels.
     #[test]
     fn claude_met_de_mcp_server() {
         let aanroep = |id: &str, tool: &str, invoer: Value| {
@@ -297,13 +262,10 @@ mod tests {
         let regels = [
             aanroep("t1", "publish_files", serde_json::json!({"title":"Bord"})),
             resultaat("t1", r#"{"slug":"a","title":"Bord","url":"https://claude.ai/artifact/A"}"#),
-            // Een nieuwe versie zonder titel in het resultaat.
             aanroep("t2", "publish_files", serde_json::json!({"slug":"a"})),
             resultaat("t2", r#"{"slug":"a","url":"https://claude.ai/artifact/A"}"#),
-            // Alleen gelezen.
             aanroep("t3", "get_artifact", serde_json::json!({"slug":"b"})),
             resultaat("t3", r#"{"slug":"b","title":"Van een ander","url":"https://claude.ai/artifact/B"}"#),
-            // Mislukt.
             aanroep("t4", "publish_files", serde_json::json!({"title":"C"})),
             resultaat("t4", "publish_files failed (HTTP 422)"),
             aanroep("t5", "create_from_type", serde_json::json!({"title":"Stuk"})),
@@ -319,7 +281,6 @@ mod tests {
         assert_eq!(namen(&lijst(&regels)), [("https://claude.ai/artifact/D", "Stuk")]);
     }
 
-    /// Codex: de vorm van `McpToolCall` in een echt gesprek, met verzonnen inhoud.
     #[test]
     fn codex_met_de_mcp_server() {
         let regel = |tool: &str, tekst: &str| {
@@ -351,7 +312,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&map);
     }
 
-    /// De vorm van een echt gesprek met `agy` 1.6.1, met verzonnen inhoud.
     #[test]
     fn antigravity_uit_de_map_van_het_gesprek() {
         let map = proefmap("agy");

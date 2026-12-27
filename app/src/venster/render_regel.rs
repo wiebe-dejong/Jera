@@ -1,6 +1,3 @@
-//! De smalle regel boven de terminal: de services van het project bij Render, met rechts de knop git.
-//! Ook het venster waarin iemand zijn API-sleutel invult. Het lezen doet `render.rs`.
-
 use super::*;
 use crate::crash;
 use crate::dialoog::{self, Dialoog};
@@ -11,53 +8,37 @@ actions!(jera, [RenderSleutel]);
 
 const KRUIS: &[u8] = include_bytes!("../../iconen/kruis.svg");
 
-/// Zo vaak leest Jera de deploys van het project in beeld, en zo vaak zolang er een bezig is.
 const DEPLOYS_ELKE: Duration = Duration::from_secs(60);
 const BEZIG_ELKE: Duration = Duration::from_secs(10);
-/// Zo vaak leest Jera welke services er zijn.
 const SERVICES_ELKE: Duration = Duration::from_secs(300);
-/// Na een fout wacht Jera steeds langer, tot dit.
 const WACHT_MAX: Duration = Duration::from_secs(600);
-/// Is een stand ouder dan dit, dan is hij niet meer zeker.
 const VEROUDERD: Duration = Duration::from_secs(300);
 
-/// Wat er van Render bekend is, en het venster voor de sleutel zolang dat openstaat.
 pub(crate) struct RenderRegel {
-    /// Leeg zonder sleutel: dan is er niets van Render te zien.
     api: Option<Api>,
-    /// Er staat een sleutel in de sleutelhanger, ook als Render hem niet meer kent.
     bewaard: bool,
     adres: String,
-    /// De hoofdmap van de tab in beeld.
     root: Option<PathBuf>,
     services: Vec<Service>,
     services_op: Option<Instant>,
-    /// Per hoofdmap de regels, en wanneer ze gelezen zijn.
     regels: HashMap<PathBuf, (Vec<Regel>, Instant)>,
-    /// Zoveel keer achter elkaar ging het lezen mis, en tot zolang wacht Jera daarna.
     fouten: u32,
     wacht_tot: Option<Instant>,
-    /// De verouderde stand die al zo in beeld kwam: wanneer hij gelezen is.
     oud_getoond: Option<Instant>,
-    /// Telt op bij een andere sleutel: een antwoord op de vorige telt niet meer.
     ronde: usize,
     vraag: Option<Vraag>,
-    /// Per service de focus, en welke daarvoor het laatst in beeld schoof.
     focus: HashMap<String, FocusHandle>,
     in_beeld: Option<usize>,
     greep: ScrollHandle,
 }
 
-/// Het venster voor de sleutel.
 struct Vraag {
     invoer: Entity<InputState>,
     fout: Option<String>,
-    /// Render of de sleutelhanger is nu bezig met de sleutel.
     bezig: bool,
     _volg: Subscription,
 }
 
-/// Wat er gelezen is: de services als die aan de beurt waren, en de regels van het project.
 type Gelezen = Result<(Option<Vec<Service>>, Vec<Regel>), Fout>;
 
 impl RenderRegel {
@@ -65,7 +46,6 @@ impl RenderRegel {
         let (dit, venster) = (cx.weak_entity(), window.window_handle());
         App::on_action(cx, move |_: &RenderSleutel, cx| {
             let dit = dit.clone();
-            // Het venster zelf is nog bezig met de actie.
             cx.defer(move |cx| {
                 let _ = venster.update(cx, |_, window, cx| dit.update(cx, |this, cx| this.vraag_sleutel(window, cx)));
             });
@@ -110,7 +90,6 @@ impl RenderRegel {
         }
     }
 
-    /// Schuift de service die met Tab de focus kreeg in beeld.
     fn volg_focus(&mut self, regels: &[Regel], window: &Window, cx: &App) {
         self.focus.retain(|id, _| regels.iter().any(|regel| regel.id == *id));
         for regel in regels {
@@ -128,7 +107,6 @@ impl RenderRegel {
         self.zet_api(sleutel.map(|sleutel| Api::new(&self.adres, sleutel)), cx);
     }
 
-    /// Begint opnieuw met lezen, of houdt ermee op.
     fn zet_api(&mut self, api: Option<Api>, cx: &mut Context<Self>) {
         self.api = api;
         self.ronde += 1;
@@ -140,11 +118,8 @@ impl RenderRegel {
         cx.notify();
     }
 
-    /// Wat er nu te lezen is, of niets. Zonder services: die zijn dan ook aan de beurt. Staat Jera
-    /// niet vooraan, dan leest ze alleen wat ze nog nooit las.
     fn beurt(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<(usize, Api, PathBuf, Option<Vec<Service>>)> {
         let (api, root) = (self.api.clone()?, self.root.clone()?);
-        // Een stand die verouderd is, moet ook zo in beeld komen, één keer.
         if let Some((_, gelezen)) = self.regels.get(&root).filter(|(regels, gelezen)| !regels.is_empty() && gelezen.elapsed() > VEROUDERD) {
             if self.oud_getoond.replace(*gelezen) != Some(*gelezen) {
                 cx.notify();
@@ -191,14 +166,12 @@ impl RenderRegel {
             Fout::Rustig(wacht) => *wacht,
             Fout::Weg | Fout::Anders(_) => (Duration::from_secs(15) * 2u32.pow(self.fouten.min(7) - 1)).min(WACHT_MAX),
         };
-        // Alleen de eerste van een rij: zonder internet gaat het steeds mis.
         if self.fouten == 1 {
             crate::logboek::noteer("render", &format!("{fout:?}"));
         }
         self.wacht_tot = Some(Instant::now() + wacht);
     }
 
-    /// Opent het venster voor de sleutel.
     fn vraag_sleutel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.vraag.is_some() {
             return;
@@ -229,7 +202,6 @@ impl RenderRegel {
         cx.notify();
     }
 
-    /// Vraagt Render of de sleutel klopt en bewaart hem dan.
     fn bewaar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(vraag) = self.vraag.as_mut().filter(|vraag| !vraag.bezig) else { return };
         let Some(sleutel) = Sleutel::uit(&vraag.invoer.read(cx).value()) else {
@@ -258,8 +230,6 @@ impl RenderRegel {
         self.met_sleutelhanger(window, cx, || Ok(()), || render::vergeet_sleutel().map(|_| None));
     }
 
-    /// Doet `proef` en dan `werk` op de achtergrond. Lukt het, dan geldt de sleutel die eruit komt en gaat
-    /// het venster dicht. Ging het venster tijdens de proef dicht, dan gebeurt er niets.
     fn met_sleutelhanger(
         &mut self,
         window: &mut Window,
@@ -267,7 +237,6 @@ impl RenderRegel {
         proef: impl FnOnce() -> Result<(), String> + Send + 'static,
         werk: impl FnOnce() -> Result<Option<Sleutel>, String> + Send + 'static,
     ) {
-        // Elk venster heeft een eigen invoerveld: een venster dat later openging is een ander.
         let Some(dit) = self.vraag.as_ref().map(|vraag| vraag.invoer.entity_id()) else { return };
         let open = move |this: &Self| this.vraag.as_ref().is_some_and(|vraag| vraag.invoer.entity_id() == dit);
         cx.spawn_in(window, async move |this, cx| {
@@ -281,7 +250,6 @@ impl RenderRegel {
             }
             let _ = this.update_in(cx, |this, window, cx| match uit {
                 Ok(sleutel) => {
-                    // Wat in de sleutelhanger staat geldt, ook als het venster intussen dichtging.
                     this.zet_sleutel(sleutel, cx);
                     if open(this) {
                         this.sluit(window, cx);
@@ -294,14 +262,12 @@ impl RenderRegel {
         .detach();
     }
 
-    /// Voor de testhulp: lees een nagemaakte API op `adres`, buiten de sleutelhanger om.
     #[cfg(feature = "schermafdruk")]
     pub(super) fn test_adres(&mut self, adres: &str, sleutel: Option<&str>, cx: &mut Context<Self>) {
         self.adres = adres.to_string();
         self.zet_sleutel(sleutel.and_then(Sleutel::uit), cx);
     }
 
-    /// Voor de testhulp: vul `tekst` in het venster in en bewaar, of verwijder met `weg` de sleutel.
     #[cfg(feature = "schermafdruk")]
     pub(super) fn test_sleutel(&mut self, tekst: &str, window: &mut Window, cx: &mut Context<Self>) {
         if tekst == "weg" {
@@ -345,7 +311,6 @@ impl RenderRegel {
     }
 }
 
-/// Een service in de regel: zijn stand als icoon en zijn naam.
 fn service_vak(regel: &Regel, focus: Option<&FocusHandle>, oud: bool, th: &Thema) -> impl IntoElement + use<> {
     let stand = if oud { render::Stand::Onbekend } else { regel.stand };
     let id = SharedString::from(format!("render-{}", regel.id));
@@ -356,7 +321,6 @@ fn service_vak(regel: &Regel, focus: Option<&FocusHandle>, oud: bool, th: &Thema
         render::Stand::Gepauzeerd | render::Stand::Onbekend => icoon(Status::Idle, id.clone(), th),
     };
     let mut tip: Vec<SharedString> = vec![stand.woord().into()];
-    // Alleen bij live is dit vanzelf de commit van de laatste deploy.
     tip.extend(regel.live.as_ref().map(|(hash, bericht)| match stand {
         render::Stand::Live => format!("{hash} {bericht}").into(),
         _ => format!("live: {hash} {bericht}").into(),
@@ -379,7 +343,6 @@ fn service_vak(regel: &Regel, focus: Option<&FocusHandle>, oud: bool, th: &Thema
         .on_click(move |_, _, cx| cx.open_url(&opent))
 }
 
-/// Leest de regels van het project in `root`, en eerst de services als die er niet bij zitten.
 fn lees(api: &Api, root: &Path, services: Option<Vec<Service>>) -> Gelezen {
     let (services, nieuw) = match services {
         Some(services) => (services, false),
@@ -389,7 +352,6 @@ fn lees(api: &Api, root: &Path, services: Option<Vec<Service>>) -> Gelezen {
     for service in render::van_project(root, &services) {
         match api.regel(&service) {
             Ok(regel) => regels.push(regel),
-            // Intussen verwijderd bij Render.
             Err(Fout::Weg) => {}
             Err(fout) => return Err(fout),
         }

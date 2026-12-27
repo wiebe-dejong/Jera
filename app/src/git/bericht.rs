@@ -1,19 +1,13 @@
-//! Het voorstel van Claude voor een commitbericht (`claude -p`). Alleen de bestanden met een vinkje gaan mee, en
-//! nooit de inhoud van een bestand dat op een geheim lijkt.
-
 use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
 use super::draai::{self, Fout, LEZEN, Loop, Soort, lees as git};
 use super::Wijziging;
 use crate::{logboek, programma};
 
-/// Zoveel van de diff gaat hooguit mee.
 const MEEST: usize = 40_000;
-/// Zoveel bestandsnamen gaan hooguit mee.
 const MEEST_NAMEN: usize = 200;
 const WACHT: Duration = Duration::from_secs(60);
 
-/// Of een bestand op een geheim lijkt: dan gaat alleen zijn naam mee. Liever een te veel dan een te weinig.
 pub fn geheim(pad: &str) -> bool {
     let pad = pad.to_lowercase();
     let naam = pad.rsplit('/').next().unwrap_or(&pad);
@@ -32,7 +26,6 @@ pub fn geheim(pad: &str) -> bool {
         || pad.split('/').rev().skip(1).any(|m| MAP.contains(&m) || m == "secrets" || m == "credentials")
 }
 
-/// Wat Claude te lezen krijgt.
 fn vraag(map: &Path, gekozen: &[Wijziging]) -> String {
     let mut wat: String = gekozen.iter().take(MEEST_NAMEN).map(|w| format!("{} {}\n", w.soort, w.pad)).collect();
     if gekozen.len() > MEEST_NAMEN {
@@ -41,7 +34,6 @@ fn vraag(map: &Path, gekozen: &[Wijziging]) -> String {
     let open = |w: &&Wijziging| !w.nieuw && !geheim(&w.pad) && !w.oud.as_deref().is_some_and(geheim);
     let paden: Vec<&str> = gekozen.iter().filter(open).flat_map(|w| [Some(w.pad.as_str()), w.oud.as_deref()]).flatten().take(MEEST_NAMEN * 5).collect();
     let diff = |soort: &[&str]| {
-        // geen textconv: dat kan een versleuteld bestand leesbaar maken
         let vast = ["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv"];
         let args: Vec<&str> = vast.iter().chain(soort).chain(&["--"]).chain(&paden).copied().collect();
         let uit = draai::vraag(map, &args, Loop { genoeg: Some(MEEST), ..Loop::tot(LEZEN) });
@@ -55,7 +47,6 @@ fn vraag(map: &Path, gekozen: &[Wijziging]) -> String {
     while !tekst.is_char_boundary(eind) {
         eind -= 1;
     }
-    // ook een token midden in gewone code gaat niet mee
     let tekst = logboek::schoon(&tekst[..eind]);
     format!(
         "Write the commit message for these changes: one line, in the same language and style as the earlier messages, \
@@ -64,19 +55,15 @@ fn vraag(map: &Path, gekozen: &[Wijziging]) -> String {
     )
 }
 
-/// Een commitbericht van één regel, geschreven door Claude. Claude draait buiten de repo, zodat er geen sessie bij dit
-/// project bijkomt. Gaat `stop` aan, dan stopt Claude.
 pub fn bericht(map: &Path, gekozen: &[Wijziging], stop: &AtomicBool) -> Result<String, Fout> {
     let prompt = vraag(map, gekozen);
     let mut cmd = programma::commando("claude");
-    // kaal: zonder tools, MCP, skills en instellingen, en een korte systeemprompt; scheelt de helft
     cmd.args(["-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"])
         .args(["--setting-sources", "", "--system-prompt", "You write commit messages."])
         .current_dir(std::env::temp_dir());
     let uit = draai::draai(cmd, Loop { invoer: Some(prompt.into_bytes()), stop: Some(stop), ..Loop::tot(WACHT) })?;
     let tekst = String::from_utf8_lossy(&uit.uit).into_owned();
     if !uit.gelukt {
-        // zonder wat Claude schreef: dat kan uit de diff komen, en deze fout gaat naar het logboek
         return Err(Fout::new(Soort::Anders, uit.fout.trim()));
     }
     let regel = tekst.lines().map(|l| l.trim().trim_matches(['"', '`', '\''])).find(|l| !l.is_empty());

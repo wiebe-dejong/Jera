@@ -1,6 +1,3 @@
-//! De update in beeld: een regel links in de statusbalk, met de vraag bij het herstarten en de
-//! notities van wat er nieuw is. Wat er gebeurt staat in `update.rs`.
-
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -15,12 +12,10 @@ use crate::{
     venster::knop_uit,
 };
 
-/// Wat er over het venster staat: niets, de vraag of de notities.
 static OPEN: AtomicU8 = AtomicU8::new(DICHT);
 const DICHT: u8 = 0;
 const VRAAG: u8 = 1;
 const NOTITIES: u8 = 2;
-/// Het commando staat op het klembord.
 const GEKOPIEERD: u8 = 3;
 
 fn open(wat: u8, cx: &mut App) {
@@ -28,7 +23,6 @@ fn open(wat: u8, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// De regel, leeg als er niets te melden is. Het getal is het aantal sessies dat nog niet klaar is.
 #[derive(IntoElement)]
 pub struct UpdateRegel(pub usize);
 
@@ -135,7 +129,6 @@ fn klik_herstart(bezig: usize, cx: &mut App) {
     }
 }
 
-/// De vraag of Jera nu mag herstarten, met het aantal sessies dat dan stopt.
 fn vraag(bezig: usize, th: &Thema) -> Dialoog {
     let aantal = match (engels(), bezig) {
         (false, 1) => "1 sessie is nog niet klaar".to_string(),
@@ -153,13 +146,10 @@ fn vraag(bezig: usize, th: &Thema) -> Dialoog {
         .begin(Begin::Laatste)
 }
 
-/// Toont de notities, ook als er niets klaarstaat.
 pub fn toon_notities(cx: &mut App) {
     open(NOTITIES, cx);
 }
 
-/// De notities over het hoofdvenster, zolang ze open zijn: wat er nieuw is sinds de vorige versie, of
-/// anders wat er in deze versie zit.
 #[derive(IntoElement)]
 pub struct Notities;
 
@@ -206,7 +196,6 @@ fn notities(window: &Window) -> Dialoog {
         .knop(knop(th, "update-sluit", t("Sluiten", "Close")).on_click(|_, _, cx| sluit_notities(cx)))
 }
 
-/// De koppen van `CHANGELOG.md` in de gekozen taal; de punten eronder zijn Engels.
 fn kop_woord(kop: &str) -> SharedString {
     match kop {
         "Added" => t("Nieuw", "Added").into(),
@@ -222,8 +211,6 @@ fn sluit_notities(cx: &mut App) {
     open(DICHT, cx);
 }
 
-/// Voor de testhulp: "update klaar", "update ophalen", "update nieuws", "update vraag" en de rest
-/// zetten die staat in beeld; "update herstart" en "update opnieuw" drukken op de knop.
 #[cfg(feature = "schermafdruk")]
 pub fn test_stap(stap: &str, cx: &mut App) {
     let versie = || "0.6.0".to_string();
@@ -244,7 +231,6 @@ pub fn test_stap(stap: &str, cx: &mut App) {
         "rechten" => mislukt(Waarom::Rechten),
         "handtekening" => mislukt(Waarom::Handtekening),
         "startniet" => mislukt(Waarom::StartNiet),
-        // Na de herstart staat er niets meer klaar; anders bleef een proef herstarten.
         "herstart" if matches!(super::staat(), Staat::Klaar(_)) => super::herstart(cx),
         "opnieuw" => super::opnieuw(),
         "weg" => super::klik_weg(),

@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Nagespeelde Claude Code voor proeven en beelden: geen netwerk, geen account.
-
-Schrijft hetzelfde sessiebestand en gesprek als Claude Code (research/sessies.md) en speelt een
-scenario: een lijst stappen uit ~/.proef/scenario/<naam>.json. Welk scenario een sessie krijgt, staat
-per start op de eerste regel van ~/.proef/rij; is die leeg, dan wacht de sessie op een opdracht.
-
-Een stap is een object met een of meer van:
-  "wacht": seconden      "stand": busy | idle | permission | question
-  "titel": tekst         "druk": tekst (ANSI mag)       "typ": tekst, teken voor teken
-  "toets": true (wacht op een toets; Enter gaat door)    "wis": true (leeg scherm)
-"""
 import fcntl, json, os, re, select, signal, sys, termios, time, tty, uuid
 
 HOME = os.environ["HOME"]
@@ -29,7 +18,6 @@ if args[:1] in (["--version"], ["-v"]):
     print("2.1.400 (Claude Code)")
     sys.exit()
 if args[:2] == ["auth", "status"]:
-    # Uitgelogd zolang ~/.proef/uitgelogd bestaat.
     uit = os.path.exists(os.path.join(PROEF, "uitgelogd"))
     print(json.dumps({"loggedIn": not uit}))
     sys.exit(1 if uit else 0)

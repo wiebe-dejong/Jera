@@ -1,5 +1,3 @@
-//! Het venster Sneltoetsen, uit het menu Help.
-
 use gpui_kit::*;
 
 use crate::melden::{Escape, Sluit, venster_kop, venster_opties};
@@ -7,7 +5,6 @@ use crate::taal::t;
 use crate::thema as t;
 use crate::toegankelijk::{rol, schuif};
 
-/// Het open venster.
 struct Venster(AnyWindowHandle);
 
 impl Global for Venster {}
@@ -20,7 +17,6 @@ pub fn open(cx: &mut App) {
         }
     }
     let rijen: usize = groepen().iter().map(|(_, rijen)| rijen.len() + 1).sum();
-    // Op een klein scherm schuift de lijst.
     let scherm = cx.primary_display().map_or(900.0, |scherm| f32::from(scherm.visible_bounds().size.height));
     let hoog = (t::H_TITELBALK + 16.0 + rijen as f32 * t::H_RIJ).min(scherm);
     let options = venster_opties(t("Sneltoetsen", "Keyboard Shortcuts"), size(px(420.0), px(hoog)), cx);
@@ -44,7 +40,6 @@ pub fn open(cx: &mut App) {
 
 type Groep = (&'static str, Vec<(&'static str, &'static str)>);
 
-/// Per groep wat het doet en de toets. Die in `instellingen::init` en `documenten::init` horen hier ook.
 fn groepen() -> [Groep; 5] {
     [
         ("Jera", vec![
@@ -62,7 +57,6 @@ fn groepen() -> [Groep; 5] {
             (t("Schermvullende weergave", "Full screen"), "⌃⌘F"),
             (t("Naar terminal en terug", "To terminal and back"), "⌘J"),
         ]),
-        // Wat `venster/toetsenbord.rs` doet zodra de focus niet in de terminal staat.
         (t("Buiten de terminal", "Outside the terminal"), vec![
             (t("Volgend onderdeel, vorig onderdeel", "Next item, previous item"), "⇥  ⇧⇥"),
             (t("Door een lijst", "Through a list"), "↑  ↓"),

@@ -1,8 +1,5 @@
-//! Het veld waarin ik een naam typ: een nieuwe naam voor een bestand of sessie, of die van iets nieuws.
-
 use super::*;
 
-/// Een naam die ik in de bestandsboom typ: een nieuwe naam, of die van iets nieuws.
 pub(super) struct NaamVeld {
     pub(super) doel: Doel,
     pub(super) invoer: Entity<InputState>,
@@ -12,14 +9,11 @@ pub(super) struct NaamVeld {
 
 pub(super) enum Doel {
     Hernoem(PathBuf),
-    /// De naam van de sessie met dit id.
     Sessie(usize),
-    /// Een map, of een bestand met deze extensie.
     Nieuw { map: PathBuf, ext: Option<&'static str> },
 }
 
 impl Jera {
-    /// Opent het veld voor een naam, met `naam` erin en `kies` daarvan gekozen.
     pub(super) fn start_naam(
         &mut self,
         doel: Doel,
@@ -44,13 +38,10 @@ impl Jera {
         cx.notify();
     }
 
-    /// Hernoemt of maakt wat in het veld staat. Bij een fout blijft het veld open, of gaat
-    /// het dicht als ik ergens anders heb geklikt (`weg`).
     pub(super) fn bevestig_naam(&mut self, weg: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(veld) = self.naam_veld.as_mut() else { return };
         let naam = veld.invoer.read(cx).value().trim().to_string();
         let uitkomst = match &veld.doel {
-            // Leeg zet de titel van Claude terug.
             Doel::Sessie(id) => {
                 let id = *id;
                 if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| &mut tab.sessies).find(|s| s.id == id) {
@@ -72,7 +63,6 @@ impl Jera {
             Err(_) => {}
             Ok((oud, nieuw)) => {
                 if let Some(tab) = self.tabs.get_mut(self.actief) {
-                    // Open mappen en het gekozen bestand verhuizen mee.
                     let verhuis = |p: PathBuf| match p.strip_prefix(&oud) {
                         Ok(rest) if rest.as_os_str().is_empty() => nieuw.clone(),
                         Ok(rest) => nieuw.join(rest),
@@ -94,7 +84,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// Het veld waarin ik een naam typ, met rechts wat er mis is.
     pub(super) fn naam_invoer(&self, veld: &NaamVeld, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("naamveld")
@@ -115,7 +104,6 @@ impl Jera {
                     .child(Input::new(&veld.invoer)),
             )
             .children(veld.fout.map(|fout| div().id("naamfout").role(Role::Alert).aria_label(fout).flex_none().text_color(rgb(th.mute)).child(fout)))
-            // Een klik in het veld is geen klik op de regel.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" {

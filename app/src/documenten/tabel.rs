@@ -1,6 +1,3 @@
-//! Een tabel uit csv, tsv of een werkboek (xlsx, xls, ods). Alleen de rijen in beeld worden
-//! getekend, dus ook een groot bestand blijft vlot.
-
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use calamine::{Data, Reader};
@@ -11,26 +8,17 @@ use crate::thema::{self as t, Thema};
 use crate::toegankelijk::{Bedien, andere_tab};
 use crate::venster::{lijn, tab_vak};
 
-/// De breedte van één teken in JetBrains Mono: 600 van de 1000 eenheden.
 const TEKEN: f32 = t::TEKST * 0.6;
-/// Ruimte links en rechts in een cel.
 const CEL_PAD: f32 = 8.0;
-/// Een kolom is hoogstens zoveel tekens breed; wat langer is, krijgt …
 const MAX_TEKENS: usize = 40;
-/// Een kolom is minstens zoveel tekens breed, ook als ik hem smaller sleep.
 const MIN_TEKENS: usize = 3;
-/// Zoveel rijen bepalen de breedte van een kolom.
 const MEET_RIJEN: usize = 2000;
-/// De greep om een kolom te verslepen reikt zo ver aan beide kanten van de lijn.
 const GREEP: f32 = 4.0;
 
-/// Eén blad: bij csv het hele bestand, bij een werkboek een tabblad.
 pub struct Blad {
     naam: String,
-    /// Bij csv de eerste regel. Een werkboek heeft letters, zoals in Excel.
     kop: Option<Vec<SharedString>>,
     rijen: Vec<Vec<SharedString>>,
-    /// Waar het blad in een werkboek begint: rij en kolom, vanaf 0.
     begin: (usize, usize),
 }
 
@@ -45,7 +33,6 @@ pub fn lees(pad: &Path) -> Result<Vec<Blad>, String> {
 fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
     let bytes = std::fs::read(pad).map_err(|f| super::lees_fout(&f))?;
     let tekst = String::from_utf8_lossy(&bytes);
-    // Een Nederlandse Excel schrijft csv met puntkomma's.
     let eerste = tekst.lines().next().unwrap_or_default();
     let scheiding = match ext {
         "tsv" => b'\t',
@@ -64,7 +51,6 @@ fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
     Ok(vec![Blad { naam: String::new(), kop, rijen, begin: (0, 0) }])
 }
 
-/// Voor in beeld; wat de lezer zelf zegt staat in het logboek.
 fn fout(reden: &str) -> String {
     crate::logboek::noteer("documenten", &format!("tabel: {reden}"));
     t("Kan deze tabel niet lezen.", "Cannot read this table.").into()
@@ -92,7 +78,6 @@ fn lees_werkboek(pad: &Path) -> Result<Vec<Blad>, String> {
     }
 }
 
-/// Een cel op één regel.
 fn cel(tekst: &str) -> SharedString {
     if tekst.contains(['\n', '\r']) {
         tekst.replace("\r\n", " ").replace(['\n', '\r'], " ").into()
@@ -117,8 +102,6 @@ fn waarde(data: &Data) -> SharedString {
     }
 }
 
-/// Een getal met hoogstens vier decimalen, of zes cijfers als het kleiner is dan 1:
-/// 55.7692307692 wordt 55.7692, 0.000123456 wordt 0.000123456.
 fn getal(f: f64) -> String {
     if f.fract() == 0.0 && f.abs() < 1e15 {
         return format!("{}", f as i64);
@@ -131,7 +114,6 @@ fn getal(f: f64) -> String {
     tekst.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// De kolom zoals Excel hem noemt: A, B, …, Z, AA, AB.
 fn letters(mut kolom: usize) -> String {
     let mut uit = Vec::new();
     loop {
@@ -145,14 +127,11 @@ fn letters(mut kolom: usize) -> String {
     String::from_utf8(uit).unwrap_or_default()
 }
 
-/// Een blad met wat nodig is om het te tekenen.
 struct Gemeten {
     blad: Blad,
     kop: Vec<SharedString>,
     breedtes: Vec<f32>,
-    /// Kolommen met alleen getallen staan rechts.
     rechts: Vec<bool>,
-    /// De kolom met rijnummers.
     nummers: f32,
 }
 
@@ -167,7 +146,6 @@ impl Gemeten {
         let mut tekens: Vec<usize> = kop.iter().map(|k| k.chars().count()).collect();
         let mut getallen = vec![true; kolommen];
         let mut gevuld = vec![false; kolommen];
-        // Een werkboek heeft vaak zijn kop in de eerste rij; die telt niet mee voor getallen.
         let kop_rij = usize::from(blad.kop.is_none());
         for (r, rij) in blad.rijen.iter().take(MEET_RIJEN).enumerate() {
             for (k, waarde) in rij.iter().enumerate() {
@@ -186,18 +164,15 @@ impl Gemeten {
 
 }
 
-/// De breedtes van een blad: wat ik zelf sleepte, anders wat gemeten is.
 fn breedtes(gemeten: &Gemeten, eigen: &HashMap<(String, usize), f32>) -> Vec<f32> {
     let naam = &gemeten.blad.naam;
     gemeten.breedtes.iter().enumerate().map(|(k, &b)| eigen.get(&(naam.clone(), k)).copied().unwrap_or(b)).collect()
 }
 
-/// Na het vervangen blijven de breedtes die ik sleepte, als blad en kolom er nog zijn.
 fn houd_eigen(eigen: &mut HashMap<(String, usize), f32>, bladen: &[Arc<Gemeten>]) {
     eigen.retain(|(naam, k), _| bladen.iter().any(|b| &b.blad.naam == naam && *k < b.breedtes.len()));
 }
 
-/// De breedte tijdens het slepen: de breedte bij het begin plus hoever de muis ging.
 fn gesleept(begin_breedte: f32, begin_x: f32, x: f32) -> f32 {
     (begin_breedte + x - begin_x).max(breedte(MIN_TEKENS))
 }
@@ -211,10 +186,8 @@ fn is_getal(tekst: &str) -> bool {
     tekst.replace(',', ".").parse::<f64>().is_ok()
 }
 
-/// Wat versleept wordt: de rand rechts van een kolom in de kopregel.
 struct KolomRand;
 
-/// Een kolom die ik versleep. De plek is vanaf de linkerkant van de tabel, niet van het venster.
 struct Slepen {
     kolom: usize,
     begin_breedte: f32,
@@ -227,9 +200,7 @@ pub struct Tabel {
     scroll: UniformListScrollHandle,
     pub(super) opzij: ScrollHandle,
     bladen_rol: ScrollHandle,
-    /// De rij met bladen.
     focus: FocusHandle,
-    /// De breedtes die ik sleepte, per bladnaam en kolom. Alleen zolang de tab open is.
     eigen: HashMap<(String, usize), f32>,
     slepen: Option<Slepen>,
 }
@@ -248,7 +219,6 @@ impl Tabel {
         }
     }
 
-    /// Het bestand veranderde. Het gekozen blad en de plek blijven.
     pub fn vervang(&mut self, bladen: Vec<Blad>, cx: &mut Context<Self>) {
         let naam = self.bladen.get(self.gekozen).map(|b| b.blad.naam.clone());
         self.bladen = bladen.into_iter().map(|b| Arc::new(Gemeten::new(b))).collect();
@@ -264,7 +234,6 @@ impl Tabel {
     fn kies(&mut self, index: usize, cx: &mut Context<Self>) {
         self.gekozen = index;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        // Een blad en een lijn wisselen elkaar af.
         self.bladen_rol.scroll_to_item(2 * index);
         cx.notify();
     }
@@ -300,7 +269,6 @@ impl Tabel {
     }
 }
 
-/// Een rij: het nummer en de cellen.
 fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[SharedString], kop: bool, th: &Thema) -> Stateful<Div> {
     let cel = |breed: f32| {
         div()
@@ -341,7 +309,6 @@ impl Render for Tabel {
         let rijen = gemeten.blad.rijen.len();
         let breedtes = breedtes(&gemeten, &self.eigen);
         let totaal = gemeten.nummers + breedtes.iter().sum::<f32>();
-        // Een greep op elke lijn rechts van een kolom; de rijnummers hebben er geen.
         let tabel = cx.entity().downgrade();
         let mut rand = gemeten.nummers;
         let grepen: Vec<_> = breedtes
@@ -412,7 +379,6 @@ impl Render for Tabel {
 
 #[cfg(test)]
 mod tests {
-    // Niet `super::*`: daarmee komt de `test` van GPUI mee.
     use super::{Arc, Blad, Gemeten, HashMap, MIN_TEKENS, SharedString, breedte, breedtes, gesleept, houd_eigen};
 
     fn blad(naam: &str, kolommen: usize) -> Arc<Gemeten> {
@@ -424,7 +390,6 @@ mod tests {
     fn slepen_volgt_de_muis() {
         assert_eq!(gesleept(100.0, 250.0, 290.0), 140.0);
         assert_eq!(gesleept(100.0, 250.0, 230.0), 80.0);
-        // Geen bovengrens.
         assert_eq!(gesleept(100.0, 250.0, 2250.0), 2100.0);
     }
 
@@ -450,12 +415,10 @@ mod tests {
             (("Blad2".to_string(), 1), 220.0),
             (("Weg".to_string(), 0), 230.0),
         ]);
-        // Blad1 heeft nog drie kolommen, Blad2 twee, Weg bestaat niet meer.
         let bladen = [blad("Blad1", 3), blad("Blad2", 2)];
         houd_eigen(&mut eigen, &bladen);
         let over = HashMap::from([(("Blad1".to_string(), 0), 200.0), (("Blad2".to_string(), 1), 220.0)]);
         assert_eq!(eigen, over);
-        // Wat ik niet aanraakte, is opnieuw gemeten.
         assert_eq!(breedtes(&bladen[0], &eigen)[1], bladen[0].breedtes[1]);
     }
 }

@@ -1,12 +1,9 @@
-//! Tests met echte repo's: er mag nooit werk verdwijnen, ook niet als iets halverwege mislukt.
-
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 use super::acties::opnieuw_bij_slot;
 use super::proef::*;
 use super::*;
 
-/// De wijzigingen in deze paden.
 fn kies(map: &Path, paden: &[&str]) -> Vec<Wijziging> {
     let gekozen: Vec<_> = wijzigingen(map).unwrap().into_iter().filter(|w| paden.contains(&w.pad.as_str())).collect();
     assert_eq!(gekozen.len(), paden.len(), "{:?}", staat(map));
@@ -51,7 +48,6 @@ fn checkout_parkeert_wijzigingen_bij_hun_branch() {
     weg(&map);
 }
 
-/// Wat klaargezet was en daarna nog veranderde, komt allebei terug.
 #[test]
 fn checkout_houdt_wat_klaargezet_was() {
     let map = repo("index");
@@ -75,7 +71,6 @@ fn checkout_die_niet_lukt_laat_alles_staan() {
     assert_eq!(staat(&map), ["M a.txt", "A nieuw.txt"]);
     assert_eq!(stashes(&map), "");
 
-    // een bestand dat git negeert staat in de weg op de andere branch
     g(&map, &["stash", "-q", "-u"]);
     g(&map, &["switch", "-q", "-c", "x"]);
     schrijf(&map, "bouw", "van x\n");
@@ -91,8 +86,6 @@ fn checkout_die_niet_lukt_laat_alles_staan() {
     weg(&map);
 }
 
-/// De branch kreeg intussen een andere inhoud: het conflict staat in de map, en de wijziging ook nog in de stash,
-/// onder een naam die niet nog eens teruggezet wordt.
 #[test]
 fn terugzetten_met_een_conflict_bewaart_een_kopie() {
     let map = repo("terug");
@@ -114,14 +107,12 @@ fn terugzetten_met_een_conflict_bewaart_een_kopie() {
     assert_eq!(g(&map, &["show", "stash@{0}:a.txt"]), "wip");
     let r = lees(&map);
     assert_eq!(branch(&r, "main").geparkeerd, 0);
-    // met een conflict open: geen checkout, en geen commit
     assert!(checkout(&map, "x").is_err());
     assert_eq!(commit(&map, "main", "half", &kies(&map, &["a.txt"])).unwrap_err().soort, Soort::Conflict);
     assert_eq!(stashes(&map), "On main: jera conflict");
     weg(&map);
 }
 
-/// Een nieuw bestand dat geparkeerd stond bestaat intussen op de branch zelf.
 #[test]
 fn terugzetten_over_een_bestand_dat_er_al_is() {
     let map = repo("bestaat");
@@ -139,7 +130,6 @@ fn terugzetten_over_een_bestand_dat_er_al_is() {
     weg(&map);
 }
 
-/// Wie in de terminal wisselt, of een branch hernoemt, kan er in het paneel nog bij.
 #[test]
 fn geparkeerd_is_ook_los_terug_te_halen() {
     let map = repo("los-terug");
@@ -162,7 +152,6 @@ fn checkout_vanaf_een_losse_commit() {
     g(&map, &["switch", "-q", "--detach"]);
     let r = lees(&map);
     assert_eq!(r.los.as_deref(), Some(g(&map, &["rev-parse", "HEAD"]).as_str()));
-    // niets te verliezen: gewoon wisselen
     checkout(&map, "main").unwrap();
     g(&map, &["switch", "-q", "--detach"]);
     schrijf(&map, "a.txt", "los\n");
@@ -188,7 +177,6 @@ fn checkout_van_een_branch_die_alleen_op_origin_staat() {
     weg(&werk);
 }
 
-/// Een merge die nog loopt: `git stash` zou hem vergeten.
 #[test]
 fn geen_checkout_en_geen_halve_commit_tijdens_een_merge() {
     let map = repo("merge");
@@ -234,7 +222,6 @@ fn commit_met_vreemde_namen() {
         schrijf(&map, naam, naam);
     }
     schrijf(&map, "gewoon.ster", "blijft\n");
-    // de eerste commit van de repo, met een bericht dat op een optie en op commentaar lijkt
     commit(&map, "main", "--amend", &kies(&map, &namen)).unwrap();
     assert_eq!(staat(&map), ["A gewoon.ster"]);
     commit(&map, "main", "#12 rest", &kies(&map, &["gewoon.ster"])).unwrap();
@@ -250,7 +237,6 @@ fn commit_van_hernoemde_bestanden() {
     g(&map, &["mv", "a.txt", "b.txt"]);
     commit(&map, "main", "naam", &kies(&map, &["b.txt"])).unwrap();
     assert!(staat(&map).is_empty());
-    // alleen andere hoofdletters
     g(&map, &["mv", "klein.txt", "Klein.txt"]);
     schrijf(&map, "b.txt", "blijft\n");
     commit(&map, "main", "hoofdletter", &kies(&map, &["Klein.txt"])).unwrap();
@@ -259,7 +245,6 @@ fn commit_van_hernoemde_bestanden() {
     weg(&map);
 }
 
-/// Uit git gehaald en nog op schijf: het geheim mag niet alsnog mee, wat er verder ook gekozen is.
 #[test]
 fn commit_zet_niet_terug_wat_uit_git_gehaald_is() {
     let map = repo("uitgit");
@@ -268,18 +253,15 @@ fn commit_zet_niet_terug_wat_uit_git_gehaald_is() {
     commit_pad(&map, "geheim", &[".env", "b.txt"]);
     g(&map, &["rm", "-q", "--cached", ".env"]);
     schrijf(&map, ".env", "SLEUTEL=nieuw\n");
-    // zonder .gitignore noemt git hem ook nog als nieuw bestand
     assert_eq!(staat(&map), ["D .env"]);
     schrijf(&map, ".gitignore", ".env\n");
     schrijf(&map, "a.txt", "wip\n");
     schrijf(&map, "b.txt", "klaargezet\n");
     g(&map, &["add", "b.txt"]);
-    // b.txt staat klaar en zou meegaan
     assert_eq!(commit(&map, "main", "weg", &kies(&map, &[".env", ".gitignore"])).unwrap_err().soort, Soort::Deel);
     commit(&map, "main", "weg", &kies(&map, &[".env", ".gitignore", "b.txt"])).unwrap();
     assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), ".gitignore\na.txt\nb.txt");
     assert_eq!((inhoud(&map, ".env"), staat(&map)), ("SLEUTEL=nieuw\n".into(), vec!["M a.txt".to_string()]));
-    // en als het enige wat gekozen is: de rest blijft zoals hij was
     g(&map, &["rm", "-q", "--cached", "b.txt"]);
     commit(&map, "main", "b", &kies(&map, &["b.txt"])).unwrap();
     assert_eq!(g(&map, &["ls-tree", "--name-only", "HEAD"]), ".gitignore\na.txt");
@@ -287,7 +269,6 @@ fn commit_zet_niet_terug_wat_uit_git_gehaald_is() {
     weg(&map);
 }
 
-/// Git ziet er een hernoeming in, maar het oude bestand staat er nog.
 #[test]
 fn commit_zet_ook_een_hernoemd_geheim_niet_terug() {
     let map = repo("uitgit-naam");
@@ -303,7 +284,6 @@ fn commit_zet_ook_een_hernoemd_geheim_niet_terug() {
     weg(&map);
 }
 
-/// Een hook die formatteert, iets toevoegt en zelf met een patroon kijkt, zoals lint-staged.
 #[test]
 fn commit_met_een_hook_die_bestanden_aanpast() {
     let map = repo("opmaak");
@@ -316,12 +296,10 @@ fn commit_met_een_hook_die_bestanden_aanpast() {
     commit(&map, "main", "x", &kies(&map, &["a.txt"])).unwrap();
     assert_eq!(inhoud(&map, ".git/gezien"), "a.txt\n");
     assert_eq!(g(&map, &["show", "HEAD:a.txt"]), "mooi");
-    // alleen b.txt blijft over, nog steeds klaargezet
     assert_eq!(g(&map, &["status", "--porcelain"]), "M  b.txt");
     weg(&map);
 }
 
-/// Een sessie wisselde van branch nadat het paneel las.
 #[test]
 fn niets_op_een_andere_branch_dan_het_paneel_toont() {
     let (werk, ander) = met_origin("andere-branch");
@@ -338,7 +316,6 @@ fn niets_op_een_andere_branch_dan_het_paneel_toont() {
     weg(&werk);
 }
 
-/// Een merge die een bestand verwijdert: dat staat al klaar, en `git add` kent het niet meer.
 #[test]
 fn merge_die_een_bestand_verwijdert() {
     let map = repo("merge-weg");
@@ -355,7 +332,6 @@ fn merge_die_een_bestand_verwijdert() {
     weg(&map);
 }
 
-/// In een binair bestand, en als één kant het verwijderde, staan geen tekens. Kiezen doe ik dan met `git add`.
 #[test]
 fn conflict_zonder_tekens_is_nog_open() {
     let map = repo("binair");
@@ -374,7 +350,6 @@ fn conflict_zonder_tekens_is_nog_open() {
     assert_eq!(staat(&map), ["U logo.png", "U weg.txt"]);
     let samen = || commit(&map, "main", "samen", &wijzigingen(&map).unwrap());
     assert_eq!(samen().unwrap_err().soort, Soort::Conflict);
-    // een eigen samenvoeging telt als opgelost, en een keuze voor één kant met `git add` ook
     schrijf(&map, "logo.png", "\0samen");
     assert_eq!(samen().unwrap_err().soort, Soort::Conflict);
     std::fs::remove_file(map.join("weg.txt")).unwrap();
@@ -383,7 +358,6 @@ fn conflict_zonder_tekens_is_nog_open() {
     weg(&map);
 }
 
-/// De wissel lukt en de hook erna niet: het werk van main blijft bij main.
 #[test]
 fn checkout_met_een_hook_die_daarna_mislukt() {
     let map = repo("post-checkout");
@@ -400,7 +374,6 @@ fn checkout_met_een_hook_die_daarna_mislukt() {
     weg(&map);
 }
 
-/// Een hook weigert: daarna staat alles er precies zoals ervoor, ook wat half klaargezet was.
 #[test]
 fn commit_die_niet_lukt_verandert_niets() {
     let map = repo("hook");
@@ -433,7 +406,6 @@ fn commit_wacht_even_op_een_slot() {
     };
     commit(&map, "main", "x", &gekozen).unwrap();
     los.join().unwrap();
-    // blijft het slot, dan een fout en verder niets
     schrijf(&map, "a.txt", "weer\n");
     std::fs::write(&slot, "").unwrap();
     assert_eq!(commit(&map, "main", "y", &gekozen).unwrap_err().soort, Soort::Slot);
@@ -443,7 +415,6 @@ fn commit_wacht_even_op_een_slot() {
     weg(&map);
 }
 
-/// Een repo in de repo, zoals een worktree van Claude, en een submodule met eigen werk erin.
 #[test]
 fn repo_in_de_repo_blijft_heel() {
     let map = repo("nest");
@@ -472,7 +443,6 @@ fn submodule_houdt_zijn_werk() {
     g(&map, &["branch", "x"]);
     let deel = map.join("deel");
     schrijf(&deel, "los.txt", "los\n");
-    // alleen iets in de submodule: daar kan deze repo niets mee
     assert!(staat(&map).is_empty());
     g(&deel, &["config", "user.email", "t@t"]);
     g(&deel, &["config", "user.name", "t"]);
@@ -485,7 +455,6 @@ fn submodule_houdt_zijn_werk() {
     let _ = checkout(&map, "main");
     assert_eq!((g(&deel, &["rev-parse", "HEAD"]), inhoud(&deel, "los.txt"), inhoud(&map, "a.txt")), (h, "los\n".into(), "wip\n".into()));
     assert_eq!(stashes(&map), "");
-    // een tab op de submodule zelf
     let r = lees(&deel);
     let b = r.branches.iter().find(|b| b.hier).unwrap();
     assert_eq!((b.wijzigingen, b.map.as_deref()), (1, Some(deel.as_path())));
@@ -518,7 +487,6 @@ fn update_alles_haalt_eerst_op() {
     let (werk, ander) = met_origin("ophalen");
     commit_op(&ander, "main", "m.txt", "m\n");
     g(&ander, &["push", "-q", "origin", "main"]);
-    // nog niet opgehaald: volgens wat werk weet is er niets te halen
     assert!(!branch(&lees(&werk), "main").bij_te_werken());
 
     update_alles(&werk).unwrap();
@@ -562,7 +530,6 @@ fn update_alles_gaat_door_na_een_conflict() {
     weg(&werk);
 }
 
-/// De repo krijgt een bestand dat hier al staat en dat git negeert.
 #[test]
 fn update_schrijft_niet_over_een_genegeerd_bestand() {
     let (werk, ander) = met_origin("genegeerd");
@@ -575,7 +542,6 @@ fn update_schrijft_niet_over_een_genegeerd_bestand() {
     weg(&werk);
 }
 
-/// Wat git hier al kent staat niet in de weg: een bestand met andere hoofdletters, en dezelfde commit aan beide kanten.
 #[test]
 fn update_over_een_bestand_dat_git_al_kent() {
     let (werk, ander) = met_origin("kent");
@@ -593,7 +559,6 @@ fn update_over_een_bestand_dat_git_al_kent() {
     weg(&werk);
 }
 
-/// Op de remote ging `feat/a` weg en kwam `feat`: die passen hier niet naast elkaar.
 #[test]
 fn ophalen_ruimt_een_branch_in_de_weg_op() {
     let (werk, ander) = met_origin("botsing");
@@ -602,18 +567,15 @@ fn ophalen_ruimt_een_branch_in_de_weg_op() {
     g(&ander, &["push", "-q", "origin", "main:refs/heads/feat"]);
     haal_op(&werk).unwrap();
     assert_eq!(g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]), "feat\nmain");
-    // en andersom, via `update alles`
     g(&ander, &["push", "-q", "origin", "--delete", "feat"]);
     g(&ander, &["push", "-q", "origin", "main:refs/heads/feat/b"]);
     update_alles(&werk).unwrap();
     assert_eq!(g(&werk, &["for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes"]), "feat/b\nmain");
-    // een lokale branch gooit Jera niet weg
     g(&werk, &["branch", "-m", "feat/a", "feat"]);
     assert_eq!(checkout(&werk, "feat/b").unwrap_err().soort, Soort::Botsing);
     weg(&werk);
 }
 
-/// Ssh vraagt niets, en houdt op als de verbinding wegvalt.
 #[test]
 fn ssh_blijft_niet_hangen() {
     let map = repo("ssh");
@@ -627,7 +589,6 @@ fn ssh_blijft_niet_hangen() {
     weg(&map);
 }
 
-/// De update lukt, maar wat nog niet gecommit was past er niet meer op. Git noemt dat gelukt.
 #[test]
 fn update_zegt_het_als_niet_gecommit_werk_botst() {
     let (werk, ander) = met_origin("autostash");
@@ -658,26 +619,20 @@ fn update_houdt_een_eigen_merge_heel() {
 fn alleen_een_slot_probeert_het_opnieuw() {
     let fout = |tekst: &str| Err(Fout::new(draai::soort(tekst), tekst));
     let slot = "error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2";
-    // de tweede keer lukt
     let mut keren = 0;
     assert_eq!(opnieuw_bij_slot(|| { keren += 1; if keren == 1 { fout(slot) } else { Ok(()) } }), Ok(()));
     assert_eq!(keren, 2);
-    // blijft het slot, dan na twee keer de fout
     let mut keren = 0;
     assert!(opnieuw_bij_slot(|| { keren += 1; fout(slot) }).is_err());
     assert_eq!(keren, 2);
-    // een andere fout niet opnieuw
     let mut keren = 0;
     assert!(opnieuw_bij_slot(|| { keren += 1; fout("fatal: unable to access") }).is_err());
     assert_eq!(keren, 1);
 }
 
-/// Het paneel haalt zelf op terwijl ik `update alles` klik. Van twee keer ophalen tegelijk laat git er een
-/// mislukken met "cannot lock ref"; `update_alles` mag daar niet op stuklopen.
 #[test]
 fn update_alles_tegelijk_met_ophalen() {
     let (werk, ander) = met_origin("tegelijk");
-    // zonder de tweede poging mislukt ongeveer de helft van de rondes
     for i in 0..8 {
         commit_op(&ander, "main", "m.txt", &format!("{i}\n"));
         g(&ander, &["push", "-q", "origin", "main"]);
@@ -695,7 +650,6 @@ fn update_alles_tegelijk_met_ophalen() {
 #[test]
 fn push_en_wat_er_mis_kan_gaan() {
     let (werk, ander) = met_origin("push");
-    // een tag met dezelfde naam mag niet in de weg zitten
     g(&werk, &["tag", "main"]);
     commit_op(&werk, "main", "w.txt", "w\n");
     push(&werk, "main", false).unwrap();
@@ -707,7 +661,6 @@ fn push_en_wat_er_mis_kan_gaan() {
     schrijf(&werk, "x.txt", "x\n");
     commit_pad(&werk, "x", &["x.txt"]);
     assert_eq!(push(&werk, "main", false).unwrap_err().soort, Soort::Hook);
-    // de remote is er niet meer; het vorige moment van ophalen blijft staan
     haal_op(&werk).unwrap();
     let mut lezer = Lezer::default();
     let toen = lezer.lees(&werk, DIEP).unwrap().unwrap().opgehaald;
@@ -720,7 +673,6 @@ fn push_en_wat_er_mis_kan_gaan() {
     weg(&werk);
 }
 
-/// Een branch met een eigen commit, met een merge in main.
 fn gemerged(map: &Path, naam: &str) {
     g(map, &["switch", "-q", "-c", naam]);
     schrijf(map, "y.txt", "y\n");
@@ -740,7 +692,6 @@ fn verwijder_haalt_een_gemergde_branch_weg() {
     weg(&map);
 }
 
-/// Na de merge kwam er nog een commit bij: die staat nergens anders.
 #[test]
 fn verder_na_de_merge_is_niet_weg_te_gooien() {
     let map = repo("verder");
@@ -749,7 +700,6 @@ fn verder_na_de_merge_is_niet_weg_te_gooien() {
     commit_op(&map, "feat/y", "z.txt", "z\n");
     let r = lees(&map);
     assert!(branch(&r, "feat/y").merged_into.is_some() && !branch(&r, "feat/y").alles_erin);
-    // het paneel keek net voor die commit
     assert_eq!(verwijder(&map, &weg_met(&eerder, "feat/y")).unwrap_err().soort, Soort::Veranderd);
     assert!(lees(&map).branches.iter().any(|b| b.naam == "feat/y"));
     weg(&map);
@@ -761,18 +711,15 @@ fn verwijder_kijkt_ook_op_github() {
     gemerged(&werk, "feat/y");
     g(&werk, &["push", "-q", "origin", "main", "feat/y"]);
     let r = lees(&werk);
-    // iemand anders pushte er nog iets bij
     g(&ander, &["fetch", "-q"]);
     commit_op(&ander, "feat/y", "z.txt", "z\n");
     g(&ander, &["push", "-q", "origin", "feat/y"]);
     assert_eq!(verwijder(&werk, &weg_met(&r, "feat/y")).unwrap_err().soort, Soort::Veranderd);
     assert!(lees(&werk).branches.iter().any(|b| b.naam == "feat/y"));
-    // geen verbinding: dan blijft hij hier ook staan
     let origin = g(&werk, &["remote", "get-url", "origin"]);
     g(&werk, &["remote", "set-url", "origin", "/bestaat/niet"]);
     assert!(verwijder(&werk, &weg_met(&r, "feat/y")).is_err());
     assert!(lees(&werk).branches.iter().any(|b| b.naam == "feat/y"));
-    // GitHub ruimde hem zelf al op
     g(&werk, &["remote", "set-url", "origin", &origin]);
     g(&ander, &["push", "-q", "origin", "--delete", "feat/y"]);
     verwijder(&werk, &weg_met(&r, "feat/y")).unwrap();
@@ -798,7 +745,6 @@ fn squash_en_losse_kopie_tellen_als_gemerged_werk() {
     g(&map, &["merge", "-q", "--squash", "s"]);
     g(&map, &["commit", "-q", "-m", "s in één keer (#1)"]);
     g(&map, &["cherry-pick", "k"]);
-    // een binair bestand met dezelfde naam en een andere inhoud is geen squash van die branch
     schrijf(&map, "b.bin", "\0twee");
     commit_pad(&map, "bin (#2)", &["b.bin"]);
 
@@ -819,7 +765,6 @@ fn staten_van_een_map() {
     assert_eq!(r.ongeboren.as_ref().unwrap().1, 0);
     schrijf(&map, "x", "x");
     assert_eq!(lees(&map).ongeboren.unwrap().1, 1);
-    // een kale repo is geen map zonder repo
     let bare = map.join("bare.git");
     g(&map, &["init", "-q", "--bare", bare.to_str().unwrap()]);
     assert!(Lezer::default().lees(&bare, DIEP).is_err());
@@ -827,7 +772,6 @@ fn staten_van_een_map() {
     weg(&map);
 }
 
-/// Een lezer die eerder las geeft hetzelfde als een nieuwe, ook als de geschiedenis herschreven is.
 #[test]
 fn opnieuw_lezen_ziet_wat_er_veranderde() {
     let map = repo("lezer");
@@ -856,7 +800,6 @@ fn opnieuw_lezen_ziet_wat_er_veranderde() {
     weg(&map);
 }
 
-/// Meet het lezen: `MEET=<map>:<map> cargo test git::tests::meet -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn meet() {

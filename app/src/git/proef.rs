@@ -1,10 +1,7 @@
-//! Echte repo's in tijdelijke mappen, voor de tests.
-
 use std::path::{Path, PathBuf};
 
 use super::*;
 
-/// Een git-commando dat moet lukken. Geeft wat het schreef.
 pub fn g(map: &Path, args: &[&str]) -> String {
     let uit = draai::vraag(map, args, draai::Loop::tot(draai::LEZEN)).unwrap();
     assert!(uit.gelukt, "git {args:?}: {}", uit.fout);
@@ -18,7 +15,6 @@ pub fn leeg(naam: &str) -> PathBuf {
     std::fs::canonicalize(map).unwrap()
 }
 
-/// Een lege repo in een eigen tijdelijke map, zonder commits.
 pub fn kaal(naam: &str) -> PathBuf {
     let map = leeg(naam);
     g(&map, &["init", "-q", "-b", "main"]);
@@ -26,7 +22,6 @@ pub fn kaal(naam: &str) -> PathBuf {
     map
 }
 
-/// Een repo met één commit op main.
 pub fn repo(naam: &str) -> PathBuf {
     let map = kaal(naam);
     schrijf(&map, "a.txt", "a\n");
@@ -49,7 +44,6 @@ pub fn inhoud(map: &Path, naam: &str) -> String {
     std::fs::read_to_string(map.join(naam)).unwrap()
 }
 
-/// Commit deze paden, buiten Jera om.
 pub fn commit_pad(map: &Path, bericht: &str, paden: &[&str]) {
     for pad in paden {
         g(map, &["--literal-pathspecs", "add", "-A", "--", pad]);
@@ -71,13 +65,10 @@ pub fn branch<'a>(r: &'a Repo, naam: &str) -> &'a Branch {
     r.branches.iter().find(|b| b.naam == naam).unwrap()
 }
 
-/// Wat er niet gecommit is, als "soort pad".
 pub fn staat(map: &Path) -> Vec<String> {
     wijzigingen(map).unwrap().into_iter().map(|w| format!("{} {}", w.soort, w.pad)).collect()
 }
 
-/// Een repo met een eigen origin (een kale repo ernaast) en een tweede kloon daarvan, waarin "iemand anders"
-/// commit en pusht. Main staat uitgecheckt, feat/a niet; beide staan op origin.
 pub fn met_origin(naam: &str) -> (PathBuf, PathBuf) {
     let werk = repo(&format!("{naam}-werk"));
     let origin = werk.with_extension("git");
@@ -93,7 +84,6 @@ pub fn met_origin(naam: &str) -> (PathBuf, PathBuf) {
     (werk, ander)
 }
 
-/// Commit in `map` een bestand op een branch en zet de map terug op de branch waar hij stond.
 pub fn commit_op(map: &Path, tak: &str, bestand: &str, tekst: &str) {
     let terug = g(map, &["branch", "--show-current"]);
     g(map, &["switch", "-q", tak]);

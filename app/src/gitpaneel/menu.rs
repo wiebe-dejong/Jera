@@ -1,5 +1,3 @@
-//! Wat het paneel kan doen, en het menu van een branch.
-
 use gpui_kit::base::FocusTrapElement;
 
 use super::*;
@@ -8,21 +6,16 @@ use crate::instellingen::NaarTerminal;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Actie {
-    /// In het menu opent dit de commit view; daarin commit het, en pusht het daarna als `push`.
     Commit { push: bool },
     Push { nieuw: bool },
     Update,
     Checkout,
-    /// Wat bij deze branch geparkeerd staat weer in de map.
     Terug,
     Verwijder,
     Opruimen,
-    /// Ophalen en daarna elke branch die `update` kan bijwerken.
     UpdateAlles,
     Ophalen,
-    /// Een repo maken van de map.
     Begin,
-    /// Losse commits op een nieuwe branch zetten.
     MaakBranch,
     OpGithub,
 }
@@ -30,7 +23,6 @@ pub(super) enum Actie {
 pub(super) type Taak = Box<dyn FnOnce() -> Result<(), Fout> + Send>;
 
 impl Actie {
-    /// Wat er staat terwijl Jera het doet.
     pub(super) fn bezig(self) -> &'static str {
         match self {
             Actie::Commit { .. } => taal::t("committen", "committing"),
@@ -69,7 +61,6 @@ pub(super) fn bestanden(n: u32) -> String {
     format!("{n} {}", if n == 1 { taal::t("bestand", "file") } else { taal::t("bestanden", "files") })
 }
 
-/// Wat het menu van een branch toont, met wat er rechts bij staat.
 pub(super) fn acties(repo: &Repo, b: &Branch) -> Vec<(Actie, String)> {
     let mut v = Vec::new();
     if b.map.is_some() && b.wijzigingen > 0 {
@@ -78,7 +69,6 @@ pub(super) fn acties(repo: &Repo, b: &Branch) -> Vec<(Actie, String)> {
     if repo.remote.is_some() && !b.alleen_origin {
         match &b.origin {
             None => v.push((Actie::Push { nieuw: true }, taal::t("nieuw", "new").to_string())),
-            // push pas als er niets te halen is: anders weigert GitHub hem
             Some(o) if o.ahead > 0 && o.behind == 0 => v.push((Actie::Push { nieuw: false }, format!("↑{}", o.ahead))),
             _ => {}
         }
@@ -89,7 +79,6 @@ pub(super) fn acties(repo: &Repo, b: &Branch) -> Vec<(Actie, String)> {
     if !b.hier && b.map.is_none() {
         v.push((Actie::Checkout, String::new()));
     }
-    // bij een checkout komt het vanzelf terug; wisselde ik zelf, dan niet
     if b.map.is_some() && b.geparkeerd > 0 {
         v.push((Actie::Terug, bestanden(b.geparkeerd)));
     }
@@ -105,8 +94,6 @@ pub(super) fn acties(repo: &Repo, b: &Branch) -> Vec<(Actie, String)> {
     v
 }
 
-/// Een branch die weg kan: gemerged met alles wat erop staat, nergens uitgecheckt, niets geparkeerd en niets dat
-/// alleen hier staat.
 pub(super) fn gemerged(b: &Branch) -> bool {
     b.merged_into.is_some() && b.alles_erin && !b.vast && b.map.is_none() && b.geparkeerd == 0 && b.origin.as_ref().is_none_or(|o| o.ahead == 0)
 }
@@ -117,19 +104,16 @@ fn weg(b: &Branch) -> Weg {
 }
 
 impl GitPaneel {
-    /// Opent het menu van een branch en geeft het de focus; na een toets staat die op de eerste regel.
     pub(super) fn open_menu(&mut self, naam: String, plek: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_terug = window.focused(cx);
         self.menu = Some((naam, plek));
         window.focus(&self.menu_focus, cx);
         if window.last_input_was_keyboard() {
-            // na dit beeld, want nu staan de regels er nog niet
             cx.defer_in(window, |p, window, cx| _ = stap_in(&p.menu_focus, false, window, cx));
         }
         cx.notify();
     }
 
-    /// Sluit het menu. De focus gaat terug naar wat hem had, tenzij iets anders hem al pakte.
     pub(super) fn sluit_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(terug) = self.menu_terug.take().filter(|_| self.menu_focus.contains_focused(window, cx)) {
             window.focus(&terug, cx);
@@ -149,14 +133,12 @@ impl GitPaneel {
         cx.stop_propagation();
     }
 
-    /// Wat er voor een actie moet gebeuren, en welke actie daarop volgt als het lukt.
     pub(super) fn taak(&mut self, actie: Actie, naam: &str, cx: &mut Context<Self>) -> Option<(Taak, Option<Actie>)> {
         let (root, naam) = (self.root.clone(), naam.to_string());
         let repo = self.repo().cloned();
         let b = repo.as_ref().and_then(|r| r.branches.iter().find(|b| b.naam == naam));
         let taak: Taak = match actie {
             Actie::Commit { push } => {
-                // commit en push: de push volgt op een gelukte commit
                 let daarna = push.then_some(Actie::Push { nieuw: b.is_none_or(|b| b.origin.is_none()) });
                 return Some((self.commit_taak(cx)?, daarna));
             }
@@ -190,7 +172,6 @@ impl GitPaneel {
         Some((taak, None))
     }
 
-    /// Het menu van een branch, op de plek van de klik: alleen wat bij die branch kan.
     pub(super) fn menu_vak(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (naam, plek) = self.menu.clone()?;
         let repo = self.repo()?;
@@ -200,7 +181,6 @@ impl GitPaneel {
             .role(Role::Menu)
             .aria_label(naam.clone())
             .on_key_down(cx.listener(Self::menu_toets))
-            // ⌘J gaat naar de terminal; het menu blijft dan niet staan
             .on_action(cx.listener(|p, _: &NaarTerminal, window, cx| {
                 p.sluit_menu(window, cx);
                 cx.propagate();
@@ -210,9 +190,7 @@ impl GitPaneel {
                     p.sluit_menu(window, cx);
                 }
             }));
-        // in de graaf past een lange naam niet
         if kort(&naam) != naam {
-            // een naam zonder spaties breekt niet vanzelf af
             let tekens: Vec<char> = naam.chars().collect();
             let regels = tekens.chunks(36).map(|r| div().child(r.iter().collect::<String>()));
             vak = vak.child(div().px(px(t::PAD)).py(px(4.0)).text_color(rgb(th.mute)).children(regels)).child(crate::venster::scheiding(th));

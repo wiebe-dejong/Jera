@@ -1,19 +1,14 @@
-//! De titelbalk met een tab per project.
-
 use super::*;
 
-/// Een langere projectnaam wordt in de tab afgekapt; het kaartje toont hem dan helemaal.
 const B_NAAM: f32 = 180.0;
 
 impl Jera {
-    /// Schuift de gekozen tab in beeld.
     pub(super) fn rol_naar_tab(&self) {
         if let Some(tab) = self.tabs.get(self.actief) {
             self.rol_naar(&tab.root);
         }
     }
 
-    /// Schuift de tab van `root` in beeld.
     pub(super) fn rol_naar(&self, root: &Path) {
         let thuis = crate::thuis();
         if let Some(plek) = self.tabs.iter().filter(|tab| tab.root != thuis).position(|tab| tab.root == root) {
@@ -22,7 +17,6 @@ impl Jera {
     }
 
     pub(super) fn titelbalk(&self, th: &Thema, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // De vaste tab van de Jera-sessie, voor de projecten: het teken en de status van de sessie.
         let thuis = crate::thuis();
         let thuis_tab = self.tabs.iter().position(|tab| tab.root == thuis);
         let thuis_status = thuis_tab.and_then(|index| self.tabs[index].sessies.iter().map(|s| s.status).min());
@@ -48,15 +42,12 @@ impl Jera {
         let aantal = self.tabs.iter().filter(|tab| tab.root != thuis).count();
         let tabs = self.tabs.iter().enumerate().filter(|(_, tab)| tab.root != thuis).map(|(index, tab)| {
             let actief = index == self.actief;
-            // De slechtste status van de sessies in de tab: rood boven geel boven groen.
             let slechtste = tab.sessies.iter().map(|s| s.status).min();
             let root = tab.root.clone();
             let sessies = match tab.sessies.len() {
                 1 => t("1 sessie", "1 session").to_string(),
                 n => format!("{n} {}", t("sessies", "sessions")),
             };
-            // Onder de muis staat een kruisje op de plek van het aantal. Beide staan er altijd,
-            // zodat het kruisje er nog is als de muis tijdens de klik iets beweegt.
             let groep = SharedString::from(format!("tab-{index}"));
             let rechts = div()
                 .relative()
@@ -106,7 +97,6 @@ impl Jera {
                 }))
                 .child({
                     let naam = naam(&tab.root);
-                    // In deze letter is elk teken 0,6 keer zo breed als hoog.
                     let lang = naam.chars().count() as f32 * t::TEKST * 0.6 > B_NAAM;
                     let vol: SharedString = naam.clone().into();
                     div()
@@ -123,7 +113,6 @@ impl Jera {
                     cx.notify();
                 }));
             let vak = self.toetsen.rij(Lijst::Tabs, Rij::Tab(tab.root.clone()), vak, window, th, cx);
-            // Samen een onderdeel, zodat `rol_naar_tab` op de plek van de tab kan rekenen.
             div().flex().flex_none().h_full().child(lijn(th)).child(vak)
         });
         let tabs: Vec<Div> = tabs.collect();
@@ -135,14 +124,12 @@ impl Jera {
             .flex()
             .flex_none()
             .h(px(t::H_TITELBALK))
-            // De tabs beginnen op de lijn van de linkerkolom.
             .pl(px(self.kolom_breedte(window) - t::LIJN))
             .bg(rgb(th.bar))
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(lijn(th))
             .child(jera)
-            // Passen ze niet, dan schuiven de tabs; `+ map` blijft staan.
             .child(
                 div()
                     .id("tabs")
@@ -165,7 +152,6 @@ impl Jera {
                     .flex_none()
                     .child(t("+ map", "+ folder"))
                     .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)))
-                    // Openen hangt onder deze tab. De randen vallen samen met de lijnen van de titelbalk.
                     .when(self.openen_open, |d| {
                         let vak = self.openen.update(cx, |openen, cx| openen.vak(window, cx));
                         d.child(
@@ -182,7 +168,6 @@ impl Jera {
     }
 }
 
-/// De naam van een tab voor schermlezers, met de dringendste status van haar sessies.
 fn met_status(naam: String, status: Option<Status>) -> String {
     match status {
         Some(status) => format!("{naam}, {}", status.gezegd()),

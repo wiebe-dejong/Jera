@@ -1,11 +1,8 @@
-"""Leest een opname van `film` in `app/src/testhulp.rs`."""
 import struct
 import numpy as np
 
 
 class Venster:
-    """De beelden van een venster, op tijd. Vraag ze in oplopende volgorde."""
-
     def __init__(self, pad):
         self.pad = pad
         self.data = np.memmap(pad, dtype=np.uint8, mode="r")
@@ -24,7 +21,6 @@ class Venster:
         self.beeld = None
 
     def op(self, tijd):
-        """Het beeld dat op `tijd` te zien was, en of het veranderde sinds de vorige vraag."""
         nieuw = False
         if self.volgende and self.plekken[self.volgende - 1][0] > tijd:
             self.terug()
@@ -39,7 +35,6 @@ class Venster:
 
 
 def verloop(map_):
-    """De plek van de muis per tijd, en de stappen met hun tijd."""
     muis, stappen = [], []
     for regel in open(f"{map_}/verloop"):
         soort, tijd, rest = regel.rstrip("\n").split(" ", 2)

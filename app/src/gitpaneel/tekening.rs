@@ -1,5 +1,3 @@
-//! De graaf als vormen, en hoe die op het scherm komen. Alleen wat in beeld is wordt een vorm.
-
 use super::indeling::{Indeling, Item, Staat, agent, straal, x};
 use super::*;
 
@@ -7,30 +5,22 @@ use super::*;
 pub(super) enum Klik {
     Groep(String),
     Agents,
-    /// De branches die niet bij de laatste horen.
     Meer,
     UpdateAlles,
-    /// Het menu van een branch.
     Branch(String),
-    /// De commit view van een branch.
     Commit(String),
 }
 
-/// Een punt of knop waar een klik iets doet.
 pub(super) struct Doel {
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) rx: f32,
     pub(super) ry: f32,
-    /// Een punt op een lijn. Een knop telt alleen als de muis erin staat.
     pub(super) punt: bool,
-    /// De lijn waar het bij hoort; een knop rechtsboven heeft er geen.
     pub(super) lijn: Option<usize>,
     pub(super) klik: Klik,
 }
 
-/// De doelen in de volgorde van de pijlen: de knoppen rechtsboven, dan per branch zijn naam en wat er van boven naar
-/// beneden op zijn lijn staat. Wat twee keer hetzelfde doet staat er één keer in.
 pub(super) fn volgorde(doelen: &[Doel]) -> Vec<usize> {
     let mut uit: Vec<usize> = (0..doelen.len()).collect();
     uit.sort_by(|&a, &b| {
@@ -46,11 +36,9 @@ pub(super) fn volgorde(doelen: &[Doel]) -> Vec<usize> {
     uit
 }
 
-/// Waar een pijl vanaf plek `nu` in die volgorde heen gaat: omhoog en omlaag een plek, opzij naar de volgende branch.
 pub(super) fn stap(doelen: &[Doel], volgorde: &[usize], nu: usize, toets: &str) -> Option<usize> {
     let laatste = volgorde.len().checked_sub(1)?;
     let lijn = |plek: usize| doelen[volgorde[plek]].lijn;
-    // de knoppen staan naast elkaar
     let begin = |plek: usize| plek == 0 || lijn(plek).is_none() || lijn(plek - 1) != lijn(plek);
     Some(match toets {
         "up" => nu.saturating_sub(1),
@@ -78,14 +66,10 @@ pub(super) enum Vorm {
 pub(super) struct Tekening {
     pub(super) onder: Vec<Vorm>,
     pub(super) boven: Vec<Vorm>,
-    /// De kop met de namen en de knoppen: die blijft staan als de graaf eronder scrollt.
     pub(super) kop: Vec<Vorm>,
     pub(super) doelen: Vec<Doel>,
-    /// Waar de graaf afgekapt wordt: onder de kop zodra er gescrold is.
     pub(super) vanaf: f32,
-    /// `Staat::schuif`, begrensd op de onderkant.
     pub(super) schuif: f32,
-    /// De onderkant van wat gelezen is komt in beeld, en er zijn nog oudere commits.
     pub(super) lees_verder: bool,
 }
 
@@ -131,12 +115,10 @@ fn geleden(ts: i64, nu: i64) -> String {
     taal::t("nu", "now").into()
 }
 
-/// Een branch zonder eigen werk: zijn naam en eindpunt zijn vaag.
 pub(super) fn leeg(b: &Branch) -> bool {
     !b.vast && b.basis.is_some() && b.uniek == 0 && !(b.hier || b.gewijzigd)
 }
 
-/// De kleur van lijn `i`.
 fn lk(th: &Thema, i: usize) -> u32 {
     th.lanes[i % 4]
 }
@@ -154,7 +136,6 @@ fn doel(i: usize, y: f32, r: f32, klik: Klik) -> Doel {
     Doel { x: x(i), y, rx: r, ry: r, punt: true, lijn: Some(i), klik }
 }
 
-/// Een merge: haaks van de branch af en met een bocht de lijn in waar hij in ging, precies op de merge.
 fn pijl(onder: &mut Vec<Vorm>, x_van: f32, x_naar: f32, yy: f32, k: u32) {
     let d = if x_van > x_naar { 1.0 } else { -1.0 };
     let mut punten = vec![(x_van, yy + BOCHT)];
@@ -165,14 +146,10 @@ fn pijl(onder: &mut Vec<Vorm>, x_van: f32, x_naar: f32, yy: f32, k: u32) {
     onder.push(lijn(punten, LIJN, kleur(k, 1.0), None));
 }
 
-/// De straal van de bocht waarmee een merge de andere lijn in gaat.
 pub(super) const BOCHT: f32 = 10.0;
 
-/// De ruit op een merge, in de kleur van de branch die binnenkomt: de halve hoogte, op de lijn
-/// en in het vierkant als de merge het eindpunt is.
 pub(super) const RUIT: f32 = 4.0;
 
-/// Het paneel als SVG, zonder venster: dezelfde vormen als `verf` tekent.
 #[cfg(feature = "schermafdruk")]
 pub fn svg(map: &std::path::Path, licht: bool, hh: f32) -> Option<String> {
     let th = if licht { &t::LICHT } else { &t::DONKER };
@@ -241,7 +218,6 @@ pub fn svg(map: &std::path::Path, licht: bool, hh: f32) -> Option<String> {
     Some(s)
 }
 
-/// De lijn zegt waar een stuk staat: vol = ook op GitHub, gestreept = alleen hier, vaag gestippeld = alleen op GitHub.
 fn baan(onder: &mut Vec<Vorm>, punten: Vec<(f32, f32)>, k: u32, soort: &str) {
     match soort {
         "origin" => onder.push(lijn(punten, LIJN, kleur(k, VAAG), Some([1.5, 4.0]))),
@@ -250,30 +226,23 @@ fn baan(onder: &mut Vec<Vorm>, punten: Vec<(f32, f32)>, k: u32, soort: &str) {
     }
 }
 
-/// Wat alleen op GitHub staat en nog niet hier.
 const VAAG: f32 = 0.45;
 
-/// Waar de naam van lijn `i` komt: de lijn loopt er dun naartoe tot `tot`.
 struct Naam {
     i: usize,
     xi: f32,
     tot: f32,
-    /// Bij een stompje onderaan: hoe oud de branch is.
     oud: Option<String>,
     leeg: bool,
 }
 
-/// Hoe de graaf nu in beeld staat.
 struct Beeld {
     schuif: f32,
     hh: f32,
-    /// De kop met de namen blijft staan. Is hij hoger dan een groot deel van het paneel, dan scrollt hij mee.
     kop_vast: bool,
-    /// De onderkant van de kop, op het scherm.
     kop_onder: f32,
 }
 
-/// `wd` is de breedte van de graaf, `rand` waar de rechterrand van het paneel er nu op ligt.
 pub(super) fn teken(ind: &Indeling, staat: &Staat, schuif: f32, wd: f32, rand: f32, hh: f32, th: &Thema) -> Tekening {
     let schuif = ind.begrens(schuif, hh);
     let kop_vast = ind.kop_h <= 0.6 * hh;
@@ -282,9 +251,7 @@ pub(super) fn teken(ind: &Indeling, staat: &Staat, schuif: f32, wd: f32, rand: f
     let mut tek = Tekening { schuif, vanaf, lees_verder: ind.lees_verder(schuif, hh), ..Default::default() };
     let tijden = teken_tijd(&mut tek, ind, &beeld, wd, rand, th);
     let namen: Vec<Naam> = (0..ind.l.len()).map(|i| teken_branch(&mut tek, ind, &beeld, i, th)).collect();
-    // in een smal paneel staan de dagen over de graaf
     tek.boven.extend(tijden);
-    // wat onder de kop schoof is niet aan te klikken
     tek.doelen.retain(|d| d.y >= vanaf);
     snij_strepen(&mut tek.onder, hh);
     teken_namen(&mut tek, ind, &beeld, namen, th);
@@ -292,7 +259,6 @@ pub(super) fn teken(ind: &Indeling, staat: &Staat, schuif: f32, wd: f32, rand: f
     tek
 }
 
-/// Kort gestreepte lijnen in tot wat in beeld is, met hele strepen: dan schuiven de strepen mee met de graaf.
 fn snij_strepen(vormen: &mut [Vorm], hh: f32) {
     for vorm in vormen {
         let Vorm::Lijn { punten, streep: Some([a, b]), .. } = vorm else { continue };
@@ -306,8 +272,6 @@ fn snij_strepen(vormen: &mut [Vorm], hh: f32) {
     }
 }
 
-/// De kop, en de lijnen van de dagen en het moment van ophalen. Geeft terug wat er rechts op die lijnen staat:
-/// dat blijft aan de rechterrand van het paneel, op een vlak in `bg`.
 fn teken_tijd(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, wd: f32, rand: f32, th: &Thema) -> Vec<Vorm> {
     let (repo, hh, kop) = (&ind.repo, beeld.hh, beeld.kop_onder.max(0.0));
     let onder = &mut tek.onder;
@@ -320,7 +284,6 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, wd: f32, rand: 
     };
     tek.kop.push(lijn(vec![(0.0, beeld.kop_onder + 0.5), (wd, beeld.kop_onder + 0.5)], 1.0, kleur(th.line, 1.0), None));
     let mut vorige = kop;
-    // van boven naar beneden, vanaf de eerste rij onder de kop
     let boven = ind.ys.partition_point(|&y| y - beeld.schuif > kop);
     for q in (0..boven).rev() {
         if vorige >= hh {
@@ -328,7 +291,6 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, wd: f32, rand: 
         }
         let Some(dag) = ind.dag(q) else { continue };
         let y = ind.ys[q] - beeld.schuif;
-        // de dag bovenaan blijft staan tot de volgende hem wegduwt
         zet((vorige + 4.0).min(y - RN), dag_naam(dag, repo.nu), false, kleur(th.mute, 1.0));
         onder.push(lijn(vec![(0.0, y + 0.5), (wd, y + 0.5)], 1.0, kleur(th.line, 1.0), None));
         vorige = y;
@@ -349,7 +311,6 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, wd: f32, rand: 
     tijden
 }
 
-/// Lijn `i`: de lijn zelf, waar hij aftakt of in ging, zijn commits en zijn eindpunt.
 fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th: &Thema) -> Naam {
     let (repo, hh, v) = (&ind.repo, beeld.hh, &ind.l[i]);
     let b = ind.branch(i);
@@ -364,7 +325,6 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         _ => yt,
     };
     let uit_basis = b.basis.is_some() && b.eigen.first().is_some_and(|c| c.h == b.h && c.van == b.basis);
-    // valt de hele branch onder de onderrand, dan een stompje onderaan met zijn naam en hoe oud hij is
     if hoogste > hh - 6.0 {
         onder.push(lijn(vec![(xi, hh), (xi, hh - 18.0)], LIJN, kleur(k, 1.0), None));
         boven.push(Vorm::Hol { x: xi, y: hh - 18.0, z: KOP * 0.9, rand: KOP_LIJN, kleur: kleur(k, 1.0), vul: if b.hier { kleur(k, 1.0) } else { bg } });
@@ -383,7 +343,6 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         Some(o) if soort == "vol" && o.ahead > 0 && o.behind == 0 => y(&o.h),
         _ => yt,
     };
-    // een gemergde branch loopt door tot zijn merge
     if let Some(m) = b.merged_into.as_ref().filter(|m| ind.rij.contains_key(m.h.as_str())) {
         let tot = y(&m.h) + BOCHT;
         if tot < yt {
@@ -393,7 +352,6 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
     if voet > yp {
         baan(onder, vec![(xi, voet), (xi, yp)], k, soort);
     }
-    // staat GitHub lager dan het eindpunt, dan is het stuk erboven nog niet gepusht; het wolkje is GitHub
     if yp > yt {
         baan(onder, vec![(xi, yp), (xi, yt)], k, "lokaal");
         boven.push(Vorm::Wolk { x: xi, y: yp, kleur: kleur(k, 1.0), vul: bg });
@@ -405,12 +363,10 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         if let Some(m) = dikke_merge {
             pijl(onder, xi, xj, y(&m.h), k);
         }
-        // nam de branch met zijn laatste commit zijn basis in zich op, dan komt die merge op het eindpunt aan
         if uit_basis {
             pijl(onder, xj, xi, yt, lk(th, j));
         }
         if !door {
-            // een gewone branch takt hier af van zijn basis, met een rechte hoek
             if let Some(mb) = &b.mb {
                 let ym = y(&mb.h);
                 let d = if xi > xj { 1.0 } else { -1.0 };
@@ -423,12 +379,10 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         baan(onder, vec![(xi, yt), (xi, yo)], k, "origin");
         boven.push(Vorm::Wolk { x: xi, y: yo, kleur: kleur(k, 1.0), vul: bg });
     }
-    // een commit die alleen op GitHub staat is vaag
     let achter = b.origin.as_ref().is_some_and(|o| o.behind > 0);
     let alfa = |yy: f32, vaag: bool| if b.alleen_origin || vaag || (achter && yy < yt - 0.5) { VAAG } else { 1.0 };
     let bolletje = |boven: &mut Vec<Vorm>, yy: f32, vaag: bool| boven.push(Vorm::Bol { x: xi, y: yy, r: PUNT, kleur: kleur(k, alfa(yy, vaag)) });
 
-    // één bolletje per commit; waar een branch binnenkomt een ruit in de kleur van die branch
     let zet = |onder: &mut Vec<Vorm>, boven: &mut Vec<Vorm>, doelen: &mut Vec<Doel>, item: &Item, yy: f32| match item {
         Item::Groep { n, key, vaag } => {
             bolletje(boven, yy, *vaag);
@@ -443,7 +397,6 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
                 }
                 None => bolletje(boven, yy, *vaag),
             }
-            // een klik op een losse commit uit een uitgeklapte groep klapt hem weer in
             if let Some(key) = key {
                 doelen.push(doel(i, yy, 6.0, Klik::Groep(key.clone())));
             }
@@ -458,7 +411,6 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
         }
     }
     for (&q, items) in v.vakken.range(rijen) {
-        // gelijke afstand van rand tot rand, ook tot het bolletje op de rij eronder en erboven
         let onderkant = y_rij(q) - ind.straal_op_rij(v, q);
         let bovenkant = y_rij((q + 1).min(ind.ys.len() - 1)) + ind.straal_op_rij(v, q + 1);
         let dik = items.iter().map(|o| 2.0 * straal(o)).sum::<f32>();
@@ -473,25 +425,21 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
             yy -= r;
         }
     }
-    // het eindpunt van de branch; vol als dit de map van de tab is
     let rk = KOP;
     let ka = if b.alleen_origin { VAAG } else { 1.0 };
     boven.push(Vorm::Hol { x: xi, y: yt, z: rk * 0.9, rand: KOP_LIJN, kleur: kleur(k, ka), vul: if b.hier { kleur(k, 1.0) } else { bg } });
     doelen.push(doel(i, yt, 9.0, Klik::Branch(b.naam.clone())));
-    // is het eindpunt zelf een merge, dan staat de ruit in het vierkant: van de branch die erin ging, of van de basis
     let erin = (0..ind.l.len()).map(|o| ind.branch(o)).position(|o| o.basis.as_ref() == Some(&b.naam) && o.merged_into.as_ref().is_some_and(|m| m.h == b.h));
     let basis = b.basis.as_deref().filter(|_| uit_basis).and_then(|n| ind.lane.get(n)).copied();
     if let Some(bron) = erin.or(basis) {
         boven.push(Vorm::Ruit { x: xi, y: yt, r: RUIT, kleur: kleur(lk(th, bron), 1.0) });
     }
-    // wat nog niet gecommit is: een open bolletje boven het eindpunt, met het aantal bestanden
     let open = b.wijzigingen + b.geparkeerd;
     if open > 0 {
         let yw = yt - RHMIN;
         onder.push(lijn(vec![(xi, yt - rk), (xi, yw)], LIJN, kleur(k, 1.0), Some([1.5, 3.0])));
         boven.push(Vorm::Ring { x: xi, y: yw, r: PUNT + 0.5, kleur: kleur(k, 1.0), vul: bg });
         boven.push(tekst(xi + PUNT + 6.0, yw - 9.0, open.to_string(), t::KLEIN, true, kleur(k, 1.0), false));
-        // geparkeerd: eerst een checkout, dus het menu
         let klik = if b.wijzigingen > 0 { Klik::Commit(b.naam.clone()) } else { Klik::Branch(b.naam.clone()) };
         doelen.push(doel(i, yw, 9.0, klik));
         return Naam { i, xi, tot: yw - PUNT - 2.0, oud: None, leeg: leeg(b) };
@@ -499,13 +447,11 @@ fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th:
     Naam { i, xi, tot: yt - rk - 1.0, oud: None, leeg: leeg(b) }
 }
 
-/// De namen, getrapt boven de lijnen: elke naam op een eigen regel, met de lijn er dun naartoe.
 fn teken_namen(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, namen: Vec<Naam>, th: &Thema) {
     for Naam { i, xi, tot, oud, leeg } in namen {
         let rn = 8.0 + i as f32 * RN - if beeld.kop_vast { 0.0 } else { beeld.schuif };
         let k = lk(th, i);
         let dun = kleur(k, if leeg { 0.2 } else { 0.4 });
-        // in de kop, en eronder verder tot het eindpunt; is dat weggeschoven, dan alleen in de kop
         let in_kop = if tek.vanaf > 0.0 { beeld.kop_onder } else { tot.min(beeld.kop_onder) }.min(beeld.hh);
         if in_kop > (rn + 4.0).max(0.0) {
             tek.kop.push(lijn(vec![(xi, (rn + 4.0).max(0.0)), (xi, in_kop)], LIJN, dun, None));
@@ -527,8 +473,6 @@ fn teken_namen(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, namen: Vec<Naa
     }
 }
 
-/// De knoppen rechtsboven in de kop, van rechts naar links: die voor de branches van agents, die voor de branches
-/// die er niet vanzelf staan, en update alles als er een branch is die `update` kan bijwerken.
 pub(super) fn knoppen(repo: &Repo, staat: &Staat, verborgen: usize) -> Vec<(String, Klik)> {
     let mut v = Vec::new();
     let pijl = |open: bool| if open { "▾" } else { "▸" };
@@ -616,7 +560,6 @@ fn verf_vormen<'a>(vormen: impl Iterator<Item = &'a Vorm>, o: Point<Pixels>, win
                 window.paint_quad(quad(Bounds::new(p(*x, *y), size(px(*w), px(*h))), px(0.0), *vul, px(1.0), *rand, BorderStyle::default()));
             }
             Vorm::Wolk { x, y, kleur, vul } => {
-                // de stand op GitHub: een wolkje op de lijn
                 let s = 0.95;
                 let q = |a: f32, b: f32| p(x + a * s, y + 1.5 + b * s);
                 for (mut pad, k) in [(PathBuilder::fill(), *vul), (PathBuilder::stroke(px(KOP_LIJN)), *kleur)] {

@@ -1,11 +1,4 @@
 #!/bin/sh
-# Meet hoe snel en hoe zuinig Jera is: twintig sessies in vijf projecten, waarvan een grote repo.
-# Vergelijkt elke meting met een grens en eindigt met een fout als er een boven zit. Duurt een minuut.
-# Gebruik: app/proef/meet.sh <lege map>      MEET_DRUK=1 meet ook als de Mac het druk heeft.
-# Nodig: cargo build --release --features schermafdruk    JERA_BIN kiest een andere build.
-#
-# Een beeld op een scherm van 120 Hz duurt 8,3 ms. Slaapt het scherm, dan tekent de meting zelf; het
-# laatste stuk, van de videokaart naar het scherm, zit er nooit in. Zie src/meet.rs.
 hier="$(cd "$(dirname "$0")" && pwd)"
 [ -n "$1" ] || { echo "Gebruik: app/proef/meet.sh <lege map>" >&2; exit 1; }
 bin="${JERA_BIN:-$hier/../target/release/jera}"
@@ -26,12 +19,10 @@ map="$("$hier/maak.sh" "$1" | tail -1)"
 [ -d "$map/thuis/.proef" ] || exit 1
 schoon() { env -i HOME="$map/thuis" USER="$(id -un)" SHELL=/bin/zsh TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 JERA_GEGEVENS="$map/gegevens" "$@"; }
 
-# Een build die de proefmap niet kent, zou bij de echte gegevens komen: dan start hij niet.
 zegt="$(schoon "$bin" --gegevens 2>/dev/null </dev/null)"
 [ "$zegt" = "$map/gegevens
 updater: uit" ] || { echo "Deze build bewaart zijn gegevens niet in de proefmap, of werkt zichzelf bij: $zegt" >&2; exit 1; }
 
-# De projecten, de sessies van de vorige keer met hun gesprekken, en een log met kleuren.
 python3 "$hier/grote-repo.py" "$map/thuis/Projects/big-repo" || exit 1
 git init -q "$map/thuis/Projects/tide-app"
 python3 - "$map" <<'EINDE_PY' || exit 1
@@ -53,7 +44,6 @@ for naam in ["big-repo", "orbit-web", "harbor-api", "field-notes", "tide-app"]:
         return id_
     for _ in range(40):
         gesprek(5)
-    # Een gesprek van een dag werk is een paar MB.
     sessies = [{"map": root, "soort": "claude", "gesprek": gesprek(2500), "naam": None} for _ in range(2)]
     sessies += [{"map": root, "soort": "terminal", "gesprek": None, "naam": None} for _ in range(2)]
     tabs.append({"root": root, "gekozen": 2, "sessies": sessies})
@@ -79,7 +69,6 @@ if ! grep -q '^meet klaar' "$map/uit"; then
 fi
 pid=
 
-# naam | grens | eenheid | wat het is | waarom deze grens
 python3 - "$map/uit" <<'EINDE_PY'
 import sys
 GRENZEN = """

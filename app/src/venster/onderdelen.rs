@@ -1,8 +1,5 @@
-//! Onderdelen uit het design system die op meer plekken in het venster staan.
-
 use super::*;
 
-/// Een vak in de titelbalk: vlak met een streep erboven als het actief is.
 pub(crate) fn tab_vak(th: &Thema, actief: bool) -> Div {
     div()
         .flex()
@@ -45,7 +42,6 @@ pub(super) const PRULLENMAND: &[u8] = include_bytes!("../../iconen/prullenmand.s
 
 pub(super) const STOP: &[u8] = include_bytes!("../../iconen/stop.svg");
 
-/// Het icoon van een actie in het menu, in `mute`.
 pub(super) fn actie_icoon(data: &'static [u8], th: &Thema) -> AnyElement {
     svg().data(data).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute)).into_any_element()
 }
@@ -63,7 +59,6 @@ pub(super) fn kleur(status: Status, th: &Thema) -> u32 {
     }
 }
 
-/// Het statusicoon uit het design system, zonder woord.
 pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> AnyElement {
     let maat = px(t::ICOON);
     let beeld = |data: &[u8]| svg().data(data).flex_none().size(maat).text_color(rgb(kleur(status, th)));
@@ -88,27 +83,22 @@ pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> Any
     }
 }
 
-/// Het draaiende boogje van bezig.
 pub(crate) fn boog(id: impl Into<ElementId>, th: &Thema) -> AnyElement {
     icoon(Status::Bezig, id, th)
 }
 
-/// Een staande lijn tussen twee vakken.
 pub(crate) fn lijn(th: &Thema) -> Div {
     div().flex_none().w(px(t::LIJN)).h_full().bg(rgb(th.line))
 }
 
-/// Het vlak van een gewone knop uit het design system. De knop zelf is `toegankelijk::knop`.
 pub(crate) fn knop_vak(th: &Thema) -> Div {
     knop_uit(th).text_color(rgb(th.ink)).hover(|d| d.bg(rgb(th.sel)))
 }
 
-/// Een knop die nu niets doet: het woord in `mute`, en niets onder de muis.
 pub(crate) fn knop_uit(th: &Thema) -> Div {
     div().flex().flex_none().items_center().h(px(t::H_KNOP)).px(px(8.0)).border(px(t::LIJN)).border_color(rgb(th.line_strong)).text_color(rgb(th.mute))
 }
 
-/// Het vak van een menu, met een rand in `line_strong`. De muis gaat er niet doorheen naar wat eronder ligt.
 pub(crate) fn menuvak(th: &Thema) -> Div {
     div()
         .flex()
@@ -120,16 +110,12 @@ pub(crate) fn menuvak(th: &Thema) -> Div {
         .occlude()
 }
 
-/// De lijn tussen twee groepen in een menu.
 pub(crate) fn scheiding(th: &Thema) -> Div {
     div().h(px(t::LIJN)).my(px(4.0)).bg(rgb(th.line))
 }
 
-/// Zo breed wordt een kaartje hoogstens; een langere regel loopt door op de volgende.
 const TIP_BREED: f32 = 360.0;
 
-/// Het kaartje dat onder de muis verschijnt, zoals het kaartje in het git-paneel.
-/// De eerste regel in `ink`, de regels daarna in `mute`.
 pub(super) struct Tip(pub(super) Vec<SharedString>);
 
 impl Render for Tip {
@@ -152,7 +138,6 @@ impl Render for Tip {
     }
 }
 
-/// Wat er onder de muis hangt terwijl ik een bestand of een sessie sleep.
 pub(super) fn sleepvak(th: &Thema) -> Div {
     div()
         .flex()

@@ -1,8 +1,3 @@
-//! De teller rechts in de regel onderaan en de lade erboven met drie kopjes: poorten, browsers en
-//! artifacts, van het project in de actieve tab.
-//! Een kopje zonder regels staat er niet.
-//! Elke regel noemt de sessie die het startte; "sessie gestopt" als die sessie niet meer draait.
-
 use gpui_kit::base::FocusTrapElement;
 
 use super::*;
@@ -11,35 +6,26 @@ use crate::crash;
 use crate::poorten::{self, Browser, Poort, Proces};
 use volgen::wek;
 
-/// De breedte van de lade binnen haar rand.
 const B_PANEEL: f32 = 460.0;
 const H_PLAATJE: f32 = 180.0;
-/// Zo breed is een lange sessienaam achter een titel hoogstens, en achter een commando minstens.
 const B_WIE: f32 = 120.0;
-/// Van een langer commando staat het begin in het kaartje.
 const MAX_TIP: usize = 600;
 
-/// Zo lang krijgt een proces om zelf te stoppen. Daarna kan ik het dwingen.
 const STOP_WACHT: Duration = Duration::from_secs(5);
 
-/// Hoe het stoppen van een poort gaat.
 #[derive(Clone, Copy, PartialEq)]
 enum Stopt {
     Bezig,
-    /// Het proces draait na `STOP_WACHT` nog.
     Weigert,
-    /// Het mag niet, of Docker kon het niet.
     Mislukt,
 }
 
-/// De poorten die ik stopte en die er nog zijn: het nummer en het proces.
 #[derive(Default)]
 struct Stoppen(HashMap<(u16, Proces), Stopt>);
 
 impl Global for Stoppen {}
 
 impl Sessie {
-    /// Hoe `poorten` en `artifacts` de sessie kennen. Leeg als haar terminal niet is gestart.
     pub(super) fn als_terminal(&self, cx: &App) -> Option<poorten::Terminal> {
         let terminal = self.terminal.read(cx);
         Some(poorten::Terminal {
@@ -53,23 +39,19 @@ impl Sessie {
 }
 
 impl Jera {
-    /// De sessie in Jera met dit kenmerk of gesprek-id.
     fn sessie_van(&self, id: &str, cx: &App) -> Option<&Sessie> {
         let (ouder, _) = self.poorten.sessies.get(id)?;
         self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.terminal.read(cx).pid == Some(*ouder))
     }
 
-    /// Stopt de poorten en sluit de browsers die de sessie startte. Voor als ik een sessie in Jera sluit.
     pub(super) fn ruim_op(&self, sessie: &Sessie, cx: &App) {
         let Some(terminal) = sessie.als_terminal(cx) else { return };
         let shell = terminal.shell;
         let bekend = self.poorten.van_shell(shell);
-        // De andere sessies erbij, anders lijkt wat daarvan is soms van deze. Haar tab kan al weg zijn.
         let mut terminals = self.terminals(cx);
         terminals.push(terminal);
         cx.background_executor()
             .spawn(async move {
-                // Ook wat er sinds de laatste ronde bij kwam.
                 let (mut processen, mut browsers) = crash::veilig(|| poorten::lees(&terminals).van_shell(shell)).unwrap_or_default();
                 processen.extend(bekend.0);
                 browsers.extend(bekend.1.into_iter().filter(|b| !browsers.contains(b)).collect::<Vec<_>>());
@@ -84,7 +66,6 @@ impl Jera {
             .detach();
     }
 
-    /// Stopt wat er op deze poort luistert, en volgt of dat lukt. Met `hard` kan het proces niet weigeren.
     fn stop_poort(&mut self, poort: &Poort, hard: bool, cx: &mut Context<Self>) {
         let (sleutel, container) = ((poort.nummer, poort.proces), poort.container.clone());
         let proces = poort.proces;
@@ -105,7 +86,6 @@ impl Jera {
                 })
                 .await;
             let begin = Instant::now();
-            // Docker zelf blijft draaien als zijn container stopt.
             while gelukt.is_ok() && !is_container && proces.leeft() && begin.elapsed() < STOP_WACHT {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
             }
@@ -124,7 +104,6 @@ impl Jera {
             });
             wek();
             if mislukt {
-                // Daarna kan ik het nog eens proberen.
                 cx.background_executor().timer(STOP_WACHT).await;
                 let _ = this.update(cx, |_, cx| {
                     cx.default_global::<Stoppen>().0.remove(&sleutel);
@@ -135,7 +114,6 @@ impl Jera {
         .detach();
     }
 
-    /// Opent of sluit de lade.
     fn wissel_poorten(&mut self, cx: &mut Context<Self>) {
         self.poorten_open = !self.poorten_open;
         if self.poorten_open {
@@ -144,7 +122,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// De artifacts van de sessies van dit project die draaien, in de volgorde van de tabs.
     fn artifacts_van(&self, root: &Path, cx: &App) -> Vec<(&String, &Artifact)> {
         let stand = &self.poorten;
         let volgorde: Vec<u32> = self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.terminal.read(cx).pid).collect();
@@ -160,8 +137,6 @@ impl Jera {
         sessies.into_iter().flat_map(|id| self.artifacts.get(id).into_iter().flatten().map(move |a| (id, a))).collect()
     }
 
-    /// De teller rechts in de regel onderaan: per soort het woord in `mute` en het aantal in `ink`, vet.
-    /// Een soort met 0 staat er niet. Open heeft hij een streep in `accent` erboven.
     pub(super) fn teller(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let root = self.tabs.get(self.actief).map(|tab| tab.root.as_path())?;
         let aantallen = [
@@ -205,7 +180,6 @@ impl Jera {
         )
     }
 
-    /// De lade boven de teller, over de terminal, rechts tegen de rand. Een klik ernaast sluit haar.
     pub(super) fn lade(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let achter = div()
             .id("lade-achter")
@@ -231,7 +205,6 @@ impl Jera {
             .border_color(rgb(th.line_strong))
             .child(self.poortenpaneel(th, cx))
             .focus_trap("lade-focus", &self.toetsen.vak);
-        // Tussen de titelbalk en de regel onderaan, onderaan.
         let vak = div()
             .absolute()
             .top(px(t::H_TITELBALK))
@@ -244,7 +217,6 @@ impl Jera {
         div().absolute().inset_0().child(achter).child(vak)
     }
 
-    /// Bij wie iets hoort: de titel van de sessie, haar naam als ze niet in Jera draait, of "sessie gestopt".
     fn van_wie(&self, sessie: &Option<String>, cx: &App) -> Option<String> {
         let id = sessie.as_ref()?;
         Some(match (self.sessie_van(id, cx), self.poorten.sessies.get(id)) {
@@ -313,8 +285,6 @@ impl Jera {
         div().id("poorten-rijen").pb(px(8.0)).children(rijen)
     }
 
-    /// Eén poort: het nummer in vet, het commando, de sessie (of zonder sessie de map) in `mute`, Openen en Stoppen.
-    /// Wil het proces niet stoppen, dan staat er Forceren.
     fn poort_rij(&self, poort: &Poort, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let (nummer, pid) = (poort.nummer, poort.proces.pid);
         let map = self.van_wie(&poort.sessie, cx).unwrap_or_else(|| naam(&poort.map));
@@ -354,7 +324,6 @@ impl Jera {
                     .min_w_0()
                     .gap(px(8.0))
                     .child(div().min_w_0().truncate().child(kort))
-                    // Een korte naam past altijd; een lange krijgt wat er over is, en minstens `B_WIE`.
                     .child(div().map(|d| if lang { d.min_w(px(B_WIE)) } else { d.flex_none() }).truncate().text_color(rgb(th.mute)).child(map))
                     .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into()),
             )
@@ -369,7 +338,6 @@ impl Jera {
             .into_any_element()
     }
 
-    /// Een agent-browser: de sessie die hem startte, Sluiten, en eronder het plaatje van wat hij nu toont.
     fn browser_rijen(&self, browser: &Browser, th: &Thema, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let dit = browser.clone();
         let wie = self.van_wie(&browser.sessie, cx).unwrap_or_else(|| t("zonder sessie", "no session").into());
@@ -396,7 +364,6 @@ impl Jera {
                     .on_click(cx.listener(move |_, _, _, cx| sluit_browsers(vec![dit.clone()], cx))),
             )
             .into_any_element();
-        // Het plaatje past in de breedte van het paneel en in `H_PLAATJE`, met de verhouding van de pagina.
         let plaatje = self.plaatjes.get(&browser.naam).map(|beeld| {
             let maat = beeld.size(0);
             let (b, h) = (maat.width.0.max(1) as f32, maat.height.0.max(1) as f32);
@@ -418,7 +385,6 @@ impl Jera {
     }
 }
 
-/// Een artifact van sessie `id`: de titel, de sessie in `mute` en Openen. De link staat onder de muis.
 fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, cx: &mut Context<Jera>) -> AnyElement {
     let url = artifact.url.clone();
     let tip: Vec<SharedString> = vec![url.clone().into()];
@@ -450,7 +416,6 @@ fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, 
         .into_any_element()
 }
 
-/// Sluit deze browsers op de achtergrond.
 fn sluit_browsers(browsers: Vec<Browser>, cx: &App) {
     cx.background_executor()
         .spawn(async move {
@@ -460,7 +425,6 @@ fn sluit_browsers(browsers: Vec<Browser>, cx: &App) {
         .detach();
 }
 
-/// De kop van een groep, in `mute`.
 fn groepkop(kop: String, th: &Thema) -> Div {
     div()
         .flex()
@@ -472,7 +436,6 @@ fn groepkop(kop: String, th: &Thema) -> Div {
         .child(div().flex_1().min_w_0().truncate().child(kop))
 }
 
-/// Een knop van de soort gevaar: tekst in `bad`, voor wat iets stopt of sluit.
 fn gevaar_knop(th: &Thema, id: impl Into<ElementId>, woord: &'static str) -> Stateful<Div> {
     knop(th, id, woord).text_color(rgb(th.bad))
 }

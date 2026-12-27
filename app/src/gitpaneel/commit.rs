@@ -1,6 +1,3 @@
-//! De commit view: zolang ik commit staat hij op de plek van de graaf. De bestanden die nog niet
-//! gecommit zijn, elk met een vinkje, het bericht (Claude stelt het voor) en `commit` en `commit en push`.
-
 use std::{
     ops::Range,
     sync::atomic::{AtomicBool, Ordering},
@@ -14,17 +11,12 @@ use super::*;
 use crate::git::Wijziging;
 use crate::toegankelijk::{TAB_ERUIT, tab_eruit, veld_naam};
 
-/// Zo lang na het openen of het laatste vinkje schrijft Claude een voorstel. Zo is er tijd om het niet te doen.
 const WACHT: Duration = Duration::from_millis(800);
 
-/// Wat Claude met het bericht doet.
 enum Claude {
-    /// Claude Code staat niet op deze Mac.
     Ontbreekt,
     Uit,
-    /// Schrijft, of begint daar zo mee. Gaat dit aan, dan stopt hij.
     Schrijft(Arc<AtomicBool>),
-    /// Zijn voorstel staat in het veld.
     Klaar,
 }
 
@@ -32,23 +24,16 @@ pub(super) struct CommitView {
     branch: String,
     map: PathBuf,
     bestanden: Vec<Wijziging>,
-    /// De bestanden zijn gelezen, of dat mislukte.
     gelezen: bool,
-    /// De paden zonder vinkje: die gaan niet mee.
     uit: HashSet<String>,
     invoer: Entity<TextareaState>,
-    /// De naam en het mailadres voor git, zolang die niet ingesteld zijn.
     wie: Option<[Entity<InputState>; 2]>,
-    /// Het voorstel van Claude dat in het veld staat. Staat er iets anders, dan heb ik getypt.
     voorstel: String,
     claude: Claude,
-    /// Telt op bij elk voorstel: een ouder voorstel dat later binnenkomt telt niet meer.
     ronde: u32,
-    /// De lijst met bestanden is voor Tab één halte: de pijlen kiezen een regel, spatie zet het vinkje.
     focus: FocusHandle,
     regel: usize,
     greep: UniformListScrollHandle,
-    /// Wat de focus had voordat de commit view openging.
     terug: Option<FocusHandle>,
     _volg: Vec<Subscription>,
 }
@@ -58,12 +43,10 @@ impl CommitView {
         self.bestanden.iter().filter(|w| !self.uit.contains(&w.pad)).cloned().collect()
     }
 
-    /// De naam en het mailadres die ik invulde, als git ze nog niet kende.
     fn wie(&self, cx: &App) -> Option<[String; 2]> {
         self.wie.as_ref().map(|velden| velden.each_ref().map(|v| v.read(cx).value().trim().to_string()))
     }
 
-    /// Of alles er is voor een commit: een bestand, een bericht en wie ik ben.
     fn compleet(&self, cx: &App) -> bool {
         self.bestanden.iter().any(|w| !self.uit.contains(&w.pad))
             && !self.invoer.read(cx).value().trim().is_empty()
@@ -86,27 +69,23 @@ impl Drop for CommitView {
 }
 
 impl GitPaneel {
-    /// Opent de commit view van een branch. Claude schrijft een voorstel voor het bericht, tenzij dat uit staat.
     pub(super) fn open_commit(&mut self, naam: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(repo) = self.repo() else { return };
         let ongeboren = repo.ongeboren.as_ref().is_some_and(|(b, _)| *b == naam);
         let map = if ongeboren { Some(repo.top.clone()) } else { repo.branches.iter().find(|b| b.naam == naam).and_then(|b| b.map.clone()) };
         let Some(map) = map else { return };
         let invoer = cx.new(|cx| {
-            // het veld groeit mee met het bericht; Enter en ⌘Enter commit, Shift+Enter is een nieuwe regel
             let mut veld = TextareaState::new(window, cx).auto_grow(1, 5).submit_on_enter(true);
             veld.set_placeholder(taal::t("bericht", "message"), window, cx);
             veld.set_accessibility(veld_naam(taal::t("bericht", "message")));
             veld
         });
-        // eerst het menu dicht: wat daarvoor de focus had krijgt hem na de commit terug
         self.sluit_menu(window, cx);
         let terug = window.focused(cx);
         invoer.update(cx, |veld, cx| veld.focus(window, cx));
         let volg = cx.subscribe_in(&invoer, window, move |this, _, event, window, cx| {
             match event {
                 InputEvent::PressEnter { shift: false, .. } => this.bevestig(false, window, cx),
-                // de knoppen hangen af van wat er staat
                 InputEvent::Change => cx.notify(),
                 _ => {}
             }
@@ -160,7 +139,6 @@ impl GitPaneel {
         .detach();
     }
 
-    /// Leest wat er niet gecommit is in de map van de commit view. De vinkjes blijven zoals ze staan.
     pub(super) fn lees_bestanden(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = &self.commit else { return };
         let (map, invoer) = (view.map.clone(), view.invoer.clone());
@@ -182,7 +160,6 @@ impl GitPaneel {
         .detach();
     }
 
-    /// Sluit de commit view en geeft de focus terug aan wat hem had.
     pub(super) fn stop_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(focus) = self.commit.take().and_then(|mut v| v.terug.take()) {
             window.focus(&focus, cx);
@@ -202,7 +179,6 @@ impl GitPaneel {
         self.doe(Actie::Commit { push }, tak, window, cx);
     }
 
-    /// Wat er moet gebeuren voor een commit, of niets als er nog iets ontbreekt.
     pub(super) fn commit_taak(&mut self, cx: &mut Context<Self>) -> Option<Taak> {
         let view = self.commit.as_mut().filter(|v| v.compleet(cx))?;
         let bericht = view.invoer.read(cx).value().trim().to_string();
@@ -217,13 +193,11 @@ impl GitPaneel {
         }))
     }
 
-    /// Zet het vinkje van een bestand aan of uit. Het voorstel volgt de bestanden met een vinkje.
     fn wissel(&mut self, pad: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.commit.as_mut() else { return };
         if !view.uit.remove(pad) {
             view.uit.insert(pad.to_string());
         }
-        // typte ik zelf iets, of wilde ik geen voorstel, dan blijft het daarbij
         let volgt = matches!(view.claude, Claude::Schrijft(_) | Claude::Klaar) && view.invoer.read(cx).value() == view.voorstel;
         if volgt {
             self.stel_voor(window, cx);
@@ -231,7 +205,6 @@ impl GitPaneel {
         cx.notify();
     }
 
-    /// Laat Claude het bericht schrijven voor de bestanden met een vinkje. Wat ik zelf typ blijft staan.
     fn stel_voor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.commit.as_mut().filter(|v| !matches!(v.claude, Claude::Ontbreekt)) else { return };
         view.stop_claude();
@@ -241,7 +214,6 @@ impl GitPaneel {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(WACHT).await;
-            // de vinkjes van nu; is de lijst er nog niet, dan even later
             let gekozen = loop {
                 let nu = this.read_with(cx, |p, _| {
                     let view = p.commit.as_ref().filter(|v| v.invoer == invoer && v.ronde == ronde)?;
@@ -275,7 +247,6 @@ impl GitPaneel {
         .detach();
     }
 
-    /// Het kruisje bij Claude: hij stopt, en zijn voorstel gaat weg.
     fn zonder_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.commit.as_mut() else { return };
         view.stop_claude();
@@ -290,7 +261,6 @@ impl GitPaneel {
         cx.notify();
     }
 
-    /// De knop: Claude schrijft het bericht, ook als er al iets staat.
     fn met_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.commit.as_mut() {
             view.voorstel = view.invoer.read(cx).value().to_string();
@@ -298,7 +268,6 @@ impl GitPaneel {
         }
     }
 
-    /// Boven het veld: wat Claude met het bericht doet.
     fn claude_rij(&self, view: &CommitView, th: &Thema, cx: &mut Context<Self>) -> Option<Div> {
         let rij = div().flex().items_center().gap(px(t::GAP)).h(px(t::H_KNOP)).text_color(rgb(th.mute));
         let kruis = |cx: &mut Context<Self>| kruis(th, "zonder-claude").aria_label(taal::t("zonder Claude", "without Claude")).on_click(cx.listener(|p, _, window, cx| p.zonder_claude(window, cx)));
@@ -317,14 +286,12 @@ impl GitPaneel {
         }
     }
 
-    /// De commit view, zo breed als het paneel.
     pub(super) fn commit_vak(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let view = self.commit.as_ref()?;
         let repo = self.repo()?;
         let (aan, totaal) = (view.bestanden.iter().filter(|w| !view.uit.contains(&w.pad)).count(), view.bestanden.len());
         let woord = if totaal == 1 { taal::t("bestand", "file") } else { taal::t("bestanden", "files") };
         let teller = if aan == totaal { format!("{totaal} {woord}") } else { format!("{aan} {} {totaal} {woord}", taal::t("van", "of")) };
-        // push pas als er niets te halen is: anders weigert GitHub hem
         let push = repo.remote.is_some() && repo.branches.iter().find(|b| b.naam == view.branch).is_none_or(|b| b.origin.as_ref().is_none_or(|o| o.behind == 0));
         let kan = view.compleet(cx) && self.bezig.is_none();
 
@@ -341,7 +308,6 @@ impl GitPaneel {
             .child(div().flex_none().text_color(rgb(th.mute)).child(teller.clone()))
             .child(kruis(th, "commit-sluit").on_click(cx.listener(|p, _, window, cx| p.sluit_commit(window, cx))));
 
-        // alleen de regels die in beeld zijn: een nieuw project kan duizenden bestanden hebben
         let lijst = div()
             .id("commit-bestanden")
             .role(Role::ListBox)
@@ -425,7 +391,6 @@ impl GitPaneel {
             let aan = !view.uit.contains(&w.pad);
             let (map, naam) = w.pad.rsplit_once('/').unwrap_or(("", &w.pad));
             let pad = w.pad.clone();
-            // een nieuwe regel in een naam zou de rij oprekken
             let plat = |s: &str| s.replace(['\n', '\r'], "⏎");
             let rij = div()
                 .id(("bestand", i))
@@ -451,7 +416,6 @@ impl GitPaneel {
         bereik.filter_map(regel).collect()
     }
 
-    /// Voor de testhulp: opent de commit view van de branch van de map.
     #[cfg(feature = "schermafdruk")]
     pub fn test_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let hier = |r: &Arc<Repo>| r.branches.iter().find(|b| b.hier).map(|b| b.naam.clone()).or_else(|| r.ongeboren.as_ref().map(|(b, _)| b.clone()));
@@ -460,8 +424,6 @@ impl GitPaneel {
         }
     }
 
-    /// Voor de testhulp: "menu branch", "meer", "scrol px", "checkout branch", "push branch" en "bericht tekst". "teken"
-    /// verandert het venster een punt van maat, want een venster dat achter een ander ligt tekent anders niet.
     #[cfg(feature = "schermafdruk")]
     pub fn test_paneel(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (wat, rest) = stap.split_once(' ').unwrap_or((stap, ""));
@@ -487,7 +449,6 @@ impl GitPaneel {
     }
 }
 
-/// Het vinkje van een bestand: een vakje met een rand, met het vinkje erin als het bestand meegaat.
 fn vinkje(aan: bool, th: &Thema) -> Div {
     div()
         .flex()

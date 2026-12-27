@@ -1,7 +1,3 @@
-//! De iconen in de bestandsboom: GitLab voor bestanden en Catppuccin voor mappen, of die in één kleur.
-//! Welke, staat in de instellingen.
-//! De svg's en hun licenties staan in `iconen/gitlab`, `iconen/catppuccin` en `iconen/zwartwit`.
-
 use std::{collections::HashMap, path::Path, sync::{Arc, LazyLock}};
 
 use gpui_kit::*;
@@ -56,7 +52,6 @@ const ZWARTWIT: &[(&str, &[u8])] = zwartwit!(
     "docker", "git", "gitlab", "package", "prettier", "eslint",
 );
 
-/// Het zwartwitte icoon bij een GitLab-naam.
 fn zwartwit_naam(gitlab: &str, ext: &str) -> &'static str {
     match gitlab {
         "typescript" | "typescript-def" | "test-ts" => "typescript",
@@ -83,7 +78,6 @@ fn zwartwit_svg(naam: &str, th: &Thema) -> AnyElement {
     svg().data(bytes).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute)).into_any_element()
 }
 
-/// Het icoon van een map. Catppuccin heeft een donkere (mocha) en een lichte (latte) versie.
 pub fn map(open: bool, th: &Thema) -> AnyElement {
     if instellingen::zed() {
         return zwartwit_svg(if open { "folder_open" } else { "folder" }, th);
@@ -91,12 +85,10 @@ pub fn map(open: bool, th: &Thema) -> AnyElement {
     img(MAPPEN[open as usize + 2 * th.licht as usize].clone()).flex_none().size(px(t::ICOON)).into_any_element()
 }
 
-/// Het icoon van git, in dezelfde stijl als de bestanden.
 pub fn git(th: &Thema) -> AnyElement {
     bestand(Path::new(".gitignore"), th)
 }
 
-/// Het icoon van een bestand, naar zijn naam.
 pub fn bestand(pad: &Path, th: &Thema) -> AnyElement {
     let naam = pad.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let gitlab = soort(&naam);
@@ -109,7 +101,6 @@ pub fn bestand(pad: &Path, th: &Thema) -> AnyElement {
     }
 }
 
-/// De naam van het GitLab-icoon voor een bestandsnaam in kleine letters.
 fn soort(naam: &str) -> &'static str {
     let begint = |s: &str| naam.starts_with(s);
     let eindigt = |s: &str| naam.ends_with(s);

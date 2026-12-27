@@ -1,7 +1,3 @@
-//! Markdown, json en tekst bewerken: de editor van GPUI Kit, `opslaan` en ⌘S bewaren. Schrijft een sessie in het
-//! bestand terwijl ik het open heb, dan neemt de editor dat over, tenzij ik zelf iets wijzigde
-//! dat nog niet bewaard is; dan vraagt bewaren of ik wil overschrijven.
-
 use gpui_kit::{
     base::input::{Editor, EditorState, InputEditorStyle, InputEvent},
     *,
@@ -16,25 +12,18 @@ use crate::venster::naam;
 
 pub(super) struct Bewerk {
     editor: Entity<EditorState>,
-    /// De tab toont de editor, niet de opgemaakte tekst.
     pub(super) aan: bool,
-    /// Het bestand veranderde op schijf terwijl ik wijzigingen had.
     pub(super) buiten: bool,
-    /// Waarom bewaren niet lukte.
     pub(super) fout: Option<SharedString>,
     _volg: Subscription,
 }
 
-/// Een vraag over de tab met dit id.
 pub(super) enum Vraag {
-    /// Sluiten met wijzigingen die niet bewaard zijn.
     Sluiten(usize),
-    /// Bewaren terwijl het bestand op schijf veranderde.
     Buiten(usize),
 }
 
 impl Doc {
-    /// Of de editor iets anders zegt dan het bestand.
     pub(super) fn gewijzigd(&self, cx: &App) -> bool {
         self.bewerk.as_ref().is_some_and(|bewerk| Some(bewerk.editor.read(cx).value()) != self.tekst)
     }
@@ -63,7 +52,6 @@ impl Bewerk {
         dialoog::geef_focus(&self.editor.focus_handle(cx), window, cx);
     }
 
-    /// Zet `tekst` in de editor. De cursor en de plek blijven.
     pub(super) fn neem_over(&mut self, tekst: SharedString, window: &mut Window, cx: &mut App) {
         self.buiten = false;
         self.editor.update(cx, |editor, cx| {
@@ -79,11 +67,9 @@ impl Bewerk {
     }
 
     pub(super) fn toon(&self, soort: Soort, th: &Thema, window: &Window, cx: &mut App) -> AnyElement {
-        // Markdown staat even breed en in het midden als bij lezen.
         let opvulling = match soort {
             Soort::Markdown => {
                 let marge = ((window.viewport_size().width - px(super::markdown::BREED)) / 2.0).max(px(32.0));
-                // De editor zet zelf 6 px voor elke regel; zo staat de tekst waar hij bij lezen staat.
                 Edges { top: px(28.0), bottom: px(28.0), left: marge - px(6.0), right: marge }
             }
             _ => Edges { top: px(8.0), bottom: px(8.0), left: px(0.0), right: px(t::PAD) },
@@ -96,7 +82,6 @@ impl Bewerk {
     }
 }
 
-/// De kleuren van een editor in Jera.
 pub fn stijl(th: &Thema) -> InputEditorStyle {
     let kleur = |c: u32| -> Hsla { rgb(c).into() };
     InputEditorStyle {
@@ -112,13 +97,10 @@ pub fn stijl(th: &Thema) -> InputEditorStyle {
 }
 
 impl Documenten {
-    /// Wisselt de actieve tab tussen lezen en bewerken. Lezen toont wat in de editor staat, ook
-    /// als het nog niet bewaard is.
     pub(super) fn wissel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.actief;
         let Some(doc) = self.tabs.get_mut(index) else { return };
         let (id, soort) = (doc.id, doc.soort);
-        // Tekst heeft geen leesweergave. Wat niet gelezen is of alleen te lezen, heeft geen editor.
         if soort == Soort::Tekst || doc.tekst.is_none() {
             return;
         }
@@ -138,7 +120,6 @@ impl Documenten {
         cx.notify();
     }
 
-    /// Zet de tekst van de tab in een nieuwe editor.
     pub(super) fn begin(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.tabs.get_mut(index) else { return };
         let Some(tekst) = doc.tekst.clone() else { return };
@@ -149,9 +130,6 @@ impl Documenten {
         doc.bewerk = Some(bewerk);
     }
 
-    /// Bewaart de tab. Onwaar als dat niet lukte of eerst een vraag nodig is. Vlak voor het schrijven
-    /// leest Jera wat er op schijf staat: veranderde dat, dan komt de vraag, ook als `kijk` het nog
-    /// niet zag. Een bestand dat ik kan bewerken is klein, dus dit mag op de main thread.
     pub(super) fn bewaar(&mut self, index: usize, overschrijf: bool, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.tabs.get_mut(index) else { return true };
         let Some(bewerk) = &mut doc.bewerk else { return true };
@@ -171,7 +149,6 @@ impl Documenten {
         };
         bewerk.buiten = match zelfde {
             Ok(zelfde) => !zelfde,
-            // Weg: dan is er niets om te overschrijven.
             Err(fout) if fout.kind() == std::io::ErrorKind::NotFound => false,
             Err(fout) => {
                 bewerk.fout = Some(crate::bewerk::reden(&fout).into());
@@ -200,7 +177,6 @@ impl Documenten {
         true
     }
 
-    /// Typt `tekst` in de editor van de actieve tab, voor `schermafdruk`.
     #[cfg(feature = "schermafdruk")]
     pub(super) fn typ(&mut self, tekst: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(bewerk) = self.tabs.get(self.actief).and_then(|doc| doc.bewerk.as_ref()) {
@@ -208,7 +184,6 @@ impl Documenten {
         }
     }
 
-    /// Mijn wijzigingen weg; de tab leest het bestand opnieuw.
     fn gooi_weg(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(doc) = self.tabs.iter_mut().find(|doc| doc.id == id) {
             if let (Some(bewerk), Some(tekst)) = (&mut doc.bewerk, &doc.tekst) {
@@ -218,7 +193,6 @@ impl Documenten {
         self.lees(id, window, cx);
     }
 
-    /// Heeft een tab wijzigingen die niet bewaard zijn: toon die met de vraag of ik wil bewaren.
     pub(super) fn houd_tegen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.tabs.iter().position(|doc| doc.gewijzigd(cx)) else { return false };
         self.kies(index, window, cx);
@@ -229,7 +203,6 @@ impl Documenten {
         true
     }
 
-    /// De vraag, als Dialoog uit het design system. Een klik ernaast annuleert.
     pub(super) fn dialoog(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let (id, buiten) = match self.vraag {
             Some(Vraag::Sluiten(id)) => (id, false),
@@ -271,7 +244,6 @@ impl Documenten {
             this.vraag = None;
             cx.notify();
         }));
-        // Op schijf veranderd: dan gooit elk antwoord iets weg, en kies ik zelf.
         let begin = if buiten { Begin::Geen } else { Begin::Laatste };
         Some(Dialoog::new(kop, annuleer).knop(gewoon).knop(terug).knop(hoofd).begin(begin))
     }

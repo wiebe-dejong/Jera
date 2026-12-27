@@ -1,7 +1,3 @@
-//! De programma's van de gebruiker vinden. Een app uit Finder krijgt een kaal PATH, dus Jera vraagt
-//! het echte aan de eigen shell. En `/usr/bin/git` is zonder de Command Line Tools een nepprogramma
-//! dat bij elke aanroep het installatievenster van macOS opent; dat start Jera nooit.
-
 use std::{
     ffi::{CStr, OsStr},
     io::Read,
@@ -12,25 +8,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Waar programma's staan zolang de shell nog niet antwoordde, en ook als haar PATH ze mist.
 const VAST: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
-/// De echte git van Apple, met de Command Line Tools of met Xcode.
 const GIT_APPLE: [&str; 3] = [
     "/var/db/xcode_select_link/usr/bin/git",
     "/Library/Developer/CommandLineTools/usr/bin/git",
     "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
 ];
-/// Zo lang mag de shell erover doen; een rc-bestand kan ergens op wachten.
 const SHELL_WACHT: Duration = Duration::from_secs(10);
 
 static PATH: RwLock<Option<String>> = RwLock::new(None);
 
-/// De eigen shell van de gebruiker: `SHELL`, anders die van zijn account.
 pub fn shell() -> &'static Path {
     static SHELL: OnceLock<PathBuf> = OnceLock::new();
     SHELL.get_or_init(|| {
         let account = || {
-            // Veilig: het antwoord wordt gelezen voor een andere aanroep het kan overschrijven.
             unsafe {
                 let wie = libc::getpwuid(libc::getuid());
                 if wie.is_null() || (*wie).pw_shell.is_null() {
@@ -48,7 +39,6 @@ pub fn shell() -> &'static Path {
     })
 }
 
-/// Vraagt het PATH aan de shell. Kan seconden duren, dus nooit op de main thread.
 pub fn lees_path() {
     if let Some(path) = path_van(shell()) {
         *PATH.write().unwrap_or_else(|fout| fout.into_inner()) = Some(path);
@@ -58,7 +48,6 @@ pub fn lees_path() {
 }
 
 fn path_van(shell: &Path) -> Option<String> {
-    // Een rc-bestand kan zelf ook iets printen; het PATH staat tussen de twee merken.
     const MERK: &str = "__jera_path__";
     let mut kind = Command::new(shell)
         .args(["-ilc", &format!("echo {MERK}; /usr/bin/printenv PATH; echo {MERK}")])
@@ -78,12 +67,10 @@ fn path_van(shell: &Path) -> Option<String> {
         if begin.elapsed() > SHELL_WACHT {
             let _ = kind.kill();
             let _ = kind.wait();
-            // Een kind van de shell kan de uitvoer openhouden; daar wacht Jera niet op.
             return None;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Ook na een nette stop kan een achtergrondtaak uit een rc-bestand de uitvoer openhouden.
     while !lezer.is_finished() {
         if begin.elapsed() > SHELL_WACHT {
             return None;
@@ -95,7 +82,6 @@ fn path_van(shell: &Path) -> Option<String> {
     (!path.is_empty()).then(|| path.to_string())
 }
 
-/// Het PATH voor de programma's die Jera start, met de vaste plekken erachter.
 pub fn path() -> String {
     let gelezen = PATH.read().unwrap_or_else(|fout| fout.into_inner()).clone();
     let mut path = gelezen.or_else(|| std::env::var("PATH").ok()).unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
@@ -111,13 +97,11 @@ fn uitvoerbaar(pad: &Path) -> bool {
     std::fs::metadata(pad).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-/// Waar programma `naam` staat, of niets als het er niet is. Alleen kijken, er start niets.
 pub fn vind(naam: &str) -> Option<PathBuf> {
     if naam == "git" {
         return git_pad();
     }
     let eigen = match naam {
-        // Waar het installatiescript van Claude Code het neerzet, ook als het PATH dat nog niet kent.
         "claude" => vec![crate::thuis().join(".local/bin/claude"), crate::thuis().join(".claude/local/claude")],
         _ => Vec::new(),
     };
@@ -133,15 +117,12 @@ fn git_pad() -> Option<PathBuf> {
         .find(|pad| uitvoerbaar(pad))
 }
 
-/// Een aanroep van programma `naam` met het PATH van de gebruiker, zodat ook wat het zelf start
-/// (hooks, helpers) gevonden wordt. Is het er niet, dan mislukt het starten.
 pub fn commando(naam: &str) -> Command {
     let mut commando = Command::new(vind(naam).unwrap_or_else(|| Path::new("/niet-gevonden").join(naam)));
     commando.env("PATH", path());
     commando
 }
 
-/// `git`, zonder ooit het installatievenster van macOS te openen.
 pub fn git() -> Command {
     commando("git")
 }

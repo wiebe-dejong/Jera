@@ -1,8 +1,3 @@
-//! Het scherm Openen: bovenaan "open" en "clone repository", daaronder het zoekveld en de
-//! mappen die ik het laatst in Jera opende. Een nieuw project gaat via ⌘N.
-//! De recente mappen staan in `~/Library/Application Support/Jera/recent.json`,
-//! de repo's van GitHub komen uit `gh`. Klonen kan ook zonder `gh`, met een adres in het zoekveld.
-
 use std::{
     collections::HashMap,
     io::ErrorKind,
@@ -31,20 +26,14 @@ use crate::venster::naam;
 
 actions!(jera, [OpenProject, NieuwProject]);
 
-/// De regelhoogte van het invoerveld. Met een regelhoogte in verhouding tot de letter tekent
-/// het veld zijn tekst te laag.
 const REGEL: f32 = t::TEKST * t::REGEL;
-/// Een regel met de naam en klein het pad eronder.
 const H_REGEL: f32 = 42.0;
-/// De twee regels boven het zoekveld: "open" en "clone repository".
 const VAST: usize = 2;
-/// Zoveel mappen onthoudt Jera.
 const MAX_RECENT: usize = 30;
 
 pub enum OpenenEvent {
     Gekozen(PathBuf),
     AndereMap,
-    /// Draai dit commando in een terminal die zo heet.
     Terminal { naam: &'static str, commando: String },
     Sluit,
 }
@@ -61,20 +50,16 @@ enum Regel {
     Github,
     AndereMap,
     Map(PathBuf),
-    /// eigenaar/naam op GitHub.
     Repo(String),
-    /// Een adres dat in het zoekveld staat.
     Adres(Adres),
 }
 
-/// Een adres om te klonen, en de naam van de map die erbij hoort.
 #[derive(Clone, PartialEq, Debug)]
 struct Adres {
     url: String,
     naam: String,
 }
 
-/// Waarom de repo's van GitHub er niet zijn.
 #[derive(Clone, PartialEq, Debug)]
 enum GhFout {
     Ontbreekt,
@@ -85,20 +70,15 @@ enum GhFout {
 
 pub struct Openen {
     stand: Stand,
-    /// Het zoekveld, of het naamveld bij een nieuw project.
     veld: Entity<InputState>,
     recent: Vec<PathBuf>,
     repos: Vec<String>,
     github_fout: Option<GhFout>,
-    /// GitHub wordt nu gelezen.
     laadt: bool,
-    /// Per repo, adres of map hoe het openen gaat: `None` zolang het klonen bezig is, anders wat er misging.
     stand_van: HashMap<String, Option<String>>,
-    /// Wat er mis is met een nieuw project.
     fout: Option<String>,
     gekozen: usize,
     scroll: ScrollHandle,
-    /// Tab blijft in het scherm zolang het open is.
     focus: FocusHandle,
     _volg: Subscription,
 }
@@ -135,22 +115,18 @@ impl Openen {
         }
     }
 
-    /// Toont de recente mappen, of met `nieuw` het naamveld voor een nieuw project.
     pub fn toon(&mut self, nieuw: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.recent = lees_recent().into_iter().filter(|map| map.is_dir()).collect();
-        // Wat misging was de vorige keer; wat nog kloont blijft staan.
         self.stand_van.retain(|_, stand| stand.is_none());
         self.zet_stand(if nieuw { Stand::Nieuw } else { Stand::Recent }, window, cx);
     }
 
-    /// Zet de focus in het zoekveld.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.veld.update(cx, |veld, cx| veld.focus(window, cx));
     }
 
     fn zet_stand(&mut self, stand: Stand, window: &mut Window, cx: &mut Context<Self>) {
         self.stand = stand;
-        // Zonder recente mappen is "open" het eerste om te kiezen.
         self.gekozen = if stand == Stand::Recent && self.recent.is_empty() { 0 } else { VAST };
         self.fout = None;
         let plaats = match stand {
@@ -170,7 +146,6 @@ impl Openen {
         cx.notify();
     }
 
-    /// Toont de repo's uit de vorige keer en leest GitHub opnieuw.
     fn lees_github(&mut self, cx: &mut Context<Self>) {
         if let Some(gh) = GitHub::uit_cache() {
             self.repos = gh.repo_namen();
@@ -194,8 +169,6 @@ impl Openen {
         .detach();
     }
 
-    /// De regels die nu te zien zijn: de twee vaste, en de lijst met alleen de namen waar elk
-    /// woord uit het zoekveld in staat.
     fn regels(&self, cx: &App) -> Vec<Regel> {
         let veld = self.veld.read(cx).value();
         if self.stand != Stand::Nieuw && let Some(adres) = adres(&veld) {
@@ -232,7 +205,6 @@ impl Openen {
         }
     }
 
-    /// Kiest een recente map, of zegt in zijn regel waarom dat niet gaat.
     fn open_map(&mut self, map: PathBuf, cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let m = map.clone();
@@ -249,7 +221,6 @@ impl Openen {
         .detach();
     }
 
-    /// Vraagt waar het nieuwe project komt, maakt de map met `git init` en kiest hem.
     fn maak(&mut self, cx: &mut Context<Self>) {
         let naam = self.veld.read(cx).value().trim().to_string();
         self.fout = if naam.is_empty() {
@@ -281,8 +252,6 @@ impl Openen {
         .detach();
     }
 
-    /// Vraagt waar de repo komt, kloont hem in een map `naam` en kiest hem. Staat hij daar al, dan
-    /// opent hij die. `wat` is eigenaar/naam op GitHub, of met `adres` een heel adres.
     fn kloon(&mut self, wat: String, naam: String, adres: bool, cx: &mut Context<Self>) {
         if self.stand_van.get(&wat).is_some_and(Option::is_none) {
             return;
@@ -324,7 +293,6 @@ impl Openen {
         cx.notify();
     }
 
-    /// Eén regel: de naam, en klein het pad eronder.
     fn regel(&self, index: usize, aantal: usize, regel: &Regel, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let onder = |sleutel: &str, gewoon: String| match self.stand_van.get(sleutel) {
             Some(None) => t("klonen", "cloning").to_string(),
@@ -344,11 +312,9 @@ impl Openen {
             Regel::Map(_) | Regel::Repo(_) | Regel::Adres(_) => None,
         };
         let gekozen = index == self.gekozen;
-        // De focus blijft in het zoekveld: een schermlezer vindt de regels hier.
         let voor_lezer = |d: Stateful<Div>, naam: String| {
             d.role(Role::ListBoxOption).aria_label(naam).aria_selected(gekozen).aria_position_in_set(index + 1).aria_size_of_set(aantal)
         };
-        // In de lijst van GitHub is "clone repository" de actieve regel.
         let actief = matches!(regel, Regel::Github) && self.stand == Stand::Github;
         if let Some(icoon) = icoon {
             return voor_lezer(div().id(("regel", index)), titel.clone())
@@ -385,7 +351,6 @@ impl Openen {
             .into_any_element()
     }
 
-    /// Waarom de repo's van GitHub er niet zijn, met de knop die daar iets aan doet.
     fn gh_regel(&self, fout: GhFout, th: &Thema, cx: &mut Context<Self>) -> Div {
         let (tekst, woord): (SharedString, _) = match &fout {
             GhFout::Ontbreekt if programma::vind("brew").is_some() => (t("gh ontbreekt", "gh is missing").into(), t("Installeren", "Install")),
@@ -418,7 +383,6 @@ impl Openen {
             })))
     }
 
-    /// Het scherm zelf. Het venster hangt het onder de tab "+ map".
     pub fn vak(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let th = t::thema(window);
         let regels = self.regels(cx);
@@ -487,7 +451,6 @@ impl Openen {
                     "down" => this.verschuif(1, cx),
                     _ => return,
                 }
-                // Ook vanaf de knop: Enter opent de gekozen regel.
                 this.veld.update(cx, |veld, cx| veld.focus(window, cx));
                 cx.stop_propagation();
             }))
@@ -499,7 +462,6 @@ impl Openen {
             .into_any_element()
     }
 
-    /// Het vlak achter het scherm: een klik ernaast sluit het.
     pub fn achter(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("openen-achter")
@@ -511,7 +473,6 @@ impl Openen {
     }
 }
 
-/// Voor in de regel als het werk op de achtergrond omviel; het verslag staat in het logboek.
 fn mislukt() -> String {
     t("mislukt", "failed").into()
 }
@@ -520,20 +481,15 @@ fn recent_pad() -> PathBuf {
     crate::gegevens().join("recent.json")
 }
 
-/// De mappen die ik in Jera opende, de laatste eerst. Ook een map die er nu niet is: die kan op een
-/// schijf staan die straks weer aangesloten wordt.
 fn lees_recent() -> Vec<PathBuf> {
     let json = opslag::lees_json(&recent_pad());
     json.as_array().into_iter().flatten().filter_map(|pad| pad.as_str()).map(PathBuf::from).collect()
 }
 
-/// Of er al eens een map geopend is.
 pub fn eerder_geopend() -> bool {
     !lees_recent().is_empty()
 }
 
-/// Of Jera in `map` mag kijken. macOS kan de gebruiker hier om toestemming vragen, dus niet op de
-/// main thread.
 pub fn toegang(map: &Path) -> Result<(), String> {
     std::fs::read_dir(map).map(|_| ()).map_err(|fout| {
         logboek::noteer("openen", &format!("{map:?}: {fout}"));
@@ -545,7 +501,6 @@ pub fn toegang(map: &Path) -> Result<(), String> {
     })
 }
 
-/// Maakt de map van een nieuw project, met `git init`. Zonder git blijft het een gewone map.
 fn maak_project(map: &Path) -> Result<(), String> {
     std::fs::create_dir(map).map_err(|fout| {
         logboek::noteer("nieuw project", &fout.to_string());
@@ -560,12 +515,10 @@ fn maak_project(map: &Path) -> Result<(), String> {
         return Ok(());
     }
     voer_uit(programma::git().args(["init", "-q", "--"]).arg(map), "nieuw project").inspect_err(|_| {
-        // Zo kan het nog een keer met dezelfde naam; een map met iets erin blijft staan.
         let _ = std::fs::remove_dir(map);
     })
 }
 
-/// Kloont `wat` in `map`. Staat dezelfde repo daar al, dan is het ook goed.
 fn kloon_in(wat: &str, map: &Path, adres: bool) -> Result<(), String> {
     if map.exists() {
         let zelfde = origin(map).is_some_and(|url| url == wat || github_naam(&url).is_some_and(|naam| naam.eq_ignore_ascii_case(wat)));
@@ -575,7 +528,6 @@ fn kloon_in(wat: &str, map: &Path, adres: bool) -> Result<(), String> {
         return Err(t("git ontbreekt", "git is missing").into());
     }
     let mut commando = match adres {
-        // Na `--` is niets meer een vlag, en git volgt zelf ook alleen https en ssh.
         true => {
             let mut git = programma::git();
             git.args(["clone", "-q", "--", wat]).env("GIT_ALLOW_PROTOCOL", "https:ssh");
@@ -590,18 +542,14 @@ fn kloon_in(wat: &str, map: &Path, adres: bool) -> Result<(), String> {
     voer_uit(met_grens(&mut commando).arg(map), "klonen")
 }
 
-/// Zo lang mag een verbinding bij het klonen stilstaan, in seconden.
 const STILSTAND: &str = "120";
 
-/// Laat git ophouden als de verbinding stilstaat. Via de omgeving, want `gh` start git zelf.
 fn met_grens(commando: &mut Command) -> &mut Command {
     let eigen_ssh = std::env::var_os("GIT_SSH_COMMAND").is_some()
         || programma::git().args(["config", "core.sshCommand"]).stdin(Stdio::null()).output().is_ok_and(|uit| uit.status.success());
-    // Wie zelf een ssh-commando instelde, houdt dat.
     if !eigen_ssh {
         commando.env("GIT_SSH_COMMAND", "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4");
     }
-    // Hoogstens stil, niet traag: een server die een grote repo klaarzet stuurt af en toe een paar bytes.
     commando.envs([
         ("GIT_CONFIG_COUNT", "2"),
         ("GIT_CONFIG_KEY_0", "http.lowSpeedLimit"),
@@ -611,7 +559,6 @@ fn met_grens(commando: &mut Command) -> &mut Command {
     ])
 }
 
-/// Voert `commando` uit zonder dat het iets kan vragen, en geeft bij een fout wat er mis is.
 fn voer_uit(commando: &mut Command, onderdeel: &str) -> Result<(), String> {
     let uit = commando.env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C").stdin(Stdio::null()).output();
     let uit = uit.map_err(|fout| {
@@ -626,7 +573,6 @@ fn voer_uit(commando: &mut Command, onderdeel: &str) -> Result<(), String> {
     Err(wat_misging(&tekst))
 }
 
-/// Of een melding van git of gh zegt dat er geen verbinding is.
 fn geen_internet(tekst: &str) -> bool {
     let tekst = tekst.to_lowercase();
     ["error connecting to", "could not resolve host", "no such host", "failed to connect", "couldn't connect", "network is unreachable", "network is down", "timed out", "i/o timeout", "operation too slow", "timeout, server"]
@@ -634,7 +580,6 @@ fn geen_internet(tekst: &str) -> bool {
         .any(|deel| tekst.contains(deel))
 }
 
-/// De melding van git of gh in een paar woorden. Een onbekende melding komt er zelf te staan.
 fn wat_misging(tekst: &str) -> String {
     let klein = tekst.to_lowercase();
     let een_van = |delen: &[&str]| delen.iter().any(|deel| klein.contains(deel));
@@ -658,8 +603,6 @@ fn wat_misging(tekst: &str) -> String {
     zin.into()
 }
 
-/// Het adres in `tekst`, als dat er een is om te klonen: https, ssh of de korte vorm van ssh
-/// (`git@github.com:eigenaar/naam`). Van een pagina op GitHub blijft de repo over.
 fn adres(tekst: &str) -> Option<Adres> {
     let tekst = tekst.trim();
     if tekst.starts_with('-') || tekst.contains(|c: char| c.is_whitespace() || c.is_control()) {
@@ -686,7 +629,6 @@ fn adres(tekst: &str) -> Option<Adres> {
     (!naam.is_empty() && !naam.starts_with(['-', '.'])).then_some(Adres { url, naam })
 }
 
-/// Zet `map` bovenaan de recente mappen.
 pub fn onthoud(map: &Path) {
     let mut recent = lees_recent();
     recent.retain(|p| p != map);
@@ -698,7 +640,6 @@ pub fn onthoud(map: &Path) {
     }
 }
 
-/// Het pad met ~ voor de thuismap.
 fn tilde(map: &Path) -> String {
     let thuis = crate::thuis();
     match map.strip_prefix(&thuis) {
@@ -707,8 +648,6 @@ fn tilde(map: &Path) -> String {
     }
 }
 
-/// Opent de mapkeuze van macOS met `knop` als knop, en geeft de gekozen map. Een proef kan het
-/// venster van macOS niet bedienen: daar staat de map in `~/.proef/plek`.
 fn kies_plek(knop: &'static str, cx: &mut App) -> impl std::future::Future<Output = Option<PathBuf>> + use<> {
     #[cfg(feature = "schermafdruk")]
     let proef = std::fs::read_to_string(crate::thuis().join(".proef/plek")).ok();
@@ -723,13 +662,11 @@ fn kies_plek(knop: &'static str, cx: &mut App) -> impl std::future::Future<Outpu
     }
 }
 
-/// `gh`, met het PATH van de gebruiker.
 pub(crate) fn gh() -> Command {
     programma::commando("gh")
 }
 
 fn gh_er() -> bool {
-    // Voor een proef op een Mac die gh heeft.
     #[cfg(feature = "schermafdruk")]
     if crate::thuis().join(".proef/zonder-gh").exists() {
         return false;
@@ -737,33 +674,27 @@ fn gh_er() -> bool {
     programma::vind("gh").is_some()
 }
 
-/// De naam uit eigenaar/naam.
 fn repo_naam(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
 
-/// Het adres van de origin.
 fn origin(map: &Path) -> Option<String> {
     let uit = programma::git().arg("-C").arg(map).args(["config", "--get", "remote.origin.url"]).output().ok()?;
     Some(String::from_utf8_lossy(&uit.stdout).trim().to_string()).filter(|url| !url.is_empty())
 }
 
-/// eigenaar/naam uit een adres op GitHub.
 fn github_naam(url: &str) -> Option<&str> {
     let rest = url.split_once("github.com")?.1.trim_start_matches([':', '/']);
     let rest = rest.trim_end_matches('/');
     Some(rest.strip_suffix(".git").unwrap_or(rest))
 }
 
-/// Mijn account en organisaties op GitHub, met hun repo's.
 pub struct GitHub {
     login: String,
     orgs: Vec<String>,
-    /// eigenaar/naam en de laatste push, in seconden. Zonder de gearchiveerde.
     repos: Vec<(String, i64)>,
 }
 
-/// Wat er mis is als `gh` stopt met deze code en melding. Met code 4 vraagt gh om in te loggen.
 fn gh_fout(code: Option<i32>, tekst: &str) -> GhFout {
     if code == Some(4) || tekst.contains("gh auth login") || tekst.contains("HTTP 401") {
         GhFout::Uitgelogd
@@ -779,10 +710,8 @@ fn cache_pad() -> PathBuf {
 }
 
 impl GitHub {
-    /// Leest GitHub met `gh` en bewaart het voor de volgende keer.
     fn lees() -> Result<Self, GhFout> {
         if !gh_er() {
-            // Misschien is het er net bij gekomen.
             programma::lees_path();
             if !gh_er() {
                 return Err(GhFout::Ontbreekt);
@@ -834,15 +763,12 @@ impl GitHub {
         })
     }
 
-    /// De repo's, de laatst gepushte eerst.
     fn repo_namen(&self) -> Vec<String> {
         let mut repos = self.repos.clone();
         repos.sort_by_key(|repo| std::cmp::Reverse(repo.1));
         repos.into_iter().map(|(naam, _)| naam).collect()
     }
 
-    /// Waar een nieuwe repo kan komen: mijn account en mijn organisaties. De eigenaar met de
-    /// meeste repo's staat eerst.
     pub fn eigenaars() -> Vec<String> {
         let Some(gh) = Self::uit_cache().or_else(|| Self::lees().ok()) else { return Vec::new() };
         let mut eigenaars: Vec<String> = std::iter::once(gh.login.clone()).chain(gh.orgs.clone()).collect();
@@ -870,7 +796,6 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn klonen_houdt_op_bij_stilstand() {
-        // Zo leest git het zelf, ook als `gh` hem start.
         let uit = met_grens(programma::git().args(["config", "http.lowSpeedTime"])).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&uit.stdout).trim(), STILSTAND);
         for fout in ["error: RPC failed; curl 28 Operation too slow. Less than 1 bytes/sec", "Timeout, server example.com not responding."] {
@@ -932,7 +857,6 @@ mod tests {
         assert!(map.join("nieuw/.git").is_dir());
         assert_eq!(maak_project(&map.join("nieuw")).unwrap_err(), "bestaat al");
         assert_eq!(kloon_in("https://host.nl/a/nieuw", &map.join("nieuw"), true).unwrap_err(), "bestaat al");
-        // Een ander protocol weigert git zelf ook.
         assert!(kloon_in(&format!("file://{}", map.join("nieuw").display()), &map.join("kopie"), true).unwrap_err().contains("not allowed"));
         assert_eq!(toegang(&map.join("weg")).unwrap_err(), "map niet gevonden");
         use std::os::unix::fs::PermissionsExt;

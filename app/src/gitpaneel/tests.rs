@@ -1,6 +1,3 @@
-//! Tests van de graaf, met echte repo's.
-
-// geen `super::*`: dan komt `test` uit gpui mee
 use super::{Arc, BOCHT, Branch, Indeling, LIJN, PathBuf, RHMIN, RUIT, Repo, Staat, Tekening, Vorm, git, indeling::x, t, teken};
 use std::path::Path;
 
@@ -8,7 +5,6 @@ fn lees(map: &Path, diep: usize) -> Indeling {
     Indeling::new(Arc::new(git::Lezer::default().lees(map, diep).unwrap().unwrap()), &Staat::default())
 }
 
-/// Een git-commando op een vast moment, in minuten na de eerste commit: zo staan de commits in een vaste volgorde.
 fn g(map: &Path, minuut: i64, args: &[&str]) -> String {
     let datum = format!("@{} +0000", 1_700_000_000 + minuut * 60);
     let uit = crate::programma::git().env("GIT_AUTHOR_DATE", &datum).env("GIT_COMMITTER_DATE", &datum).arg("-C").arg(map).args(args).output().unwrap();
@@ -22,8 +18,6 @@ fn commit(map: &Path, minuut: i64, naam: &str) {
     g(map, minuut, &["commit", "-q", "-m", naam]);
 }
 
-/// Een repo met origin: staging (s0, s1, s2) op main, en tweestaps dat op s1 aftakt met één eigen commit.
-/// Met `merge` nam tweestaps staging daarna in zich op; met `dataveiligheid` staat er een lege branch op zijn eindpunt.
 fn proef(naam: &str, merge: bool, dataveiligheid: bool) -> PathBuf {
     let wortel = std::env::temp_dir().join(format!("jera-gitpaneel-{naam}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&wortel);
@@ -59,7 +53,6 @@ fn branch<'a>(repo: &'a Repo, naam: &str) -> &'a Branch {
     repo.branches.iter().find(|b| b.naam == naam).unwrap()
 }
 
-/// Tweestaps is een zijtakje van staging: van zijn aftakpunt tot zijn eindpunt, met alleen zijn eigen commit.
 fn zijtakje(naam: &str, merge: bool, dataveiligheid: bool) {
     let map = proef(naam, merge, dataveiligheid);
     let ind = lees(&map, git::DIEP);
@@ -75,17 +68,13 @@ fn zijtakje(naam: &str, merge: bool, dataveiligheid: bool) {
     assert_eq!(tak.basis.as_deref(), Some("staging"));
     assert_eq!(tak.mb.as_ref().unwrap().h, aftak);
     assert!(!door("tweestaps"));
-    // de rechte hoek vanaf staging, op het aftakpunt
     assert!(lijnen.contains(&&vec![(xs, y(&aftak)), (xt + LIJN / 2.0, y(&aftak))]));
-    // onder het eindpunt alleen de eigen commit, niets van staging
     let bolletjes = tek.boven.iter().filter(|v| matches!(v, Vorm::Bol { x, .. } if *x == xt)).count();
     assert_eq!(bolletjes, usize::from(merge));
-    // de merge van staging komt met een bocht op het eindpunt aan, met de ruit in het vierkant
     let bocht = lijnen.iter().any(|p| p[0] == (xs, yt + BOCHT) && p.last().is_some_and(|e| (e.0 - xt).abs() < 0.01 && (e.1 - yt).abs() < 0.01));
     let ruit = tek.boven.iter().any(|v| matches!(v, Vorm::Ruit { x, y, r, .. } if (*x, *y, *r) == (xt, yt, RUIT)));
     assert_eq!((bocht, ruit), (merge, merge));
     if dataveiligheid {
-        // de lege branch hangt aan het eindpunt van tweestaps
         assert_eq!(branch(&repo, "dataveiligheid").basis.as_deref(), Some("tweestaps"));
         assert!(lijnen.contains(&&vec![(xt, yt), (x(ind.lane["dataveiligheid"]) + LIJN / 2.0, yt)]));
     }
@@ -115,8 +104,6 @@ fn zijtakje_zonder_meer() {
 #[test]
 fn eerder_afgetakt_dan_zijn_basis_loopt_door() {
     let map = proef("eerder", false, false);
-    // combinatie takte op s0 af van staging, voordat tweestaps dat deed, en nam tweestaps daarna in zich op:
-    // tweestaps is zijn basis, maar op s0 bestond de lijn van tweestaps nog niet
     g(&map, 7, &["switch", "-q", "-c", "combinatie", "staging~2"]);
     commit(&map, 7, "c1");
     g(&map, 8, &["merge", "-q", "--no-ff", "-m", "Merge branch 'tweestaps' into combinatie", "tweestaps"]);
@@ -132,7 +119,6 @@ fn eerder_afgetakt_dan_zijn_basis_loopt_door() {
     let _ = std::fs::remove_dir_all(map.parent().unwrap());
 }
 
-/// Een repo met alleen main en een commit per dag: naar beneden scrollen tot de oudste, en dan verder lezen.
 #[test]
 fn scrollen_naar_het_verleden() {
     let map = std::env::temp_dir().join(format!("jera-gitpaneel-scroll-{}", std::process::id()));
@@ -153,25 +139,21 @@ fn scrollen_naar_het_verleden() {
     let boven = teken_op(&repo, 0.0);
     assert!(!boven.lees_verder);
     assert_eq!((boven.schuif, boven.vanaf), (0.0, 0.0));
-    // voorbij de onderkant scrollen stopt op de oudste rij, en vraagt om meer; de kop blijft staan
     let onder = teken_op(&repo, 1e6);
     assert!(onder.lees_verder);
     assert!(onder.schuif > 0.0 && onder.schuif < 1e6);
     assert_eq!(kop(&onder), kop(&boven));
 
-    // alles gelezen: verder te scrollen, en niets meer te lezen
     let repo = lees(&map, 80);
     assert!(!repo.repo.branches[0].meer);
     let eind = teken_op(&repo, 1e6);
     assert!(!eind.lees_verder);
     assert!(eind.schuif > onder.schuif);
-    // de oudste commit staat in beeld
     let laagste = eind.boven.iter().filter_map(|v| if let Vorm::Bol { y, .. } = v { Some(*y) } else { None }).fold(0.0, f32::max);
     assert!(laagste > hh - 3.0 * RHMIN && laagste < hh, "{laagste}");
     let _ = std::fs::remove_dir_all(&map);
 }
 
-/// Tweehonderd branches met lange namen: er staan er een paar, de rest komt met de knop, en elke knop is te raken.
 #[test]
 fn honderden_branches_met_lange_namen() {
     let map = std::env::temp_dir().join(format!("jera-gitpaneel-veel-{}", std::process::id()));
@@ -191,10 +173,8 @@ fn honderden_branches_met_lange_namen() {
     assert!(ind.l.len() <= 16, "{}", ind.l.len());
     assert_eq!(ind.verborgen, 201 - ind.l.len());
     assert!(ind.vanzelf() <= 560.0);
-    // de branch van de map en de hoofdbranch staan er altijd
     assert!(ind.lane.contains_key("main") && ind.lane.keys().any(|n| n.starts_with("feat/199-")));
 
-    // met alles open tekent hij alleen wat in beeld is
     let staat = Staat { alles: true, ..Staat::default() };
     let alles = Indeling::new(ind.repo.clone(), &staat);
     assert_eq!((alles.l.len(), alles.verborgen), (201, ind.verborgen));
@@ -206,7 +186,6 @@ fn honderden_branches_met_lange_namen() {
     let _ = std::fs::remove_dir_all(&map);
 }
 
-/// Steeds verder lezen houdt een keer op, en telt nooit terug naar nul.
 #[test]
 fn pijlen_door_de_graaf() {
     use super::{Doel, Klik, stap, volgorde};
@@ -221,7 +200,6 @@ fn pijlen_door_de_graaf() {
         doel(200.0, 16.0, false, None, Klik::Agents),
         doel(150.0, 16.0, false, None, Klik::Meer),
     ];
-    // de knoppen van links naar rechts, dan per lijn de naam en wat eronder staat; main staat er één keer in
     let rij = volgorde(&doelen);
     assert_eq!(rij, [6, 5, 3, 4, 2, 1]);
     let naar = |nu, toets| stap(&doelen, &rij, nu, toets);
@@ -237,7 +215,6 @@ fn dieper_lezen_houdt_op() {
     assert_eq!(stappen.last(), Some(&git::MEEST));
 }
 
-/// Hoe lang uitrekenen en tekenen duurt, voor een repo in `MEET`.
 #[test]
 #[ignore = "meting"]
 fn meet_tekenen() {

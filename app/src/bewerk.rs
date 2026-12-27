@@ -1,6 +1,3 @@
-//! Wat het menu in de bestandsboom met bestanden en mappen doet. Wat niet lukt, komt in het logboek
-//! en als melding in het venster; een naam die niet kan, staat bij het naamveld zelf.
-
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -9,13 +6,11 @@ use std::process::Command;
 use crate::taal::t;
 use crate::{logboek, melden};
 
-/// `wat` met `pad` lukte niet.
 fn mislukt(wat: &str, pad: &Path, reden: &str, fout: &str) {
     logboek::noteer("bestanden", &format!("{wat} {pad:?}: {fout}"));
     melden::meld(format!("{wat} {}: {reden}", crate::venster::naam(pad)));
 }
 
-/// Waarom iets op schijf niet lukte, kort genoeg voor naast een veld.
 pub fn reden(fout: &io::Error) -> &'static str {
     match fout.kind() {
         io::ErrorKind::PermissionDenied => t("geen rechten", "no permission"),
@@ -29,9 +24,7 @@ pub fn reden(fout: &io::Error) -> &'static str {
     }
 }
 
-/// Zet `pad` op het klembord van macOS, zoals Kopieer in Finder.
 pub fn kopieer(pad: &Path) {
-    // Het pad gaat als los argument mee, dus geen teken erin telt als script.
     let uit = Command::new("/usr/bin/osascript").args(["-l", "JavaScript", "-e", KOPIEER]).arg(pad).output();
     let fout = match uit {
         Ok(uit) if uit.status.success() => return,
@@ -48,12 +41,9 @@ const KOPIEER: &str = r#"function run(argv) {
     pb.writeObjects($(argv.map(p => $.NSURL.fileURLWithPath(p))));
 }"#;
 
-/// Kopieert `bronnen` naar `map`. Een naam die er al is, krijgt "kopie" erachter, zoals in Finder.
-/// Geeft de nieuwe paden.
 pub fn plak(bronnen: &[PathBuf], map: &Path) -> Vec<PathBuf> {
     let mut nieuw = Vec::new();
     for bron in bronnen {
-        // Een map in zichzelf kopiëren houdt niet op.
         if map.starts_with(bron) && bron.is_dir() {
             continue;
         }
@@ -67,16 +57,13 @@ pub fn plak(bronnen: &[PathBuf], map: &Path) -> Vec<PathBuf> {
             Ok(uit) => String::from_utf8_lossy(&uit.stderr).into_owned(),
             Err(fout) => fout.to_string(),
         };
-        // Van een map kan een deel wel gekopieerd zijn; dat blijft staan.
         let reden = if doel.exists() { t("niet alles gekopieerd", "not everything copied") } else { t("lukt niet", "failed") };
         mislukt(t("Kopiëren van", "Copying"), bron, reden, &fout);
     }
     nieuw
 }
 
-/// Verplaatst `bron` naar `map`. Een naam die er al is, krijgt "kopie" erachter. Geeft het nieuwe pad.
 pub fn verplaats(bron: &Path, map: &Path) -> Option<PathBuf> {
-    // Al in die map, of een map in zichzelf.
     if bron.parent() == Some(map) || map.starts_with(bron) {
         return None;
     }
@@ -90,7 +77,6 @@ pub fn verplaats(bron: &Path, map: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `pad` vanaf `root`, de hoofdmap van het project. De hoofdmap zelf is `.`.
 pub fn vanaf(pad: &Path, root: &Path) -> String {
     match pad.strip_prefix(root) {
         Ok(rest) if rest.as_os_str().is_empty() => ".".to_string(),
@@ -99,7 +85,6 @@ pub fn vanaf(pad: &Path, root: &Path) -> String {
     }
 }
 
-/// Verplaatst `pad` naar de prullenmand.
 pub fn prullenmand(pad: &Path) {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     let Some(tekst) = pad.to_str() else {
@@ -111,13 +96,11 @@ pub fn prullenmand(pad: &Path) {
     }
 }
 
-/// Geeft `pad` de naam `naam`. Geeft het nieuwe pad.
 pub fn hernoem(pad: &Path, naam: &str) -> Result<PathBuf, &'static str> {
     let nieuw = pad.with_file_name(geldig(naam)?);
     if nieuw == pad {
         return Ok(nieuw);
     }
-    // Alleen hoofdletters anders is op de meeste schijven hetzelfde bestand.
     let zelfde = |a: &std::fs::Metadata, b: &std::fs::Metadata| (a.dev(), a.ino()) == (b.dev(), b.ino());
     if let (Ok(oud), Ok(er)) = (pad.symlink_metadata(), nieuw.symlink_metadata()) {
         if !zelfde(&oud, &er) {
@@ -128,7 +111,6 @@ pub fn hernoem(pad: &Path, naam: &str) -> Result<PathBuf, &'static str> {
     Ok(nieuw)
 }
 
-/// Maakt een leeg bestand of een lege map `naam` in `map`. Geeft het nieuwe pad.
 pub fn maak(map: &Path, naam: &str, is_map: bool) -> Result<PathBuf, &'static str> {
     let nieuw = map.join(geldig(naam)?);
     let gemaakt = match is_map {
@@ -138,7 +120,6 @@ pub fn maak(map: &Path, naam: &str, is_map: bool) -> Result<PathBuf, &'static st
     gemaakt.map(|_| nieuw).map_err(|fout| niet_gelukt("maken", &fout))
 }
 
-/// Voor naast het naamveld; de hele fout staat in het logboek.
 fn niet_gelukt(wat: &str, fout: &io::Error) -> &'static str {
     logboek::noteer("bestanden", &format!("{wat}: {fout}"));
     reden(fout)
@@ -152,7 +133,6 @@ fn geldig(naam: &str) -> Result<&str, &'static str> {
     }
 }
 
-/// `naam` in `map`, of "naam kopie", "naam kopie 2", enzovoort als die er al is.
 fn vrije_naam(map: &Path, naam: &str) -> PathBuf {
     let (stam, ext) = match naam.rfind('.') {
         Some(i) if i > 0 => naam.split_at(i),
@@ -160,7 +140,6 @@ fn vrije_naam(map: &Path, naam: &str) -> PathBuf {
     };
     let mut kandidaat = map.join(naam);
     let mut n = 0;
-    // Ook een link naar iets wat weg is, houdt de naam bezet.
     while kandidaat.symlink_metadata().is_ok() {
         n += 1;
         let nummer = if n == 1 { String::new() } else { format!(" {n}") };
@@ -195,7 +174,6 @@ mod tests {
         assert_eq!(hernoem(&a.join("x"), "X"), Ok(a.join("X")));
         assert!(maak(&a, "y", false).is_err());
         assert_eq!(std::fs::read_to_string(a.join("y")).unwrap(), "y");
-        // Een kapotte link houdt zijn naam.
         std::os::unix::fs::symlink("weg", b.join("y")).unwrap();
         assert_ne!(verplaats(&a.join("y"), &b), Some(b.join("y")));
         assert_eq!(verplaats(&a.join("weg"), &b), None);

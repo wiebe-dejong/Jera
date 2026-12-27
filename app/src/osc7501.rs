@@ -1,28 +1,14 @@
-//! De statuscode OSC 7501: een programma in de terminal meldt zelf of het werkt, op mij wacht
-//! of klaar is. Claude Code, Codex, Antigravity en Gebo (een fork van OpenCode) sturen haar.
-//! De specificatie en de meting staan in `research/osc-7501.md`.
-
 use crate::status::Gelezen;
 
-/// Het antwoord op de vraag of de terminal de code kent. Zonder antwoord melden Claude Code
-/// en Antigravity niets.
 pub const ANTWOORD: &str = "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
 
-/// Wat een reeks zegt.
 #[derive(Debug, PartialEq)]
 pub enum Bericht {
-    /// Het programma vraagt of de terminal de code kent.
     Vraag,
-    /// De stand van de sessie. Leeg: het programma trekt zijn melding in.
     Stand(Option<Gelezen>),
-    /// Gebo werkt in dit gesprek, of wacht daarin op mij.
     Gesprek(String),
 }
 
-/// Leest wat tussen `OSC 7501 ;` en het einde staat: paren `sleutel=waarde` met een dubbele
-/// punt ertussen. Een melding met een `id` gaat over een onderdeel van de sessie, zoals een
-/// subagent, en telt niet mee voor de stand; bij Gebo is het id dat van het gesprek. Een onbekende
-/// stand telt ook niet.
 pub fn lees(tekst: &str) -> Option<Bericht> {
     if tekst.trim_start().starts_with('?') {
         return Some(Bericht::Vraag);
@@ -44,7 +30,6 @@ pub fn lees(tekst: &str) -> Option<Bericht> {
     let stand = match state? {
         "working" => Some(Gelezen::Bezig),
         "blocked" if kind == Some("question") => Some(Gelezen::Antwoord),
-        // Toestemming, inloggen, of zonder soort.
         "blocked" => Some(Gelezen::Toestemming),
         "idle" | "done" | "error" => Some(Gelezen::Klaar),
         "clear" => None,
@@ -55,24 +40,18 @@ pub fn lees(tekst: &str) -> Option<Bericht> {
 
 const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
-/// Hiermee begint een reeks, na ESC.
 const KOP: &[u8] = b"]7501;";
-/// Langer mag een reeks niet zijn; wat langer is, telt niet.
 const MAX: usize = 4096;
 
 #[derive(Clone, Copy, Default)]
 enum Staat {
     #[default]
     Buiten,
-    /// Na ESC: zoveel tekens van `KOP` kloppen al.
     Kop(usize),
     In,
-    /// In de reeks, na ESC: met een backslash erna is ze uit.
     InEsc,
 }
 
-/// Zoekt de reeksen in de uitvoer van een programma. De uitvoer komt in stukken; een reeks
-/// kan over twee stukken lopen.
 #[derive(Default)]
 pub struct Zoeker {
     staat: Staat,
@@ -80,7 +59,6 @@ pub struct Zoeker {
 }
 
 impl Zoeker {
-    /// Leest een stuk uitvoer en geeft elke hele reeks daarin aan `bij`.
     pub fn voer(&mut self, stuk: &[u8], mut bij: impl FnMut(Bericht)) {
         for &b in stuk {
             self.staat = match self.staat {
@@ -96,7 +74,6 @@ impl Zoeker {
                 }
                 Staat::In if b == BEL => self.meld(&mut bij),
                 Staat::InEsc if b == b'\\' => self.meld(&mut bij),
-                // De reeks werd niet afgemaakt en er begint een nieuwe.
                 Staat::InEsc if b == KOP[0] => Staat::Kop(1),
                 _ if b == ESC => Staat::Kop(0),
                 _ => Staat::Buiten,
@@ -124,7 +101,6 @@ mod tests {
         uit
     }
 
-    /// De reeksen die Claude Code 2.1.333, Codex 0.172.0 en Antigravity 1.5.20 stuurden.
     #[test]
     fn gemeten_reeksen() {
         let stand = |g| Bericht::Stand(Some(g));
@@ -150,7 +126,6 @@ mod tests {
         }
     }
 
-    /// Een subagent of een shell op de achtergrond heeft een eigen `id`: dat is niet de sessie.
     #[test]
     fn onderdeel_telt_niet() {
         let reeksen: [&[u8]; 2] = [
@@ -162,8 +137,6 @@ mod tests {
         assert_eq!(berichten(&[b"\x1b]7501;state=onbekend\x07"]), []);
     }
 
-    /// De reeksen die OpenCode 2.6.6 stuurde: één melding voor het geheel en een met `id` per
-    /// sessie in zijn tabs. Een subagent valt onder zijn sessie en krijgt geen eigen melding.
     #[test]
     fn opencode() {
         let stand = |g| Bericht::Stand(Some(g));
@@ -184,7 +157,6 @@ mod tests {
         }
     }
 
-    /// Een programma dat halverwege een reeks stopt, verstopt de volgende niet. Wat te lang is, telt niet.
     #[test]
     fn afgebroken_of_te_lang() {
         let klaar = [Bericht::Stand(Some(Gelezen::Klaar))];
@@ -193,7 +165,6 @@ mod tests {
         assert_eq!(berichten(&[&lang]), klaar);
     }
 
-    /// Tussen andere uitvoer, en in stukken geknipt op elke plek.
     #[test]
     fn in_stukken() {
         let uitvoer = b"tekst\x1b]0;\xe2\xa0\xb9 naam | map\x07\x1b[2K\x1b]7501;state=working:app=codex\x1b\\meer\x1b]7501;state=idle:app=codex\x1b\\";

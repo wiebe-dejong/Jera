@@ -1,6 +1,3 @@
-//! Waar Claude Code zijn bestanden bewaart, en welke processen van hem draaien. Het formaat staat niet
-//! in de documentatie; de metingen staan in `research/sessies.md` en `research/agents.md`.
-
 use std::{
     io::{BufRead, Read},
     os::unix::process::CommandExt,
@@ -12,26 +9,19 @@ use std::{
 
 use serde_json::Value;
 
-/// De variabele waarmee iemand de map van Claude Code verlegt.
 const VARIABELE: &str = "CLAUDE_CONFIG_DIR";
 
-/// Zo lang mag de shell erover doen; een rc-bestand kan ergens op wachten.
 const SHELL_WACHT: Duration = Duration::from_secs(10);
 
-/// Zo ver leest Jera in een gesprek naar de titel en de map. Een gesprek kan tientallen MB zijn.
 pub const KOP: u64 = 2 << 20;
 
-/// De verlegde map, als die er is.
 static VERLEGD: RwLock<Option<PathBuf>> = RwLock::new(None);
 
-/// `~/.claude`, of de map uit `CLAUDE_CONFIG_DIR`.
 pub fn map() -> PathBuf {
     let verlegd = VERLEGD.read().unwrap_or_else(|fout| fout.into_inner()).clone();
     verlegd.unwrap_or_else(|| crate::thuis().join(".claude"))
 }
 
-/// Zoekt uit of de map van Claude Code verlegd is. Een app uit Finder kent de variabelen van de shell
-/// niet, dus Jera vraagt het haar op de achtergrond. Tot het antwoord er is telt dat van de vorige keer.
 pub fn zoek_map() {
     static EEN_KEER: Once = Once::new();
     EEN_KEER.call_once(|| {
@@ -59,9 +49,7 @@ pub fn zoek_map() {
     });
 }
 
-/// Wat de eigen shell als map heeft. `None`: ze antwoordde niet binnen `wacht`; `Some(None)`: de gewone map.
 fn uit_shell(shell: &Path, wacht: Duration) -> Option<Option<PathBuf>> {
-    // Een rc-bestand kan zelf ook iets printen; de map staat tussen de twee merken.
     const MERK: &str = "__jera_claude__";
     let mut shell = Command::new(shell);
     shell
@@ -69,8 +57,6 @@ fn uit_shell(shell: &Path, wacht: Duration) -> Option<Option<PathBuf>> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    // Een eigen sessie, zoals `vraag_shell` in `klaar.rs`: zo stopt straks alles tegelijk.
-    // Veilig: `setsid` mag tussen fork en exec.
     unsafe {
         shell.pre_exec(|| {
             libc::setsid();
@@ -80,8 +66,6 @@ fn uit_shell(shell: &Path, wacht: Duration) -> Option<Option<PathBuf>> {
     let mut kind = shell.spawn().ok()?;
     let uitvoer = kind.stdout.take()?;
     let (stuur, ontvang) = mpsc::channel();
-    // Tot het tweede merk, niet tot het einde: een achtergrondtaak uit een rc-bestand kan de uitvoer
-    // openhouden.
     std::thread::spawn(move || {
         let (mut lezer, mut tekst) = (std::io::BufReader::new(uitvoer), Vec::new());
         while String::from_utf8_lossy(&tekst).matches(MERK).count() < 2 {
@@ -92,32 +76,25 @@ fn uit_shell(shell: &Path, wacht: Duration) -> Option<Option<PathBuf>> {
         let _ = stuur.send(String::from_utf8_lossy(&tekst).into_owned());
     });
     let tekst = ontvang.recv_timeout(wacht).ok();
-    // Veilig: `kind` is nog niet opgehaald, dus dit nummer is nog van zijn eigen groep.
     unsafe { libc::kill(-(kind.id() as i32), libc::SIGKILL) };
     let _ = kind.wait();
     let map = PathBuf::from(tekst?.split(MERK).nth(1)?.trim());
     Some(Some(map).filter(|map| map.is_absolute()))
 }
 
-/// De naam van de map onder `~/.claude/projects` voor `pad`: Claude Code zet een streepje
-/// voor elk ander teken dan een letter of cijfer. Dat is niet terug te rekenen.
 pub fn projectcode(pad: &Path) -> String {
     pad.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
-/// Het gesprek van sessie `id`, in welke projectmap het ook staat.
 pub fn gesprek(id: &str) -> Option<PathBuf> {
     let naam = format!("{id}.jsonl");
     std::fs::read_dir(map().join("projects")).ok()?.flatten().map(|d| d.path().join(&naam)).find(|p| p.is_file())
 }
 
-/// De map waarin sessie `id` liep: de eerste `cwd` in haar gesprek.
 pub fn map_van(id: &str) -> Option<PathBuf> {
     kop(&gesprek(id)?, false).0
 }
 
-/// De map en, met `titel`, de titel uit het begin van een gesprek. Een regel die geen JSON is, half
-/// geschreven is of een ander teken heeft, telt niet mee.
 pub fn kop(pad: &Path, met_titel: bool) -> (Option<PathBuf>, Option<String>) {
     let (mut map, mut titel) = (None, None);
     let Ok(bestand) = std::fs::File::open(pad) else { return (map, titel) };
@@ -130,7 +107,6 @@ pub fn kop(pad: &Path, met_titel: bool) -> (Option<PathBuf>, Option<String>) {
         }
         let tekst = String::from_utf8_lossy(&regel);
         let is_titel = met_titel && titel.is_none() && tekst.contains("\"ai-title\"");
-        // Alleen een regel waar het in kan staan als JSON lezen: de rest kan groot zijn.
         if !is_titel && !(map.is_none() && tekst.contains("\"cwd\"")) {
             continue;
         }
@@ -145,8 +121,6 @@ pub fn kop(pad: &Path, met_titel: bool) -> (Option<PathBuf>, Option<String>) {
     (map, titel)
 }
 
-/// De sessiebestanden in `~/.claude/sessions`: één per sessie die nu draait, in Jera of elders.
-/// Een kapot bestand en een bestand van een sessie die niet meer draait tellen niet mee.
 pub fn sessies() -> Vec<Value> {
     sessies_in(&map().join("sessions"))
 }
@@ -160,22 +134,16 @@ fn sessies_in(map: &Path) -> Vec<Value> {
         .filter_map(|pad| {
             let json: Value = serde_json::from_slice(&std::fs::read(&pad).ok()?).ok()?;
             let proces = proces(u32::try_from(json["pid"].as_u64()?).ok()?)?;
-            // Een sessie die crashte laat haar bestand staan. Kreeg een ander proces daarna haar pid,
-            // dan begon dat pas na de laatste keer dat het bestand geschreven is.
             let geschreven = std::fs::metadata(&pad).and_then(|m| m.modified()).ok()?;
             (proces.begon() <= geschreven + Duration::from_secs(1)).then_some(json)
         })
         .collect()
 }
 
-/// Een proces dat nu draait. Het pid en `start` samen zijn van één proces, ook als macOS het pid later
-/// opnieuw uitgeeft.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Proces {
     pub ouder: u32,
-    /// Wanneer het begon, in seconden en microseconden.
     pub start: (u64, u64),
-    /// Of het een terminal heeft.
     pub terminal: bool,
     pub naam: String,
 }
@@ -186,10 +154,8 @@ impl Proces {
     }
 }
 
-/// Het proces met dit pid, of niets als het niet draait of van een andere gebruiker is.
 pub fn proces(pid: u32) -> Option<Proces> {
     const MAAT: usize = std::mem::size_of::<libc::proc_bsdinfo>();
-    // Veilig: alleen getallen, en macOS vult hoogstens `MAAT` bytes.
     let info = unsafe {
         let mut info: libc::proc_bsdinfo = std::mem::zeroed();
         let gelezen = libc::proc_pidinfo(pid.try_into().ok()?, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), MAAT as i32);
@@ -238,11 +204,9 @@ mod tests {
             ("echo welkom; export CLAUDE_CONFIG_DIR='/x/mijn claude'", Some(Some("/x/mijn claude".into()))),
             ("unset CLAUDE_CONFIG_DIR", Some(None)),
             ("exit 1", None),
-            // Een achtergrondtaak die de uitvoer openhoudt, en een rc-bestand dat blijft wachten.
             ("sleep 60 & export CLAUDE_CONFIG_DIR=/x", Some(Some("/x".into()))),
             ("sleep 60", None),
         ] {
-            // Een shell met een eigen rc-bestand: `-ilc` en dan het commando.
             let shell = map.join("shell");
             std::fs::write(&shell, format!("#!/bin/sh\n{regel}\neval \"$2\"\n")).unwrap();
             std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();

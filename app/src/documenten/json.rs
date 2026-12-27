@@ -1,5 +1,3 @@
-//! Json als boom: een object of lijst klapt open en dicht, met ⌥ ook alles eronder.
-
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
 use gpui_kit::{prelude::FluentBuilder, *};
@@ -8,19 +6,14 @@ use serde_json::Value;
 use crate::thema::{self as t, Thema};
 use crate::venster::{PIJL_DICHT, PIJL_OPEN, pijl};
 
-/// Zo lang wordt een tekst in de boom hoogstens; de rest valt weg.
 const MAX_TEKENS: usize = 400;
-/// Heeft de buitenste laag hoogstens zoveel onderdelen, dan staan die bij het openen ook open.
 const OPEN_BIJ_START: usize = 20;
 
-/// Eén regel van de boom.
 struct Regel {
     diepte: usize,
     sleutel: Option<SharedString>,
-    /// De sleutel is een plek in een lijst.
     index: bool,
     waarde: SharedString,
-    /// Een object of lijst: waar het staat, als json pointer, en of het open is.
     tak: Option<(String, bool)>,
 }
 
@@ -28,7 +21,6 @@ pub struct Json {
     waarde: Value,
     open: HashSet<String>,
     regels: Arc<Vec<Regel>>,
-    /// De regel van het toetsenbord, te zien zolang ik dat gebruik.
     gekozen: usize,
     scroll: UniformListScrollHandle,
 }
@@ -45,7 +37,6 @@ impl Json {
         json
     }
 
-    /// Het bestand veranderde. Wat open stond, blijft open.
     pub fn vervang(&mut self, waarde: Value, cx: &mut Context<Self>) {
         self.waarde = waarde;
         self.bouw();
@@ -66,7 +57,6 @@ impl Json {
         self.scroll.0.borrow().base_handle.clone()
     }
 
-    /// De pijlen lopen door de boom: rechts opent een tak of gaat erin, links sluit hem of gaat eruit.
     pub fn toets(&mut self, toets: &Keystroke, cx: &mut Context<Self>) -> bool {
         let Some(regel) = self.regels.get(self.gekozen) else { return false };
         let (diepte, tak, alles) = (regel.diepte, regel.tak.clone(), toets.modifiers.alt);
@@ -96,7 +86,6 @@ impl Json {
         true
     }
 
-    /// Klapt de tak open of dicht. Met ⌥ ook alles eronder.
     fn klap(&mut self, pad: String, open: bool, alles: bool, cx: &mut Context<Self>) {
         if alles {
             let mut takken = Vec::new();
@@ -174,7 +163,6 @@ impl Json {
     }
 }
 
-/// De onderdelen van een object of lijst, met hun pointer.
 fn kinderen<'a>(waarde: &'a Value, pad: &str) -> Vec<(String, &'a Value)> {
     match waarde {
         Value::Object(map) => map.iter().map(|(k, w)| (format!("{pad}/{}", k.replace('~', "~0").replace('/', "~1")), w)).collect(),
@@ -205,7 +193,6 @@ fn voeg_toe(waarde: &Value, pad: &str, diepte: usize, open: &HashSet<String>, re
     }
 }
 
-/// Alle takken onder en met `waarde`.
 fn verzamel(waarde: &Value, pad: &str, takken: &mut Vec<String>) {
     if waarde.is_object() || waarde.is_array() {
         takken.push(pad.to_string());
@@ -215,7 +202,6 @@ fn verzamel(waarde: &Value, pad: &str, takken: &mut Vec<String>) {
     }
 }
 
-/// Een object of lijst, kort: {3} of [12].
 fn telling(waarde: &Value) -> SharedString {
     match waarde {
         Value::Object(map) => format!("{{{}}}", map.len()).into(),
@@ -224,7 +210,6 @@ fn telling(waarde: &Value) -> SharedString {
     }
 }
 
-/// Een tekst, getal, waar of onwaar, of null, zoals in json.
 fn blad(waarde: &Value) -> SharedString {
     let tekst = waarde.to_string();
     match tekst.char_indices().nth(MAX_TEKENS) {

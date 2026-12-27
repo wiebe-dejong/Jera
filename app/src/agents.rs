@@ -1,7 +1,3 @@
-//! De agents van een sessie: subagents en teamleden, uit `~/.claude/projects/<map>/<sessie-id>/subagents/`
-//! en `~/.claude/teams/<team>/config.json` van Claude Code. Het formaat staat niet in de
-//! documentatie; de meting staat in `research/agents.md`.
-
 use std::{
     collections::HashMap,
     io::{Read, Seek, SeekFrom},
@@ -13,8 +9,6 @@ use std::{
 use crate::claude;
 use crate::opslag::slot;
 
-/// De subagents die klaar zijn: hun `meta.json` met de tijd waarop die geschreven is. Een lange sessie
-/// heeft er honderden, en Jera kijkt twee keer per seconde.
 static KLAAR: Mutex<Option<HashMap<PathBuf, SystemTime>>> = Mutex::new(None);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -26,34 +20,23 @@ pub enum Stand {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Agent {
-    /// De naam van de agent, of zonder naam zijn omschrijving.
     pub tekst: String,
-    /// De omschrijving die de agent bij zijn start kreeg.
     pub opdracht: String,
-    /// Van een teamlid de plek van zijn kleur in `Thema::team`.
     pub kleur: Option<usize>,
     pub stand: Stand,
-    /// Van een agent die bezig is de laatste tool met zijn doel, zoals `Read agents.rs`.
     pub bezig_met: Option<String>,
 }
 
-/// De kleuren die Claude Code een teamlid geeft, in de volgorde van `Thema::team`.
 const KLEUREN: [&str; 8] = ["blue", "green", "yellow", "purple", "orange", "pink", "cyan", "red"];
 
-/// Zo ver van het eind lees ik in een gesprek naar de laatste regel.
 const STAART: u64 = 16 << 10;
 
-/// Zo ver van het eind lees ik in het gesprek van een agent die bezig is naar zijn laatste tool.
-/// Een regel met een tool die een bestand schrijft, kan lang zijn.
 const STAART_TOOL: u64 = 64 << 10;
 
-/// De agents van sessie `id` die in `cwd` is gestart, in de volgorde van starten: de subagents
-/// die bezig zijn en de teamleden die nog in hun team staan. Een subagent die klaar of gestopt is, valt weg.
 pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
     let claude = claude::map();
     let map = claude.join("projects").join(claude::projectcode(cwd)).join(id).join("subagents");
     let Ok(bestanden) = std::fs::read_dir(&map) else { return Vec::new() };
-    // Per team de namen die er nog in staan. Een sessie kan naast haar eigen team een ander team hebben.
     let mut teams: HashMap<String, Vec<String>> = HashMap::new();
     let mut uit: Vec<(SystemTime, Agent)> = Vec::new();
     for bestand in bestanden.flatten() {
@@ -69,11 +52,9 @@ pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
         let Ok(meta) = serde_json::from_str::<serde_json::Value>(&tekst) else { continue };
         let gesprek = map.join(format!("{stam}.jsonl"));
         let opdracht = meta["description"].as_str().unwrap_or_default().to_string();
-        // Ook een subagent kan een naam hebben. Een teamlid herken ik aan zijn team.
         let tekst = meta["name"].as_str().map_or_else(|| opdracht.clone(), str::to_string);
         let (kleur, stand) = match meta["teamName"].as_str() {
             Some(team) => {
-                // Een teamlid dat gestopt is, staat niet meer in het team.
                 let leden = teams.entry(team.to_string()).or_insert_with(|| leden(&claude, team));
                 if !leden.contains(&tekst) {
                     continue;
@@ -81,8 +62,6 @@ pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
                 (meta["color"].as_str().and_then(|k| KLEUREN.iter().position(|c| *c == k)), laatste(&gesprek))
             }
             None => {
-                // Een subagent kan zijn beurt afsluiten terwijl zijn eigen achtergrondtaak nog loopt.
-                // Klaar is hij pas met `finished`.
                 if meta["finished"].as_bool() == Some(true) {
                     if let Some(tijd) = geschreven {
                         slot(&KLAAR).get_or_insert_default().insert(pad, tijd);
@@ -96,7 +75,6 @@ pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
             }
         };
         let bezig_met = (stand == Stand::Bezig).then(|| tool(&staart(&gesprek, STAART_TOOL))).flatten();
-        // Het gesprek groeit alleen aan; `meta.json` schrijft Claude Code opnieuw als een agent klaar is.
         let start = std::fs::metadata(&gesprek).and_then(|m| m.created()).unwrap_or(SystemTime::UNIX_EPOCH);
         uit.push((start, Agent { tekst, opdracht, kleur, stand, bezig_met }));
     }
@@ -104,7 +82,6 @@ pub fn lees(id: &str, cwd: &Path) -> Vec<Agent> {
     uit.into_iter().map(|(_, agent)| agent).collect()
 }
 
-/// De namen in team `naam`, zonder `team-lead`.
 fn leden(claude: &Path, naam: &str) -> Vec<String> {
     let Ok(tekst) = std::fs::read_to_string(claude.join("teams").join(naam).join("config.json")) else {
         return Vec::new();
@@ -120,7 +97,6 @@ fn leden(claude: &Path, naam: &str) -> Vec<String> {
         .collect()
 }
 
-/// De laatste `lengte` bytes van het gesprek.
 fn staart(gesprek: &Path, lengte: u64) -> String {
     let Ok(mut bestand) = std::fs::File::open(gesprek) else { return String::new() };
     let totaal = bestand.metadata().map(|m| m.len()).unwrap_or(0);
@@ -130,8 +106,6 @@ fn staart(gesprek: &Path, lengte: u64) -> String {
     String::from_utf8_lossy(&staart).into_owned()
 }
 
-/// De stand uit de laatste regel van het gesprek. Een regel kan langer zijn dan wat ik lees,
-/// maar `type` en `stop_reason` staan aan het eind.
 fn laatste(gesprek: &Path) -> Stand {
     if !gesprek.exists() {
         return Stand::Bezig;
@@ -147,8 +121,6 @@ fn laatste(gesprek: &Path) -> Stand {
     }
 }
 
-/// De laatste tool in de staart van een gesprek, met zijn doel: `Read agents.rs`.
-/// Een regel die niet helemaal in de staart past, sla ik over.
 fn tool(staart: &str) -> Option<String> {
     staart.lines().rev().find_map(|regel| {
         let regel: serde_json::Value = serde_json::from_str(regel).ok()?;
@@ -205,7 +177,6 @@ mod tests {
 
     #[test]
     fn afgekapte_regel_en_onbekende_tool() {
-        // De eerste regel begint midden in, zoals aan het begin van een staart.
         let staart = concat!(
             r#"nt":[{"type":"tool_use","name":"Read","input":{"file_path":"x"}}]}}"#,
             "\n",

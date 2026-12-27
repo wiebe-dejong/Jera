@@ -1,19 +1,10 @@
-//! De eerste start: een lijst op de plek van de terminal met wat er nog ontbreekt, en per regel de
-//! knop die het oplost. De knop draait het echte commando in een terminal onder de lijst. Wie alles
-//! heeft, ziet de lijst nooit. Wat er is en wat niet, zoekt `klaar.rs` uit.
-
 use super::*;
 use crate::klaar::{self, Klaar, Stand as Er};
 
-/// Zo breed is de breedste knop van de lijst. In een smal venster kort de staat ervoor in.
 const B_KNOPPEN: f32 = 118.0;
-/// Zo vaak kijkt Jera of er iets te doen is.
 const TIK: Duration = Duration::from_millis(500);
-/// Zolang de lijst er staat, kijkt Jera zo vaak alles na.
 const NAKIJKEN: Duration = Duration::from_secs(5);
-/// En anders zo vaak of er een programma bij kwam of verdween, zonder iets te starten.
 const VLUCHTIG: Duration = Duration::from_secs(10);
-/// Ook dan soms alles: een programma kan ergens staan waar het PATH eerst niet kwam.
 const ALLES: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -24,12 +15,10 @@ pub(super) enum Stap {
 }
 
 impl Stap {
-    /// Wat er in de terminal draait.
     fn commando(self) -> &'static str {
         match self {
             Stap::Claude => klaar::INSTALLEER_CLAUDE,
             Stap::Login => "claude auth login",
-            // Opent het venster van macOS dat de Command Line Tools installeert.
             Stap::Git => "xcode-select --install",
         }
     }
@@ -43,33 +32,24 @@ impl Stap {
     }
 }
 
-/// De terminal onder de lijst.
 struct Hulp {
     stap: Stap,
     terminal: Entity<TerminalView>,
-    /// Het commando is klaar; de uitvoer blijft staan zolang de stap niet gelukt is.
     af: bool,
-    /// Daarna is nagekeken of het lukte.
     nagekeken: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Start {
-    /// Leeg tot Jera voor het eerst gekeken heeft.
     klaar: Option<Klaar>,
     hulp: Option<Hulp>,
-    /// Kijk nu alles na.
     nu: bool,
-    /// De lijst stond er: dan blijft ze tot er een project open is.
     gezien: bool,
-    /// macOS is gevraagd om git te installeren.
     git_gevraagd: bool,
-    /// Openen wacht tot Jera weet of er iets ontbreekt.
     openen_straks: bool,
 }
 
 impl Jera {
-    /// Kijkt op de achtergrond wat er is, en opnieuw zolang er iets ontbreekt.
     pub(super) fn volg_start(window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let mut er = Vec::new();
@@ -87,7 +67,6 @@ impl Jera {
                     vluchtig = Instant::now();
                     kijk = cx.background_executor().spawn(async { klaar::vluchtig() }).await != er;
                 }
-                // Een installatie die loopt, is halverwege nog niet klaar.
                 if kijk && !bezig {
                     let klaar;
                     (klaar, er) = cx.background_executor().spawn(async move { (klaar::lees(vorig), klaar::vluchtig()) }).await;
@@ -102,20 +81,17 @@ impl Jera {
         .detach();
     }
 
-    /// Of Openen nog even wacht: bij de allereerste start hoort eerst de lijst, als er iets ontbreekt.
     pub(super) fn wacht_met_openen(&mut self) -> bool {
         let wacht = self.start.klaar.is_none() && !self.start.openen_straks && !crate::openen::eerder_geopend();
         self.start.openen_straks = wacht;
         wacht
     }
 
-    /// Of deze sessie niet kon starten omdat Claude Code er niet is.
     pub(super) fn wacht_op_claude(&self, sessie: &Sessie) -> bool {
         let ontbreekt = self.start.klaar.is_some_and(|klaar| klaar.claude == Er::Ontbreekt);
         ontbreekt && sessie.soort == Soort::Claude && sessie.laptop.is_none() && !sessie.opgestart
     }
 
-    /// Of de lijst op de plek van de terminal staat.
     pub(super) fn toont_lijst(&self) -> bool {
         let Some(klaar) = self.start.klaar else { return false };
         match self.tabs.get(self.actief).and_then(|tab| tab.sessies.get(tab.gekozen)) {
@@ -138,7 +114,6 @@ impl Jera {
             self.start.hulp = None;
         }
         let nagekeken = self.start.hulp.as_mut().filter(|hulp| hulp.af && !hulp.nagekeken).map(|hulp| hulp.nagekeken = true).is_some();
-        // Wat op Claude Code wachtte, start nu.
         for (id, map, commando) in &wachten {
             let terminal = Self::maak_terminal(*id, map.clone(), commando, cx);
             if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == *id) {
@@ -159,7 +134,6 @@ impl Jera {
         }
     }
 
-    /// Voor de testhulp: wat Jera nu weet, in woorden, met de status van elke sessie en of de stopvraag er staat.
     #[cfg(feature = "schermafdruk")]
     pub(super) fn test_staat(&self) -> String {
         let klaar = self.start.klaar.map(|k| format!("claude={:?} login={:?} git={:?}", k.claude, k.login, k.git));
@@ -180,12 +154,10 @@ impl Jera {
         )
     }
 
-    /// De terminal onder de lijst, als die er staat.
     pub(super) fn hulp_terminal(&self) -> Option<&Entity<TerminalView>> {
         self.start.hulp.as_ref().filter(|_| self.toont_lijst()).map(|hulp| &hulp.terminal)
     }
 
-    /// Draait het commando van `stap` in de terminal onder de lijst.
     pub(super) fn doe_stap(&mut self, stap: Stap, window: &mut Window, cx: &mut Context<Self>) {
         if self.start.hulp.as_ref().is_some_and(|hulp| !hulp.af) {
             return;
@@ -197,13 +169,11 @@ impl Jera {
         cx.subscribe(&terminal, |this, terminal, event, cx| {
             let Some(hulp) = this.start.hulp.as_mut().filter(|hulp| hulp.terminal == terminal) else { return };
             match event {
-                // Met `opnieuw` onder de uitvoer.
                 TerminalEvent::Gestart => (hulp.af, hulp.nagekeken) = (false, false),
                 TerminalEvent::Einde => {
                     hulp.af = true;
                     this.start.nu = true;
                 }
-                // Met `sluiten` onder de uitvoer. Anders blijft die staan tot de stap gelukt is.
                 TerminalEvent::Gestopt if terminal.read(cx).blijft() => this.sluit_hulp(cx),
                 _ => return,
             }
@@ -211,7 +181,6 @@ impl Jera {
         })
         .detach();
         self.start.git_gevraagd |= stap == Stap::Git;
-        // Startte de terminal niet, dan is het meteen af.
         let af = terminal.read(cx).pid.is_none();
         self.start.nu |= af;
         self.start.hulp = Some(Hulp { stap, terminal, af, nagekeken: false });
@@ -227,7 +196,6 @@ impl Jera {
         cx.notify();
     }
 
-    /// De lijst, met eronder de terminal van de knop die ik het laatst koos.
     pub(super) fn eerste_start(&self, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
         let klaar = self.start.klaar.filter(|_| self.toont_lijst())?;
         let hulp = self.start.hulp.as_ref();
@@ -327,8 +295,6 @@ impl Jera {
     }
 }
 
-/// Een regel van de lijst: het icoon en het woord van de staat achter de naam, daarna de knoppen.
-/// Passen de knoppen er in een smal venster niet naast elkaar, dan komen ze onder elkaar.
 fn regel(naam: &'static str, beeld: Status, staat: SharedString, knoppen: Vec<AnyElement>, th: &Thema) -> Stateful<Div> {
     let vak = || div().flex().flex_none().items_center().h(px(t::H_RIJ));
     div()

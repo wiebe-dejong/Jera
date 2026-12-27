@@ -1,8 +1,3 @@
-//! Jera: Claude Code-sessies draaien en overzien.
-//!
-//! Gebruik: cargo run -- [map ...]. De tabs en sessies van de vorige keer komen terug.
-//! Elke map krijgt een Claude-sessie als er nog geen terugkwam; is er niets, dan staat Openen open.
-
 extern crate gpui_kit as gpui;
 
 mod agents;
@@ -52,18 +47,14 @@ use gpui_kit::*;
 
 use venster::Jera;
 
-/// De thuismap: `HOME`, anders die van het account.
 pub fn thuis() -> PathBuf {
     std::env::home_dir().filter(|map| map.is_absolute()).unwrap_or_else(|| PathBuf::from("/var/empty"))
 }
 
-/// De map uit `JERA_GEGEVENS`: om een build naast de gewone Jera te proberen. Jera bewaart dan alles
-/// daar en werkt zichzelf niet bij. Een relatief pad telt niet, want een sessie heeft een andere map.
 pub fn proefmap() -> Option<PathBuf> {
     std::env::var_os("JERA_GEGEVENS").map(PathBuf::from).filter(|map| map.is_absolute())
 }
 
-/// Waar Jera zijn gegevens bewaart. Een debug-build is de test-Jera en heeft een eigen map.
 pub fn gegevens() -> PathBuf {
     if let Some(map) = proefmap() {
         return map;
@@ -81,28 +72,22 @@ const LETTERS: [&[u8]; 5] = [
 ];
 
 fn main() {
-    // `--version` noemt de versie. De updater vraagt die aan een nieuwe build voor hij hem neerzet.
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("{}", update::versie());
         return;
     }
 
-    // Een onbruikbare `JERA_GEGEVENS` mag niet stil bij de echte gegevens uitkomen.
     if std::env::var_os("JERA_GEGEVENS").is_some() && proefmap().is_none() {
         eprintln!("JERA_GEGEVENS must be an absolute path.");
         std::process::exit(2);
     }
-    // `--gegevens` noemt de map waar deze build zijn gegevens bewaart, en of hij zichzelf bijwerkt.
     if std::env::args().nth(1).as_deref() == Some("--gegevens") {
         println!("{}\nupdater: {}", gegevens().display(), if update::aan() { "aan" } else { "uit" });
         return;
     }
 
-    // Start Jera vanuit een Claude-sessie, dan erven de sessies de kenmerken van die sessie,
-    // en bewaart Claude Code hun gesprek niet.
     for (naam, _) in std::env::vars() {
         if naam == "CLAUDECODE" || naam.starts_with("CLAUDE_CODE_") {
-            // Veilig: er draait nog geen andere thread.
             unsafe { std::env::remove_var(naam) };
         }
     }
@@ -112,7 +97,6 @@ fn main() {
         .map(|map| std::path::absolute(&map).unwrap_or(map.into()))
         .collect();
 
-    // JERA_SVG=pad: schrijf het git-paneel van de eerste map als SVG, zonder venster
     #[cfg(feature = "schermafdruk")]
     if let Ok(uit) = std::env::var("JERA_SVG") {
         let licht = std::env::var("JERA_THEMA").as_deref() == Ok("licht");
@@ -125,7 +109,6 @@ fn main() {
     }
 
     crash::vang();
-    // Voor de updater: die telt een start en plaatst een versie, en dat doet een tweede Jera niet.
     let enkel = match enkel::neem(&gegevens(), &mappen) {
         enkel::Start::Eerste(enkel) => enkel,
         enkel::Start::Overgenomen => return,
@@ -135,7 +118,6 @@ fn main() {
             std::process::exit(1);
         }
     };
-    // Het slot blijft van deze Jera tot hij stopt.
     let (_slot, luister) = (enkel.slot, enkel.luister);
     update::bij_start();
     let gestopt = crash::begin();
@@ -144,10 +126,8 @@ fn main() {
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
-        // Eerst de toetsen: het menu toont ze.
         documenten::init(cx);
         instellingen::init(cx);
-        // Zonder deze letter tekent macOS met een andere.
         if let Err(fout) = cx.text_system().add_fonts(LETTERS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect()) {
             logboek::noteer("start", &format!("letters: {fout}"));
         }
@@ -159,7 +139,6 @@ fn main() {
 
         #[allow(unused_mut)]
         let mut maat = size(px(1280.0), px(800.0));
-        // JERA_START=900x700 opent het venster op die maat.
         #[cfg(feature = "schermafdruk")]
         if let Some((w, h)) = std::env::var("JERA_START").ok().and_then(|m| {
             let (w, h) = m.split_once('x')?;
@@ -179,7 +158,6 @@ fn main() {
             ..Default::default()
         };
         let geopend = gpui_kit::open_window(options, cx, |window, cx| {
-            // Wat in Documenten niet bewaard is, vraagt Jera ook als dit venster dichtgaat.
             window.on_window_should_close(cx, |_, cx| !documenten::houd_tegen(cx));
             let jera = cx.new(|cx| {
                 dock_icoon(window);
@@ -203,7 +181,6 @@ fn main() {
                 testhulp::start(window, cx);
                 #[cfg(feature = "schermafdruk")]
                 meet::start(window, cx);
-                // JERA_DOC=pad|pad opent die bestanden bij de start in Documenten.
                 #[cfg(feature = "schermafdruk")]
                 if let Ok(paden) = std::env::var("JERA_DOC") {
                     cx.defer(move |cx| {
@@ -227,7 +204,6 @@ fn main() {
         #[cfg(feature = "schermafdruk")]
         crash::proef(cx);
         update::venster_open(cx);
-        // Jera stopt als het hoofdvenster dichtgaat, niet als Documenten dichtgaat.
         cx.on_window_closed(move |cx, venster| {
             if venster == hoofd.window_id() {
                 cx.quit();
@@ -238,7 +214,6 @@ fn main() {
     });
 }
 
-/// Haalt Jera naar voren. Een proef die beelden maakt of meet, haalt niemand uit zijn werk.
 pub fn naar_voren(cx: &App) {
     #[cfg(feature = "schermafdruk")]
     if std::env::var_os("JERA_SHOT").is_some() || meet::aan() {
@@ -247,7 +222,6 @@ pub fn naar_voren(cx: &App) {
     cx.activate(true);
 }
 
-/// Het icoon in het Dock, donker of licht zoals macOS.
 fn dock_icoon(window: &Window) {
     use objc2::{AllocAnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSImage};
@@ -258,11 +232,9 @@ fn dock_icoon(window: &Window) {
     };
     let Some(mtm) = MainThreadMarker::new() else { return };
     let Some(beeld) = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png)) else { return };
-    // Veilig: een geldig NSImage, op de main thread.
     unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&beeld)) };
 }
 
-/// Zet op het Dock-icoon hoeveel sessies op mij wachten.
 pub fn dock_getal(wachten: usize) {
     use objc2_foundation::NSString;
     let Some(mtm) = objc2::MainThreadMarker::new() else { return };
@@ -270,7 +242,6 @@ pub fn dock_getal(wachten: usize) {
     objc2_app_kit::NSApplication::sharedApplication(mtm).dockTile().setBadgeLabel(tekst.as_deref());
 }
 
-/// Bij nul staat er niets. Op de test-Jera staat altijd `test`.
 fn dock_tekst(wachten: usize, test: bool) -> Option<String> {
     match (wachten, test) {
         (0, false) => None,

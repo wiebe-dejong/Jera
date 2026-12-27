@@ -1,6 +1,3 @@
-//! Wat Jera steeds opnieuw leest: de status van de sessies, de poorten en de plaatjes van browsers.
-//! Sta ik in een andere app, dan leest Jera minder vaak; kom ik terug, dan leest ze meteen.
-
 use std::sync::{
     Mutex,
     atomic::{AtomicU32, Ordering},
@@ -11,23 +8,18 @@ use crate::crash;
 use crate::meldingen::{self, Sein, Volger, Zicht};
 use crate::opslag::slot;
 
-/// Zo vaak leest Jera de status als ze niet vooraan staat.
 const STATUS_ACHTER: Duration = Duration::from_secs(1);
-/// Zo vaak leest Jera de poorten zolang de lade dicht is, en als ze niet vooraan staat.
 const POORTEN_DICHT: Duration = Duration::from_secs(4);
 const POORTEN_ACHTER: Duration = Duration::from_secs(15);
 
-/// Het boogje van bezig draait in zoveel stappen rond, in 1,1 s. Elke stap tekent het venster opnieuw.
 const STAPPEN: u32 = 12;
 const STAP_ELKE: Duration = Duration::from_millis(1100 / STAPPEN as u64);
 static STAP: AtomicU32 = AtomicU32::new(0);
 
-/// De stand van het boogje van bezig. Alle boogjes draaien gelijk, zodat één stap ze samen tekent.
 pub(super) fn draai() -> Transformation {
     Transformation::rotate(percentage((STAP.load(Ordering::Relaxed) % STAPPEN) as f32 / STAPPEN as f32))
 }
 
-/// Maakt een lus wakker die anders zou wachten tot het weer tijd is.
 type Wekker = flume::Receiver<()>;
 
 static WEKKERS: Mutex<Vec<flume::Sender<()>>> = Mutex::new(Vec::new());
@@ -38,10 +30,8 @@ fn wekker() -> Wekker {
     wekker
 }
 
-/// Laat Jera alles meteen opnieuw lezen.
 pub(super) fn wek() {
     for stuur in slot(&WEKKERS).iter() {
-        // Vol: die lus wordt al wakker.
         let _ = stuur.try_send(());
     }
 }
@@ -50,11 +40,9 @@ async fn wacht(wekker: &Wekker, duur: Duration, cx: &AsyncWindowContext) {
     let _ = wekker.recv_async().with_timeout(duur, cx.background_executor()).await;
 }
 
-/// Wat een teststap zegt over vooraan staan, in plaats van macOS.
 #[cfg(feature = "schermafdruk")]
 pub(super) static TEST_VOORAAN: Mutex<Option<bool>> = Mutex::new(None);
 
-/// Staat Jera vooraan, met dit venster of met Documenten.
 fn vooraan(cx: &App) -> bool {
     #[cfg(feature = "schermafdruk")]
     if let Some(vooraan) = *slot(&TEST_VOORAAN) {
@@ -63,17 +51,13 @@ fn vooraan(cx: &App) -> bool {
     cx.active_window().is_some()
 }
 
-/// Het beslissen over meldingen, een voor heel Jera.
 #[derive(Default)]
 struct Meldingen(Volger);
 
 impl Global for Meldingen {}
 
 impl Jera {
-    /// Leest de status van de sessies, steeds opnieuw. De bestanden leest Jera op de
-    /// achtergrond; alleen de uitkomst komt op de main thread.
     pub fn volg(window: &mut Window, cx: &mut Context<Self>) {
-        // Alleen als er een boogje te zien is; anders wacht de lus die draait.
         let (draait, draaien) = flume::bounded(1);
         let wekt = wekker();
         cx.spawn_in(window, async move |this, cx| {
@@ -117,11 +101,9 @@ impl Jera {
         Self::volg_laptop(cx);
     }
 
-    /// Is er nu een boogje van bezig te zien: in een tab, of in de sessielijst van de actieve tab.
     fn draait(&self, window: &Window, cx: &App) -> bool {
         let actief = self.tabs.get(self.actief).filter(|_| self.stand == Stand::Sessies);
         let sessies = || actief.into_iter().flat_map(|tab| &tab.sessies);
-        // Een opname voor de film gaat ook door als het venster achter een ander ligt.
         #[cfg(feature = "schermafdruk")]
         let filmt = crate::testhulp::filmt();
         #[cfg(not(feature = "schermafdruk"))]
@@ -134,14 +116,12 @@ impl Jera {
                 || sessies().any(|s| s.status == Status::Bezig || s.agents.iter().any(|a| a.stand == agents::Stand::Bezig)))
     }
 
-    /// Zet het boogje van bezig steeds een stap verder, zolang er een te zien is.
     fn volg_boogje(draaien: Wekker, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             while draaien.recv_async().await.is_ok() {
                 loop {
                     let draait = this.update_in(cx, |this, window, cx| {
                         let draait = this.draait(window, cx);
-                        // Even snel rond, maar met grotere stappen als ik in een andere app zit.
                         let stappen = if vooraan(cx) { 1 } else { 2 };
                         if draait {
                             STAP.fetch_add(stappen, Ordering::Relaxed);
@@ -160,7 +140,6 @@ impl Jera {
         .detach();
     }
 
-    /// Geeft de sessies aan de volger, en doet wat die besluit.
     fn volg_wachten(&mut self, window: &Window, cx: &mut Context<Self>) {
         let vooraan = vooraan(cx);
         let gekozen = self.gekozen_id().filter(|_| vooraan && (window.is_window_active() || cfg!(feature = "schermafdruk")));
@@ -169,7 +148,6 @@ impl Jera {
         for tab in &self.tabs {
             let project = if tab.root == thuis { "Jera".to_string() } else { naam(&tab.root) };
             for s in tab.sessies.iter().filter(|s| !s.onderweg) {
-                // Een sessie op de laptop liep al; Jera kijkt alleen mee.
                 let loopt = s.laptop.is_some() && bereikbaar && s.status == Status::Bezig;
                 zichten.push(Zicht {
                     id: s.id,
@@ -184,7 +162,6 @@ impl Jera {
         meldingen::voer_uit(doen);
     }
 
-    /// Wacht op een klik op een melding, en op macOS dat meldingen tegenhoudt of toelaat.
     fn volg_meldingen(window: &mut Window, cx: &mut Context<Self>) {
         let seinen = meldingen::start();
         cx.on_app_quit(|_, _| {
@@ -206,7 +183,6 @@ impl Jera {
         .detach();
     }
 
-    /// Haalt Jera naar voren en kiest de sessie van de melding. Is die er niet meer, dan komt alleen Jera.
     pub(super) fn open_melding(&mut self, sleutel: &str, window: &mut Window, cx: &mut Context<Self>) {
         cx.activate(true);
         window.activate_window();
@@ -220,7 +196,6 @@ impl Jera {
         self.kies_sessie(sessie, window, cx);
     }
 
-    /// Leest de poorten en agent-browsers, steeds opnieuw.
     pub(super) fn volg_poorten(window: &mut Window, cx: &mut Context<Self>) {
         let wekt = wekker();
         cx.spawn_in(window, async move |this, cx| {
@@ -240,7 +215,6 @@ impl Jera {
                         this.artifacts = gepubliceerd;
                         cx.notify();
                     }
-                    // Het plaatje van een browser die er niet meer is, gaat weg.
                     let browsers = &this.poorten.browsers;
                     let weg: Vec<String> =
                         this.plaatjes.keys().filter(|naam| !browsers.iter().any(|b| &b.naam == *naam)).cloned().collect();
@@ -262,8 +236,6 @@ impl Jera {
         .detach();
     }
 
-    /// Zolang de lade open is en Jera vooraan staat, steeds een nieuw plaatje van elke agent-browser
-    /// van dit project. Los van `volg_poorten`: een browser die niet antwoordt houdt de lijst anders op.
     pub(super) fn volg_plaatjes(window: &mut Window, cx: &mut Context<Self>) {
         let wekt = wekker();
         cx.spawn_in(window, async move |this, cx| {
@@ -280,7 +252,6 @@ impl Jera {
                     };
                     let Some(beeld) = beeld else { continue };
                     let klaar = this.update_in(cx, |this, window, cx| {
-                        // Intussen gesloten, of er is niets veranderd.
                         let zelfde = this.plaatjes.get(&naam).is_some_and(|oud| oud.as_bytes(0) == Some(beeld.as_raw()));
                         if zelfde || !this.poorten.browsers.iter().any(|b| b.naam == naam) {
                             return;
@@ -301,18 +272,14 @@ impl Jera {
         .detach();
     }
 
-    /// De terminals van alle sessies.
     pub(super) fn terminals(&self, cx: &App) -> Vec<poorten::Terminal> {
         self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|sessie| sessie.als_terminal(cx)).collect()
     }
 
-    /// De pids van de shells van alle sessies.
     pub(super) fn pids(&self, cx: &App) -> Vec<u32> {
         self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.terminal.read(cx).pid).collect()
     }
 
-    /// De Codex-sessies met een ander gesprek in hun titel dan Jera weet: het sessienummer en het
-    /// begin van het id.
     pub(super) fn draden(&self, cx: &App) -> Vec<(usize, String)> {
         let codex = self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| s.soort == Soort::Codex);
         codex
@@ -322,8 +289,6 @@ impl Jera {
             .collect()
     }
 
-    /// Zet per sessie het id van het gesprek dat er nu in loopt. Dat kan veranderen, zoals na `/clear`.
-    /// Zegt een programma er niets over, dan blijft het laatste staan.
     pub(super) fn zet_gesprekken(&mut self, gelezen: &HashMap<u32, SessieGelezen>, mut codex: HashMap<usize, Option<String>>, cx: &mut Context<Self>) {
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).filter(|s| s.laptop.is_none() && !s.onderweg) {
             let terminal = sessie.terminal.read(cx);
@@ -336,7 +301,6 @@ impl Jera {
             };
             if let Some(gesprek) = gesprek.filter(|gesprek| *gesprek != sessie.gesprek) {
                 sessie.gesprek = gesprek;
-                // Stopt het programma met een fout, dan gaat `opnieuw` verder in dit gesprek.
                 let commando = sessie.soort.commando(sessie.gesprek.as_deref());
                 sessie.terminal.update(cx, |terminal, _| terminal.zet_commando(commando));
                 cx.notify();
@@ -347,13 +311,11 @@ impl Jera {
     pub(super) fn zet_status(&mut self, mut gelezen: HashMap<u32, SessieGelezen>, cx: &mut Context<Self>) {
         let open = self.gekozen_id();
         let mut veranderd = false;
-        // Een sessie die op de installatie van Claude Code wacht, staat stil: de lijst op haar plek zegt waarom.
         let wachten_op_claude: Vec<usize> =
             self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| self.wacht_op_claude(s)).map(|s| s.id).collect();
         let standen = &self.laptop_standen;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
             let terminal = sessie.terminal.read(cx);
-            // Wat het programma zelf meldt met OSC 7501.
             let (pid, gemeld) = (terminal.pid, terminal.gemeld());
             if sessie.onderweg {
                 veranderd |= sessie.status != Status::Bezig;
@@ -363,19 +325,15 @@ impl Jera {
             let achtergrond = pid.and_then(|pid| gelezen.get(&pid)).is_some_and(|(_, _, _, shell)| *shell);
             let loopt = if sessie.soort == Soort::Terminal { terminal.loopt() } else { achtergrond };
             let (stand, mut agents) = match sessie.soort {
-                // Zolang de laptop niet bereikbaar is, blijft de laatste status staan.
                 Soort::Claude if sessie.laptop.is_some() => match standen {
                     Some(standen) => (sessie.laptop.as_ref().and_then(|weg| weg.stand_in(standen)), Vec::new()),
                     None => continue,
                 },
-                // Het sessiebestand weet ook van agents en teamleden. Zonder bestand telt wat Claude meldt.
                 Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
                     Some((stand, agents, ..)) => (stand.or(gemeld).or(Some(Gelezen::Bezig)), agents),
                     None => (gemeld, Vec::new()),
                 },
-                // Een Codex van voor 0.172.0 meldt niets: dan staat de stand in zijn titel.
                 Soort::Codex => (gemeld.or_else(|| codex::stand(&terminal.title)), Vec::new()),
-                // Zonder statusmelding blijft de sessie op idle.
                 Soort::Antigravity | Soort::Gebo => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
                 Soort::Terminal => (Some(Gelezen::Klaar), Vec::new()),
             };
@@ -388,7 +346,6 @@ impl Jera {
                     let net = std::mem::take(&mut sessie.gewerkt) && open != Some(sessie.id);
                     if net || sessie.status == Status::NetKlaar { Status::NetKlaar } else { Status::Idle }
                 }
-                // De terminal is niet gestart: er draait niets.
                 None if pid.is_none() || wachten_op_claude.contains(&sessie.id) => Status::Idle,
                 None if sessie.gestart.elapsed() > START_DUUR => Status::Toestemming,
                 None => Status::Bezig,
@@ -396,7 +353,6 @@ impl Jera {
             if sessie.opgestart && matches!(status, Status::Bezig | Status::Antwoord | Status::Toestemming) {
                 sessie.gewerkt = true;
             }
-            // Een idle sessie heeft geen agent meer aan het werk: een die nog bezig lijkt, is gestopt.
             if stand == Some(Gelezen::Klaar) {
                 agents.retain(|a| a.stand != agents::Stand::Bezig);
             }
@@ -408,7 +364,6 @@ impl Jera {
         if veranderd {
             cx.notify();
         }
-        // zolang Claude bezig is in een repo, kan het git-paneel daar geen checkout doen
         for tab in &self.tabs {
             let bezig = tab.sessies.iter().any(|s| s.status == Status::Bezig && s.laptop.is_none() && s.map.starts_with(&tab.root));
             tab.git.update(cx, |git, cx| git.zet_claude_bezig(bezig, cx));
@@ -423,10 +378,8 @@ impl Jera {
     }
 }
 
-/// De stand, de agents, het id van het gesprek en of er nog een commando op de achtergrond loopt.
 pub(super) type SessieGelezen = (Option<Gelezen>, Vec<Agent>, String, bool);
 
-/// Wat de bestanden van Claude Code zeggen over de sessies met deze pids.
 pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, SessieGelezen> {
     let mut bestanden = lezer.lees();
     pids.into_iter()
