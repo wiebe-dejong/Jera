@@ -130,7 +130,9 @@ pub fn soort(tekst: &str) -> Soort {
     let ref_op_slot = tekst.contains("cannot lock ref") && heeft(&["but expected", "File exists", "reference already exists"]);
     if ref_op_slot || heeft(&["index.lock': File exists", "HEAD.lock': File exists", "config.lock"]) {
         Soort::Slot
-    } else if tekst.contains("cannot lock ref") && heeft(&["exists; cannot create", "blocking reference"]) {
+    } else if (tekst.contains("cannot lock ref") && heeft(&["exists; cannot create", "blocking reference"]))
+        || tekst.contains("some local refs could not be updated")
+    {
         Soort::Botsing
     } else if heeft(&["Please tell me who you are", "unable to auto-detect email", "empty ident name", "no email was given", "no name was given"]) {
         Soort::GeenNaam
@@ -457,6 +459,7 @@ mod tests {
             ("fatal: Unable to create '/x/.git/index.lock': File exists.", Soort::Slot),
             ("error: cannot lock ref 'refs/remotes/origin/main': is at 1 but expected 2", Soort::Slot),
             ("error: cannot lock ref 'refs/remotes/origin/f/x': 'refs/remotes/origin/f' exists; cannot create 'refs/remotes/origin/f/x'", Soort::Botsing),
+            ("error: some local refs could not be updated; try running\n 'git remote prune origin' to remove any old, conflicting branches", Soort::Botsing),
             ("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", Soort::GeenToegang),
             ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", Soort::GeenToegang),
             ("fatal: unable to access 'https://x/': Could not resolve host: x", Soort::Onbereikbaar),
