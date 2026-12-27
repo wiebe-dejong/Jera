@@ -158,6 +158,7 @@ pub fn ruim_op() {
 pub struct Zicht {
     pub id: usize,
     pub project: String,
+    pub sessie: String,
     pub status: Status,
     pub opgestart: bool,
     pub bekeken: bool,
@@ -189,6 +190,7 @@ enum Reden {
 struct Kijk {
     status: Status,
     project: String,
+    sessie: String,
     opgestart: bool,
     hersteld: bool,
     reden: Option<Reden>,
@@ -219,6 +221,7 @@ impl Volger {
             let kijk = self.sessies.entry(z.id).or_insert_with(|| Kijk {
                 status: Status::Idle,
                 project: String::new(),
+                sessie: String::new(),
                 opgestart: false,
                 hersteld: eerste,
                 reden: None,
@@ -228,6 +231,7 @@ impl Volger {
                 laatst: None,
             });
             kijk.project.clone_from(&z.project);
+            kijk.sessie.clone_from(&z.sessie);
             let reden = match z.status {
                 Status::Antwoord | Status::Toestemming => Some(Reden::Wacht),
                 Status::Bezig => None,
@@ -322,16 +326,15 @@ fn bericht<'a>(sleutel: String, stil: bool, sessies: impl Iterator<Item = &'a Ki
         0..=3 => projecten.join(", "),
         n => format!("{n} {}", t("projecten", "projects")),
     };
-    let tekst = match &sessies[..] {
-        [een] => woord(een).to_string(),
-        _ => {
-            let wachten = sessies.iter().filter(|k| k.reden == Some(Reden::Wacht)).count();
-            let delen = [(wachten, t("wachten", "waiting"), t("wacht", "waiting")), (sessies.len() - wachten, t("klaar", "finished"), t("klaar", "finished"))];
-            let delen: Vec<String> =
-                delen.iter().filter(|(n, ..)| *n > 0).map(|(n, meer, een)| format!("{n} {}", if *n == 1 { een } else { meer })).collect();
-            delen.join(", ")
+    let regel = |k: &&Kijk| {
+        let eigen = k.sessie != k.project;
+        match (projecten.len() > 1, eigen) {
+            (true, true) => format!("{} · {}: {}", k.project, k.sessie, woord(k)),
+            (false, false) => woord(k).to_string(),
+            _ => format!("{}: {}", k.sessie, woord(k)),
         }
     };
+    let tekst = sessies.iter().map(regel).collect::<Vec<_>>().join("\n");
     Bericht { sleutel, titel, tekst, stil }
 }
 
@@ -479,7 +482,7 @@ mod tests {
     }
 
     fn zicht(id: usize, project: &str, status: Status, opgestart: bool) -> Zicht {
-        Zicht { id, project: project.into(), status, opgestart, bekeken: false }
+        Zicht { id, project: project.into(), sessie: format!("s{id}"), status, opgestart, bekeken: false }
     }
 
     fn proef(projecten: &[&str]) -> Proef {
@@ -518,10 +521,10 @@ mod tests {
     fn een_melding_per_keer_wachten() {
         let mut p = proef(&["orbit"]);
         assert_eq!(p.zet(0, Status::Bezig).duurt(60), []);
-        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(600)), ["orbit: wacht op toestemming"]);
+        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(600)), ["orbit: s0: wacht op toestemming"]);
         assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(5)), ["-"]);
-        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: wacht op antwoord"]);
-        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(5)), ["~orbit: wacht op toestemming"]);
+        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: s0: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(0, Status::Toestemming).duurt(5)), ["~orbit: s0: wacht op toestemming"]);
         p.zichten.clear();
         assert_eq!(teksten(&p.duurt(5)), ["-"]);
     }
@@ -533,7 +536,7 @@ mod tests {
         assert_eq!(p.zet(0, Status::Antwoord).duurt(5), []);
         p.vooraan = false;
         assert_eq!(p.duurt(60), []);
-        assert_eq!(teksten(&p.zet(1, Status::Antwoord).duurt(5)), ["harbor: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(1, Status::Antwoord).duurt(5)), ["harbor: s1: wacht op antwoord"]);
         p.vooraan = true;
         assert_eq!(p.duurt(5), []);
         p.zichten[1].bekeken = true;
@@ -547,15 +550,25 @@ mod tests {
         assert_eq!(p.duurt(1), []);
         p.zet(1, Status::Toestemming).zet(2, Status::Antwoord);
         let doen = p.duurt(5);
-        assert_eq!(teksten(&doen), ["orbit, harbor: 3 wachten"]);
+        assert_eq!(teksten(&doen), ["orbit, harbor: orbit · s0: wacht op antwoord\nharbor · s1: wacht op toestemming\norbit · s2: wacht op antwoord"]);
         let [Doe::Toon(bericht)] = &doen[..] else { panic!() };
         assert_eq!(p.volger.sessie(&bericht.sleutel), Some(1));
-        assert_eq!(teksten(&p.zet(1, Status::Bezig).duurt(3)), ["~orbit: 2 wachten"]);
-        assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(3)), ["~orbit: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(1, Status::Bezig).duurt(3)), ["~orbit: s0: wacht op antwoord\ns2: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(3)), ["~orbit: s2: wacht op antwoord"]);
         assert_eq!(p.volger.sessie(&bericht.sleutel), Some(2));
-        assert_eq!(teksten(&p.zet(3, Status::Antwoord).duurt(3)), ["tide: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(3, Status::Antwoord).duurt(3)), ["tide: s3: wacht op antwoord"]);
         assert_eq!(teksten(&p.zet(2, Status::Bezig).duurt(3)), ["-"]);
         assert_eq!(p.volger.sessie(&bericht.sleutel), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn zonder_eigen_naam_staat_het_project_er_een_keer() {
+        let mut p = proef(&["orbit", "harbor"]);
+        p.zichten[0].sessie = "orbit".into();
+        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: wacht op antwoord"]);
+        p.zet(0, Status::Bezig).duurt(60);
+        p.zet(0, Status::Antwoord).zet(1, Status::Antwoord);
+        assert_eq!(teksten(&p.duurt(5)), ["orbit, harbor: orbit: wacht op antwoord\nharbor · s1: wacht op antwoord"]);
     }
 
     #[::core::prelude::v1::test]
@@ -589,9 +602,9 @@ mod tests {
         p.zichten[0] = zicht(0, "orbit", Status::Idle, true);
         assert_eq!(p.duurt(5), []);
         p.zet(0, Status::Bezig).duurt(5);
-        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: wacht op antwoord"]);
+        assert_eq!(teksten(&p.zet(0, Status::Antwoord).duurt(5)), ["orbit: s0: wacht op antwoord"]);
         p.zichten.push(zicht(20, "tide", Status::Toestemming, false));
-        assert_eq!(teksten(&p.duurt(5)), ["tide: wacht op toestemming"]);
+        assert_eq!(teksten(&p.duurt(5)), ["tide: s20: wacht op toestemming"]);
     }
 
     #[::core::prelude::v1::test]
@@ -602,9 +615,9 @@ mod tests {
         p.keuze = Keuze::OokKlaar;
         assert_eq!(p.duurt(60), []);
         p.zet(0, Status::Bezig).duurt(5);
-        assert_eq!(teksten(&p.zet(0, Status::NetKlaar).duurt(60)), ["orbit: klaar"]);
+        assert_eq!(teksten(&p.zet(0, Status::NetKlaar).duurt(60)), ["orbit: s0: klaar"]);
         assert_eq!(teksten(&p.zet(0, Status::Bezig).duurt(60)), ["-"]);
-        assert_eq!(teksten(&p.zet(0, Status::Idle).duurt(60)), ["orbit: klaar"]);
+        assert_eq!(teksten(&p.zet(0, Status::Idle).duurt(60)), ["orbit: s0: klaar"]);
         p.keuze = Keuze::Uit;
         assert_eq!(teksten(&p.duurt(5)), ["-"]);
         assert_eq!(p.zet(0, Status::Antwoord).duurt(60), []);

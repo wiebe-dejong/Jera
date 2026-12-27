@@ -152,6 +152,7 @@ impl Jera {
                 zichten.push(Zicht {
                     id: s.id,
                     project: project.clone(),
+                    sessie: titel(s, cx),
                     status: s.status,
                     opgestart: s.opgestart || loopt,
                     bekeken: gekozen == Some(s.id),

@@ -6,7 +6,8 @@ Jera meldt via macOS dat een sessie wacht als Jera niet vooraan staat. De status
 
 ## Besluit
 
-- **Beslissen los van macOS** (`meldingen.rs`, `Volger` en `macos`): `Volger` beslist en weet niets van macOS; `macos` brengt het over. In een melding staan het project en de staat, nooit iets uit het gesprek.
+- **Beslissen los van macOS** (`meldingen.rs`, `Volger` en `macos`): `Volger` beslist en weet niets van macOS; `macos` brengt het over. In een melding staan het project, de naam van de sessie en de staat, verder niets uit het gesprek.
+- **De tekst** (`meldingen.rs`, `bericht`): het project is de titel, en elke sessie heeft een regel met haar naam en staat. Bij meer projecten staat het project ook in de regel. Een sessie zonder eigen naam heet naar haar project; dat staat er dan één keer.
 - **Alleen in een app-bundel** (`meldingen.rs`, `macos::bundel`): buiten een app-bundel stopt macOS het programma. Alles in `macos` behalve `bundel` mag dus alleen na een controle met `bundel`.
 - **Verzamelen** (`meldingen.rs`, `VERZAMEL`): een sessie moet 2 seconden wachten voor er een melding komt. Wat er in die tijd bij komt, gaat mee.
 - **Rust** (`meldingen.rs`, `RUST`): na een melding blijft het 30 seconden stil over dezelfde sessie. Wacht ze daarna nog, dan komt de melding alsnog.

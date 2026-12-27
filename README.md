@@ -42,7 +42,7 @@ Jera is not signed with an Apple Developer ID. If macOS stops it, see [Troublesh
 | green check | just finished |
 | grey dash | idle |
 
-- The Dock icon counts the sessions that wait for you. macOS can send a notification when one starts waiting and Jera is not in front.
+- The Dock icon counts the sessions that wait for you. macOS can send a notification, with the project and the session, when one starts waiting and Jera is not in front.
 - The subagents of a session are listed below it, with what they are doing.
 - Tabs and sessions come back after a restart, each in its own conversation. Past sessions are under `old`, by day; a click continues one.
 - A Claude Code session that runs in another terminal is listed too, and you can take it over.

@@ -43,7 +43,7 @@ fn proef(naam: &str, merge: bool, dataveiligheid: bool) -> PathBuf {
     }
     g(&map, 6, &["switch", "-q", "main"]);
     let origin = wortel.join("origin.git");
-    g(&map, 6, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+    g(&map, 6, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
     g(&map, 6, &["remote", "add", "origin", origin.to_str().unwrap()]);
     g(&map, 6, &["push", "-q", "origin", "main", "staging", "tweestaps"]);
     map
