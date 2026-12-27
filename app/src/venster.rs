@@ -589,9 +589,7 @@ impl Render for Jera {
             .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, window, cx)))
             .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, window, cx)))
             .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, window, cx)))
-            .children(self.sluiten.as_deref().and_then(|root| self.sluit_vraag(root, th, cx)))
-            .children(self.stop_vraag(th, cx))
-            .children(self.neem_over_vraag(th, cx))
+            .children(self.vraag(th, cx))
             .when(self.openen_open, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
             })

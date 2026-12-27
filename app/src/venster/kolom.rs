@@ -195,7 +195,7 @@ impl Jera {
         }));
     }
 
-    pub(super) fn sluit_vraag(&self, root: &Path, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(super) fn sluit_vraag(&self, root: &Path, th: &Thema, cx: &mut Context<Self>) -> Option<Dialoog> {
         let tab = self.tabs.iter().find(|tab| tab.root == root)?;
         let kop = match crate::taal::engels() {
             true => format!("Close {}?", naam(&tab.root)),
