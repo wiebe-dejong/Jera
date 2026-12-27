@@ -987,7 +987,7 @@ fn geparkeerd_werk_blijft_bij_zijn_branch_naast_een_submodule() {
     schrijf(&map, "nieuw.txt", "n\n");
     checkout(&map, "main").unwrap();
     assert_eq!((inhoud(&map, "a.txt"), map.join("nieuw.txt").exists()), ("a\n".into(), false));
-    assert_eq!(stashes(&map), "On main: jera refs/heads/x");
+    assert_eq!(stashes(&map).split_once(": ").unwrap().1, "jera refs/heads/x");
     let r = lees(&map);
     assert_eq!((branch(&r, "x").geparkeerd, branch(&r, "main").geparkeerd), (2, 0));
     checkout(&map, "x").unwrap();

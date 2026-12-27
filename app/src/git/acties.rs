@@ -258,10 +258,13 @@ fn zet_terug(map: &Path, h: &str, branch: &str) -> Uitkomst {
     if uitkomst.as_ref().is_err_and(|f| f.melding.contains("without --index")) {
         uitkomst = doe(map, &["stash", "apply", "-q", h]);
     }
-    let Err(fout) = uitkomst else { return haal_weg(map, h).map(|_| ()) };
+    let Err(mut fout) = uitkomst else { return haal_weg(map, h).map(|_| ()) };
     if stand().is_ok_and(|nu| nu != voor) {
         hernoem_stash(map, h, branch);
         return Err(Fout::new(Soort::ConflictBewaard, fout.melding));
+    }
+    if fout.soort == Soort::Anders && lees_rij(map, &["ls-files", "-u", "-z"]).is_ok_and(|open| !open.is_empty()) {
+        fout.soort = Soort::Conflict;
     }
     Err(fout)
 }
