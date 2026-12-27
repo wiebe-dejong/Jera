@@ -8,6 +8,10 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 - Notifications name the session, next to the project. With several sessions, each has its own line.
 
+### Fixed
+
+- Files: the "new" and "copy path" submenus open next to their own row, also for a file with "open in app".
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
