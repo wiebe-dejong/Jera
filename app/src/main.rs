@@ -42,7 +42,7 @@ mod toegankelijk;
 mod update;
 mod venster;
 
-use std::{borrow::Cow, path::PathBuf};
+use std::{borrow::Cow, os::unix::net::UnixListener, path::PathBuf};
 
 use gpui_kit::*;
 
@@ -73,40 +73,17 @@ const LETTERS: [&[u8]; 5] = [
 ];
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("{}", update::versie());
+    if beantwoord_vraag() {
         return;
     }
-
-    if std::env::var_os("JERA_GEGEVENS").is_some() && proefmap().is_none() {
-        eprintln!("JERA_GEGEVENS must be an absolute path.");
-        std::process::exit(2);
-    }
-    if std::env::args().nth(1).as_deref() == Some("--gegevens") {
-        println!("{}\nupdater: {}", gegevens().display(), if update::aan() { "aan" } else { "uit" });
-        return;
-    }
-
-    for (naam, _) in std::env::vars() {
-        if naam == "CLAUDECODE" || naam.starts_with("CLAUDE_CODE_") {
-            unsafe { std::env::remove_var(naam) };
-        }
-    }
-
+    wis_kenmerken_van_claude();
     let mappen: Vec<PathBuf> = std::env::args()
         .skip(1)
         .map(|map| std::path::absolute(&map).unwrap_or(map.into()))
         .collect();
-
     #[cfg(feature = "schermafdruk")]
     if let Ok(uit) = std::env::var("JERA_SVG") {
-        let licht = std::env::var("JERA_THEMA").as_deref() == Ok("licht");
-        let svg = mappen.first().and_then(|map| gitpaneel::svg(map, licht, 852.0));
-        match svg.map(|svg| std::fs::write(uit, svg)) {
-            Some(Ok(())) => {}
-            uitkomst => eprintln!("JERA_SVG: {uitkomst:?}"),
-        }
-        return;
+        return schrijf_svg(&uit, &mappen);
     }
 
     crash::vang();
@@ -129,69 +106,15 @@ fn main() {
         gpui_kit::init(cx);
         documenten::init(cx);
         instellingen::init(cx);
-        if let Err(fout) = cx.text_system().add_fonts(LETTERS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect()) {
-            logboek::noteer("start", &format!("letters: {fout}"));
-        }
+        laad_letters(cx);
         cx.on_app_quit(|_| {
             crash::einde();
             async {}
         })
         .detach();
-
-        #[allow(unused_mut)]
-        let mut maat = size(px(1280.0), px(800.0));
-        #[cfg(feature = "schermafdruk")]
-        if let Some((w, h)) = std::env::var("JERA_START").ok().and_then(|m| {
-            let (w, h) = m.split_once('x')?;
-            Some((w.parse().ok()?, h.parse().ok()?))
-        }) {
-            maat = size(px(w), px(h));
-        }
-        let bounds = Bounds::centered(None, maat, cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(venster::KLEINST),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Jera".into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(14.0), px(11.0))),
-            }),
-            ..Default::default()
-        };
-        let geopend = gpui_kit::open_window(options, cx, |window, cx| {
+        let geopend = gpui_kit::open_window(venster_opties(cx), cx, |window, cx| {
             window.on_window_should_close(cx, |_, cx| !documenten::houd_tegen(cx));
-            let jera = cx.new(|cx| {
-                dock_icoon(window);
-                thema::zet_kit(window, cx);
-                cx.observe_window_appearance(window, |_, window, cx| {
-                    dock_icoon(window);
-                    thema::zet_kit(window, cx);
-                    cx.notify();
-                })
-                .detach();
-                let mut jera = Jera::new(window, cx);
-                let terug = jera.herstel(window, cx);
-                if mappen.is_empty() && !terug {
-                    jera.toon_openen(false, window, cx);
-                }
-                jera.open_mappen(mappen, window, cx);
-                Jera::volg_wijzigingen(cx);
-                Jera::volg(window, cx);
-                Jera::volg_tweede(luister, window, cx);
-                #[cfg(feature = "schermafdruk")]
-                testhulp::start(window, cx);
-                #[cfg(feature = "schermafdruk")]
-                meet::start(window, cx);
-                #[cfg(feature = "schermafdruk")]
-                if let Ok(paden) = std::env::var("JERA_DOC") {
-                    cx.defer(move |cx| {
-                        for pad in paden.split('|') {
-                            documenten::open(std::path::Path::new(pad), cx);
-                        }
-                    });
-                }
-                jera
-            });
+            let jera = cx.new(|cx| start_jera(mappen, luister, window, cx));
             cx.new(|cx| melden::Hoofd::new(jera, gestopt, window, cx))
         });
         let hoofd = match geopend {
@@ -213,6 +136,102 @@ fn main() {
         .detach();
         naar_voren(cx);
     });
+}
+
+fn beantwoord_vraag() -> bool {
+    let vraag = std::env::args().nth(1);
+    if vraag.as_deref() == Some("--version") {
+        println!("{}", update::versie());
+        return true;
+    }
+    if std::env::var_os("JERA_GEGEVENS").is_some() && proefmap().is_none() {
+        eprintln!("JERA_GEGEVENS must be an absolute path.");
+        std::process::exit(2);
+    }
+    if vraag.as_deref() == Some("--gegevens") {
+        println!("{}\nupdater: {}", gegevens().display(), if update::aan() { "aan" } else { "uit" });
+        return true;
+    }
+    false
+}
+
+fn wis_kenmerken_van_claude() {
+    for (naam, _) in std::env::vars() {
+        if naam == "CLAUDECODE" || naam.starts_with("CLAUDE_CODE_") {
+            unsafe { std::env::remove_var(naam) };
+        }
+    }
+}
+
+#[cfg(feature = "schermafdruk")]
+fn schrijf_svg(uit: &str, mappen: &[PathBuf]) {
+    let licht = std::env::var("JERA_THEMA").as_deref() == Ok("licht");
+    let svg = mappen.first().and_then(|map| gitpaneel::svg(map, licht, 852.0));
+    match svg.map(|svg| std::fs::write(uit, svg)) {
+        Some(Ok(())) => {}
+        uitkomst => eprintln!("JERA_SVG: {uitkomst:?}"),
+    }
+}
+
+fn laad_letters(cx: &App) {
+    if let Err(fout) = cx.text_system().add_fonts(LETTERS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect()) {
+        logboek::noteer("start", &format!("letters: {fout}"));
+    }
+}
+
+fn venster_opties(cx: &App) -> WindowOptions {
+    #[allow(unused_mut)]
+    let mut maat = size(px(1280.0), px(800.0));
+    #[cfg(feature = "schermafdruk")]
+    if let Some((w, h)) = std::env::var("JERA_START").ok().and_then(|m| {
+        let (w, h) = m.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    }) {
+        maat = size(px(w), px(h));
+    }
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, maat, cx))),
+        window_min_size: Some(venster::KLEINST),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Jera".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(14.0), px(11.0))),
+        }),
+        ..Default::default()
+    }
+}
+
+fn start_jera(mappen: Vec<PathBuf>, luister: Option<UnixListener>, window: &mut Window, cx: &mut Context<Jera>) -> Jera {
+    dock_icoon(window);
+    thema::zet_kit(window, cx);
+    cx.observe_window_appearance(window, |_, window, cx| {
+        dock_icoon(window);
+        thema::zet_kit(window, cx);
+        cx.notify();
+    })
+    .detach();
+    let mut jera = Jera::new(window, cx);
+    let terug = jera.herstel(window, cx);
+    if mappen.is_empty() && !terug {
+        jera.toon_openen(false, window, cx);
+    }
+    jera.open_mappen(mappen, window, cx);
+    Jera::volg_wijzigingen(cx);
+    Jera::volg(window, cx);
+    Jera::volg_tweede(luister, window, cx);
+    #[cfg(feature = "schermafdruk")]
+    testhulp::start(window, cx);
+    #[cfg(feature = "schermafdruk")]
+    meet::start(window, cx);
+    #[cfg(feature = "schermafdruk")]
+    if let Ok(paden) = std::env::var("JERA_DOC") {
+        cx.defer(move |cx| {
+            for pad in paden.split('|') {
+                documenten::open(std::path::Path::new(pad), cx);
+            }
+        });
+    }
+    jera
 }
 
 pub fn naar_voren(cx: &App) {
