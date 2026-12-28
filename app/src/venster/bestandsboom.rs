@@ -382,20 +382,30 @@ impl Jera {
             .child(regel("pad-volledig", t("volledig pad", "full path"), false, pad.display().to_string()))
     }
 
-    pub(super) fn boom(&self, tab: &Tab, window: &Window, cx: &mut Context<Self>) -> UniformList {
+    pub(super) fn boom(&self, tab: &Tab, window: &Window, cx: &mut Context<Self>) -> Div {
         let gekozen = tab.bestand.clone().filter(|b| b.parent().is_some_and(|map| tab.open.contains_key(map)));
         self.toetsen.begin(Lijst::Boom, gekozen.map(Rij::Boom), window, cx);
         let mut regels = vec![BoomRegel::Item(Item { pad: tab.root.clone(), map: true }, 0)];
         self.boom_regels(tab, &tab.root, 1, &mut regels);
         for (index, regel) in regels.iter().enumerate() {
             match regel {
-                BoomRegel::Item(item, _) => self.toetsen.erbij(Lijst::Boom, Rij::Boom(item.pad.clone())),
+                BoomRegel::Item(item, _) => {
+                    self.toetsen.erbij(Lijst::Boom, Rij::Boom(item.pad.clone()));
+                    if self.hernoemt(&item.pad).is_some() {
+                        self.toetsen.boom_rol.scroll_to_item(index, ScrollStrategy::Nearest);
+                    }
+                }
                 BoomRegel::Nieuw(..) => self.toetsen.boom_rol.scroll_to_item(index, ScrollStrategy::Nearest),
             }
         }
         self.toetsen.toon_in_boom(&regels);
         let halte = self.toetsen.halte(Lijst::Boom);
-        uniform_list(
+        let buiten_beeld = halte.clone().map(|rij| self.toetsen.buiten_beeld(Lijst::Boom, &rij, cx).on_click(cx.listener(move |this, _, _, cx| {
+            if let Rij::Boom(pad) = &rij {
+                this.klik_boom(pad, cx);
+            }
+        })));
+        let lijst = uniform_list(
             "boom-lijst",
             regels.len(),
             cx.processor(move |this, zichtbaar: std::ops::Range<usize>, window, cx| {
@@ -412,7 +422,12 @@ impl Jera {
             }),
         )
         .track_scroll(&self.toetsen.boom_rol)
-        .size_full()
+        .size_full();
+        div().size_full().children(buiten_beeld).child(lijst)
+    }
+
+    fn hernoemt(&self, pad: &Path) -> Option<&NaamVeld> {
+        self.naam_veld.as_ref().filter(|veld| matches!(&veld.doel, Doel::Hernoem(p) if p == pad))
     }
 
     fn boom_regels(&self, tab: &Tab, map: &Path, diepte: usize, regels: &mut Vec<BoomRegel>) {
@@ -523,7 +538,7 @@ impl Jera {
     }
 
     fn boom_naam(&self, pad: &Path, naam: String, diepte: usize, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(veld) = self.naam_veld.as_ref().filter(|v| matches!(&v.doel, Doel::Hernoem(p) if p == pad)) {
+        if let Some(veld) = self.hernoemt(pad) {
             return self.naam_invoer(veld, th, cx);
         }
         if diepte > 0 {

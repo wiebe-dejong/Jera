@@ -117,6 +117,16 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                     }
                     None
                 }
+                Some(stap) if stap.starts_with("rol ") => {
+                    let p: Vec<f32> = stap[4..].split(' ').filter_map(|n| n.parse().ok()).collect();
+                    if let [x, y, dy] = p[..] {
+                        let _ = cx.update(|window, cx| {
+                            let delta = ScrollDelta::Pixels(point(px(0.0), px(dy)));
+                            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: point(px(x), px(y)), delta, ..Default::default() }), cx);
+                        });
+                    }
+                    None
+                }
                 Some(stap) if stap.starts_with("sleep ") => {
                     let p: Vec<f32> = stap[6..].split(' ').filter_map(|n| n.parse().ok()).collect();
                     if let [x1, y1, x2, y2] = p[..] {

@@ -163,6 +163,10 @@ impl Toetsen {
         self.maak(lijst, &rij, d, window, th, cx)
     }
 
+    pub(super) fn buiten_beeld(&self, lijst: Lijst, rij: &Rij, cx: &App) -> Stateful<Div> {
+        div().id("buiten-beeld").track_focus(&self.handvat(lijst, rij, cx))
+    }
+
     pub(super) fn regel(&self, lijst: Lijst, id: &'static str, naam: &'static str, d: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         self.rij(lijst, Rij::Regel(id), d.role(Role::MenuItem).aria_label(naam), window, thema::thema(window), cx)
     }
