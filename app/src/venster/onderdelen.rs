@@ -110,8 +110,11 @@ pub(crate) fn menuvak(th: &Thema) -> Div {
         .occlude()
 }
 
+const SCHEIDING_MARGE: f32 = 4.0;
+pub(super) const H_SCHEIDING: f32 = t::LIJN + 2.0 * SCHEIDING_MARGE;
+
 pub(crate) fn scheiding(th: &Thema) -> Div {
-    div().h(px(t::LIJN)).my(px(4.0)).bg(rgb(th.line))
+    div().h(px(t::LIJN)).my(px(SCHEIDING_MARGE)).bg(rgb(th.line))
 }
 
 const TIP_BREED: f32 = 360.0;

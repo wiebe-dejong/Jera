@@ -18,6 +18,7 @@ Het paneel leest elke 20 seconden opnieuw. In een grote repo gaat het om tiendui
 - **Na een panic leeg** (`gitpaneel.rs`, `ververs`): Jera haalt de `Lezer` uit het slot en zet hem pas na het lezen terug. Na een panic klopt wat hij onthield misschien niet, dus dan begint hij leeg.
 - **Wanneer lezen** (`gitpaneel.rs`, `ververs` en `VERVERS_LEEG`): met het paneel dicht alleen de eerste keer, zodat de branches klaarstaan, en na een actie. Zijn er nog geen branches, dan elke 3 s, want dan ben ik er net mee bezig.
 - **Leesfouten** (`gitpaneel.rs`, `neem_over`): duurt het te lang of zit de repo even op slot, dan blijft de vorige graaf staan. Bij dezelfde fout blijft staan wat ik openklapte, en komt hij niet nog eens in het logboek.
+- **Onleesbare worktree** (`git/lezen.rs`, `lees_worktrees`): alleen een fout in de eigen worktree is een fout van het paneel. Een andere toont geen wijzigingen.
 - **Verder lezen na een fout** (`gitpaneel.rs`, `lees_verder`): bij een leesfout leest het paneel niet verder. Het tekenen zou er anders meteen opnieuw om vragen. `ververs` probeert het later weer.
 
 ## Gevolgen

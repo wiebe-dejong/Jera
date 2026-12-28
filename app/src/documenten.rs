@@ -69,14 +69,18 @@ struct Venster(AnyWindowHandle, WeakEntity<Documenten>);
 
 impl Global for Venster {}
 
-pub fn init(cx: &mut App) {
-    cx.bind_keys([
+pub fn toetsen() -> Vec<KeyBinding> {
+    vec![
         KeyBinding::new("cmd-w", SluitTab, Some("Documenten")),
         KeyBinding::new("cmd-shift-[", VorigeTab, Some("Documenten")),
         KeyBinding::new("cmd-shift-]", VolgendeTab, Some("Documenten")),
         KeyBinding::new("cmd-s", Bewaar, Some("Documenten")),
         KeyBinding::new("cmd-e", Wissel, Some("Documenten")),
-    ]);
+    ]
+}
+
+pub fn init(cx: &mut App) {
+    cx.bind_keys(toetsen());
 }
 
 pub fn houd_tegen(cx: &mut App) -> bool {

@@ -8,7 +8,8 @@ Jera moet na een onverwachte stop kunnen zeggen dat het misging, ook als dat bui
 
 - **Een markering zolang Jera draait** (`crash.rs`, `begin` en `einde`): een panic komt met de namen van de functies in het logboek en in `crash.txt`. Daarnaast staat er een markering (`loopt.json`) die bij netjes stoppen weggaat. Staat ze er bij de start nog, dan stopte Jera onverwacht, ook als dat buiten Rust gebeurde.
 - **Een herstart van de Mac telt niet** (`crash.rs`, `vorige`): is de Mac sindsdien opnieuw gestart, dan zette macOS of de stroom Jera uit. Dat is geen crash.
-- **Signaal 0** (`crash.rs`, `vorige`): de `unsafe` aanroep van `libc::kill` met signaal 0 vraagt alleen of het proces er is en stuurt niets.
+- **Pid en begin** (`crash.rs`, `begin` en `vorige`): macOS geeft een pid later aan een ander proces. Daarom staat in de markering ook wanneer Jera begon, en draait de vorige Jera alleen nog als pid en begin allebei kloppen. Dat kan alleen als het slot van `enkel.rs` niet te krijgen was.
+- **Een markering zonder begin** (`crash.rs`, `vorige`): die is van een oudere versie en telt als een crash, want het slot sluit een andere Jera al uit.
 - **`sysctlbyname`** (`crash.rs`, `sysctl`): de aanroep is veilig omdat `lang` de grootte van `tekst` is en macOS er niet meer in schrijft dan dat.
 - **Geen tekst uit een panic** (`crash.rs`, `zonder_inhoud`): een panic over tekst of over een vergelijking noemt de tekst zelf, en die kan uit een terminal komen. Dat deel wordt `***`.
 - **Geen tijd in de logregel** (`crash.rs`, `vang`): de tijd staat al voor de regel. Stond ze ook in de tekst, dan telde een panic die steeds terugkomt elke keer als nieuw.

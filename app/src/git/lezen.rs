@@ -61,13 +61,13 @@ pub(super) fn tussenstand(git_map: &Path) -> Option<Tussen> {
     }
 }
 
-pub(super) fn git_map(map: &Path) -> PathBuf {
-    PathBuf::from(git(map, &["rev-parse", "--absolute-git-dir"]))
+pub(super) fn git_map(map: &Path) -> Result<PathBuf, Fout> {
+    git(map, &["rev-parse", "--absolute-git-dir"]).map(PathBuf::from)
 }
 
-pub(super) fn remote(map: &Path) -> Option<String> {
-    let namen = git(map, &["remote"]);
-    namen.lines().find(|n| *n == "origin").or_else(|| namen.lines().next()).map(str::to_string)
+pub(super) fn remote(map: &Path) -> Result<Option<String>, Fout> {
+    let namen = git(map, &["remote"])?;
+    Ok(namen.lines().find(|n| *n == "origin").or_else(|| namen.lines().next()).map(str::to_string))
 }
 
 impl Lezer {
@@ -82,14 +82,14 @@ impl Lezer {
             .map(|d| d.as_secs() as i64);
         self.opgehaald = opgehaald.or(self.opgehaald);
 
-        let remote_naam = remote(map);
+        let remote_naam = remote(map)?;
         let mut lokaal: Vec<(String, String)> = Vec::new();
         let mut op_remote: HashMap<String, String> = HashMap::new();
         let mut remote_hoofd = None;
         let kop = remote_naam.as_ref().map(|r| format!("refs/remotes/{r}/"));
         let mut vraag = vec!["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads"];
         vraag.extend(kop.as_deref());
-        let refs = git(map, &vraag);
+        let refs = git(map, &vraag)?;
         for regel in refs.lines() {
             let mut v = regel.splitn(3, ' ');
             let (Some(h), Some(ref_), sym) = (v.next(), v.next(), v.next().unwrap_or("")) else { continue };
@@ -104,11 +104,11 @@ impl Lezer {
             }
         }
 
-        let (worktrees, kop_h, op_branch) = lees_worktrees(map, &plek, &lokaal);
+        let (worktrees, kop_h, op_branch) = lees_worktrees(map, &plek, &lokaal)?;
         let tussen = tussenstand(&plek.git_map);
-        let geparkeerd = self.lees_stash(map);
+        let geparkeerd = self.lees_stash(map)?;
         let wees = geparkeerd.iter().filter(|(b, _)| !lokaal.iter().any(|(l, _)| l == *b)).map(|(b, n)| (b.clone(), *n)).collect();
-        let n_hier = || wijzigingen(&plek.top).map_or(0, |w| w.len() as u32);
+        let n_hier = || wijzigingen(&plek.top).map(|w| w.len() as u32);
         let mut repo = Repo {
             nu,
             opgehaald: self.opgehaald,
@@ -122,7 +122,7 @@ impl Lezer {
             wees,
         };
         match (&op_branch, &kop_h) {
-            (Some(b), _) if !lokaal.iter().any(|(l, _)| l == b) => repo.ongeboren = Some((b.clone(), n_hier())),
+            (Some(b), _) if !lokaal.iter().any(|(l, _)| l == b) => repo.ongeboren = Some((b.clone(), n_hier()?)),
             (None, Some(h)) => repo.los = Some(h.clone()),
             _ => {}
         }
@@ -156,16 +156,20 @@ impl Lezer {
         Ok(Some(repo))
     }
 
-    fn lees_stash(&mut self, map: &Path) -> HashMap<String, u32> {
+    fn lees_stash(&mut self, map: &Path) -> Result<HashMap<String, u32>, Fout> {
         let mut per_branch: HashMap<String, u32> = HashMap::new();
-        for regel in git(map, &["stash", "list", "--format=%H %gs"]).lines() {
+        for regel in git(map, &["stash", "list", "--format=%H %gs"])?.lines() {
             let Some((h, b)) = regel.split_once(' ').and_then(|(h, s)| Some((h, geparkeerd_bij(s)?))) else { continue };
-            let n = *self.stashes.entry(h.to_string()).or_insert_with(|| {
-                (git(map, &["stash", "show", "--include-untracked", "--name-only", h]).lines().count() as u32).max(1)
-            });
+            let n = match self.stashes.get(h) {
+                Some(n) => *n,
+                None => match git(map, &["stash", "show", "--include-untracked", "--name-only", h]) {
+                    Ok(namen) => *self.stashes.entry(h.to_string()).or_insert((namen.lines().count() as u32).max(1)),
+                    Err(_) => 1,
+                },
+            };
             *per_branch.entry(b.to_string()).or_default() += n;
         }
-        per_branch
+        Ok(per_branch)
     }
 
     fn lijnen(
@@ -416,11 +420,13 @@ impl Lezer {
     }
 }
 
-fn lees_worktrees(map: &Path, plek: &Hoofd, lokaal: &[(String, String)]) -> (HashMap<String, Worktree>, Option<String>, Option<String>) {
+type Worktrees = (HashMap<String, Worktree>, Option<String>, Option<String>);
+
+fn lees_worktrees(map: &Path, plek: &Hoofd, lokaal: &[(String, String)]) -> Result<Worktrees, Fout> {
     let mut gevonden: Vec<(String, PathBuf, bool)> = Vec::new();
     let (mut kop_h, mut op_branch) = (None, None);
     let (mut pad, mut hier, mut h) = (PathBuf::new(), false, String::new());
-    for (i, blok) in git(map, &["worktree", "list", "--porcelain"]).split("\n\n").enumerate() {
+    for (i, blok) in git(map, &["worktree", "list", "--porcelain"])?.split("\n\n").enumerate() {
         for regel in blok.lines() {
             if let Some(p) = regel.strip_prefix("worktree ") {
                 pad = if i == 0 && plek.git_map == plek.common { plek.top.clone() } else { PathBuf::from(p) };
@@ -444,14 +450,18 @@ fn lees_worktrees(map: &Path, plek: &Hoofd, lokaal: &[(String, String)]) -> (Has
             .into_iter()
             .map(|(b, pad, hier)| {
                 s.spawn(move || {
-                    let n = wijzigingen(&pad).map_or(0, |w| w.len() as u32);
-                    (b, Worktree { pad, hier, wijzigingen: n })
+                    let n = match wijzigingen(&pad) {
+                        Ok(w) => w.len() as u32,
+                        Err(fout) if hier => return Err(fout),
+                        Err(_) => 0,
+                    };
+                    Ok((b, Worktree { pad, hier, wijzigingen: n }))
                 })
             })
             .collect();
-        bezig.into_iter().filter_map(|t| t.join().ok()).collect()
-    });
-    (worktrees, kop_h, op_branch)
+        bezig.into_iter().filter_map(|t| t.join().ok()).collect::<Result<_, Fout>>()
+    })?;
+    Ok((worktrees, kop_h, op_branch))
 }
 
 fn vul(bekend: &mut HashMap<(String, String), u64>, map: &Path, paren: Vec<(String, String)>, inhoud: bool) -> Result<(), Fout> {

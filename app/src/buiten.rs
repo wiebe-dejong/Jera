@@ -18,7 +18,7 @@ const STOP_WACHT: Duration = Duration::from_secs(10);
 #[derive(Clone, PartialEq, Debug)]
 pub struct Buiten {
     pub pid: u32,
-    proces: Proces,
+    pub proces: Proces,
     pub root: PathBuf,
     pub map: PathBuf,
     pub titel: String,

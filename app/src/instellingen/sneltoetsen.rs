@@ -1,6 +1,12 @@
 use gpui_kit::*;
 
+use super::{
+    LettersGewoon, LettersGroter, LettersKleiner, Minimaliseer, NaarTerminal, Stop, ToonBestanden, ToonGit, ToonPoorten, Verberg, VerbergAndere,
+    VolledigScherm, ZoekTerminal,
+};
+use crate::documenten::{Bewaar, SluitTab, VolgendeTab, VorigeTab, Wissel};
 use crate::melden::{Escape, Sluit, venster_kop, venster_opties};
+use crate::openen::{NieuwProject, OpenProject};
 use crate::taal::t;
 use crate::thema as t;
 use crate::toegankelijk::{rol, schuif};
@@ -16,7 +22,7 @@ pub fn open(cx: &mut App) {
             return;
         }
     }
-    let rijen: usize = groepen().iter().map(|(_, rijen)| rijen.len() + 1).sum();
+    let rijen: usize = groepen(&cx.key_bindings().borrow()).iter().map(|(_, rijen)| rijen.len() + 1).sum();
     let scherm = cx.primary_display().map_or(900.0, |scherm| f32::from(scherm.visible_bounds().size.height));
     let hoog = (t::H_TITELBALK + 16.0 + rijen as f32 * t::H_RIJ).min(scherm);
     let options = venster_opties(t("Sneltoetsen", "Keyboard Shortcuts"), size(px(420.0), px(hoog)), cx);
@@ -38,51 +44,64 @@ pub fn open(cx: &mut App) {
     }
 }
 
-type Groep = (&'static str, Vec<(&'static str, &'static str)>);
+type Groep = (&'static str, Vec<(&'static str, String)>);
 
-fn groepen() -> [Groep; 5] {
+fn sneltoets(keymap: &Keymap, actie: &dyn Action) -> String {
+    let binding = keymap.bindings_for_action(actie).next_back();
+    binding.map_or_else(String::new, |binding| binding.keystrokes().iter().map(|toets| teken(toets.inner())).collect())
+}
+
+fn teken(toets: &Keystroke) -> String {
+    let Modifiers { control, alt, shift, platform, .. } = toets.modifiers;
+    let tekens = [(control, "⌃"), (alt, "⌥"), (shift, "⇧"), (platform, "⌘")];
+    let tekens: String = tekens.into_iter().filter_map(|(aan, teken)| aan.then_some(teken)).collect();
+    tekens + &toets.key.to_uppercase()
+}
+
+fn groepen(keymap: &Keymap) -> [Groep; 5] {
+    let toets = |actie: &dyn Action| sneltoets(keymap, actie);
     [
         ("Jera", vec![
-            (t("Openen", "Open"), "⌘O"),
-            (t("Nieuw project", "New project"), "⌘N"),
-            (t("Verberg Jera", "Hide Jera"), "⌘H"),
-            (t("Verberg andere", "Hide others"), "⌥⌘H"),
-            (t("Minimaliseer", "Minimize"), "⌘M"),
-            (t("Stop Jera", "Quit Jera"), "⌘Q"),
+            (t("Openen", "Open"), toets(&OpenProject)),
+            (t("Nieuw project", "New project"), toets(&NieuwProject)),
+            (t("Verberg Jera", "Hide Jera"), toets(&Verberg)),
+            (t("Verberg andere", "Hide others"), toets(&VerbergAndere)),
+            (t("Minimaliseer", "Minimize"), toets(&Minimaliseer)),
+            (t("Stop Jera", "Quit Jera"), toets(&Stop)),
         ]),
         (t("Weergave", "View"), vec![
-            ("Git", "⇧⌘G"),
-            (t("Bestanden", "Files"), "⇧⌘E"),
-            (t("Poorten", "Ports"), "⇧⌘P"),
-            (t("Schermvullende weergave", "Full screen"), "⌃⌘F"),
-            (t("Naar terminal en terug", "To terminal and back"), "⌘J"),
+            ("Git", toets(&ToonGit)),
+            (t("Bestanden", "Files"), toets(&ToonBestanden)),
+            (t("Poorten", "Ports"), toets(&ToonPoorten)),
+            (t("Schermvullende weergave", "Full screen"), toets(&VolledigScherm)),
+            (t("Naar terminal en terug", "To terminal and back"), toets(&NaarTerminal)),
         ]),
         (t("Buiten de terminal", "Outside the terminal"), vec![
-            (t("Volgend onderdeel, vorig onderdeel", "Next item, previous item"), "⇥  ⇧⇥"),
-            (t("Door een lijst", "Through a list"), "↑  ↓"),
-            (t("Openklappen, dichtklappen", "Expand, collapse"), "→  ←"),
-            (t("Kiezen", "Choose"), "↩"),
-            (t("Menu van een regel", "Menu of a row"), "⌃↩"),
-            (t("Sessie verplaatsen", "Move session"), "⌥↑  ⌥↓"),
-            (t("Tab van een project sluiten", "Close project tab"), "⌫"),
-            (t("Sluiten, of terug naar de terminal", "Close, or back to the terminal"), "esc"),
+            (t("Volgend onderdeel, vorig onderdeel", "Next item, previous item"), "⇥  ⇧⇥".into()),
+            (t("Door een lijst", "Through a list"), "↑  ↓".into()),
+            (t("Openklappen, dichtklappen", "Expand, collapse"), "→  ←".into()),
+            (t("Kiezen", "Choose"), "↩".into()),
+            (t("Menu van een regel", "Menu of a row"), "⌃↩".into()),
+            (t("Sessie verplaatsen", "Move session"), "⌥↑  ⌥↓".into()),
+            (t("Tab van een project sluiten", "Close project tab"), "⌫".into()),
+            (t("Sluiten, of terug naar de terminal", "Close, or back to the terminal"), "esc".into()),
         ]),
         ("Terminal", vec![
-            (t("Kopiëren", "Copy"), "⌘C"),
-            (t("Plakken", "Paste"), "⌘V"),
-            (t("Alles selecteren", "Select all"), "⌘A"),
-            (t("Zoeken", "Find"), "⌘F"),
-            (t("Geschiedenis wissen", "Clear history"), "⌘K"),
-            (t("Letters groter, kleiner, normaal", "Text larger, smaller, normal"), "⌘+  ⌘-  ⌘0"),
-            (t("Bladeren", "Scroll"), "⇧PageUp  ⇧PageDown"),
-            (t("Link of bestand openen", "Open link or file"), t("⌘-klik", "⌘-click")),
+            (t("Kopiëren", "Copy"), "⌘C".into()),
+            (t("Plakken", "Paste"), "⌘V".into()),
+            (t("Alles selecteren", "Select all"), "⌘A".into()),
+            (t("Zoeken", "Find"), toets(&ZoekTerminal)),
+            (t("Geschiedenis wissen", "Clear history"), "⌘K".into()),
+            (t("Letters groter, kleiner, normaal", "Text larger, smaller, normal"), [toets(&LettersGroter), toets(&LettersKleiner), toets(&LettersGewoon)].join("  ")),
+            (t("Bladeren", "Scroll"), "⇧PageUp  ⇧PageDown".into()),
+            (t("Link of bestand openen", "Open link or file"), t("⌘-klik", "⌘-click").into()),
         ]),
         (t("Documenten", "Documents"), vec![
-            (t("Opslaan", "Save"), "⌘S"),
-            (t("Lezen of bewerken", "Read or edit"), "⌘E"),
-            (t("Tab sluiten", "Close tab"), "⌘W"),
-            (t("Vorige tab", "Previous tab"), "⇧⌘["),
-            (t("Volgende tab", "Next tab"), "⇧⌘]"),
+            (t("Opslaan", "Save"), toets(&Bewaar)),
+            (t("Lezen of bewerken", "Read or edit"), toets(&Wissel)),
+            (t("Tab sluiten", "Close tab"), toets(&SluitTab)),
+            (t("Vorige tab", "Previous tab"), toets(&VorigeTab)),
+            (t("Volgende tab", "Next tab"), toets(&VolgendeTab)),
         ]),
     ]
 }
@@ -97,7 +116,7 @@ impl Render for Sneltoetsen {
         let th = t::thema(window);
         let hoog = window.viewport_size().height - px(t::H_TITELBALK);
         let regel = || div().flex().flex_none().items_center().h(px(t::H_RIJ)).px(px(t::PAD));
-        let rijen = groepen().into_iter().flat_map(|(kop, rijen)| {
+        let rijen = groepen(&cx.key_bindings().borrow()).into_iter().flat_map(|(kop, rijen)| {
             let rijen = rijen.into_iter().map(move |(wat, toets)| {
                 regel()
                     .id(SharedString::from(format!("{kop} {wat}")))
@@ -125,5 +144,43 @@ impl Render for Sneltoetsen {
             .flex_col()
             .child(venster_kop(t("Sneltoetsen", "Keyboard Shortcuts"), th))
             .child(div().id("rijen").role(Role::List).flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.greep).py(px(8.0)).children(rijen))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{KeyBinding, Keymap, Keystroke};
+
+    use super::{ToonGit, groepen, teken};
+
+    fn keymap() -> Keymap {
+        Keymap::new(crate::instellingen::toetsen().into_iter().chain(crate::documenten::toetsen()).collect())
+    }
+
+    #[test]
+    fn toets_zoals_macos_hem_schrijft() {
+        let teken = |toets| teken(&Keystroke::parse(toets).unwrap());
+        assert_eq!(teken("cmd-o"), "⌘O");
+        assert_eq!(teken("cmd-shift-alt-ctrl-f"), "⌃⌥⇧⌘F");
+        assert_eq!(teken("cmd-shift-["), "⇧⌘[");
+        assert_eq!(teken("cmd--"), "⌘-");
+    }
+
+    #[test]
+    fn elke_regel_heeft_een_toets() {
+        for (kop, rijen) in groepen(&keymap()) {
+            for (wat, toets) in rijen {
+                assert!(toets.split("  ").all(|toets| !toets.is_empty()), "{kop}, {wat}: {toets:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn het_venster_volgt_de_keymap() {
+        let toets = |keymap: &Keymap| groepen(keymap)[1].1[0].1.clone();
+        let mut keymap = keymap();
+        assert_eq!(toets(&keymap), "⇧⌘G");
+        keymap.add_bindings([KeyBinding::new("ctrl-cmd-y", ToonGit, None)]);
+        assert_eq!(toets(&keymap), "⌃⌘Y");
     }
 }

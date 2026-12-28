@@ -101,6 +101,29 @@ fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
     }
 }
 
+fn toetsen() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("cmd-q", Stop, None),
+        KeyBinding::new("cmd-h", Verberg, None),
+        KeyBinding::new("alt-cmd-h", VerbergAndere, None),
+        KeyBinding::new("cmd-m", Minimaliseer, None),
+        KeyBinding::new("ctrl-cmd-f", VolledigScherm, None),
+        KeyBinding::new("cmd-shift-g", ToonGit, None),
+        KeyBinding::new("cmd-shift-e", ToonBestanden, None),
+        KeyBinding::new("cmd-shift-p", ToonPoorten, None),
+        KeyBinding::new("cmd-j", NaarTerminal, None),
+        KeyBinding::new("cmd-f", ZoekTerminal, Some("Terminal")),
+        KeyBinding::new("cmd-=", LettersGroter, Some("Terminal")),
+        KeyBinding::new("cmd-+", LettersGroter, Some("Terminal")),
+        KeyBinding::new("cmd--", LettersKleiner, Some("Terminal")),
+        KeyBinding::new("cmd-0", LettersGewoon, Some("Terminal")),
+        KeyBinding::new("cmd-o", OpenProject, None),
+        KeyBinding::new("cmd-n", NieuwProject, None),
+        KeyBinding::new("tab", NoAction, Some("Terminal")),
+        KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
+    ]
+}
+
 pub fn init(cx: &mut App) {
     let json = lees();
     ZED.store(json["iconen"] != "kleur", Ordering::Relaxed);
@@ -136,26 +159,7 @@ pub fn init(cx: &mut App) {
     straks::<Website>(cx, |cx| cx.open_url(WEBSITE));
     melden::init(cx);
     crate::toegankelijk::init(cx);
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Stop, None),
-        KeyBinding::new("cmd-h", Verberg, None),
-        KeyBinding::new("alt-cmd-h", VerbergAndere, None),
-        KeyBinding::new("cmd-m", Minimaliseer, None),
-        KeyBinding::new("ctrl-cmd-f", VolledigScherm, None),
-        KeyBinding::new("cmd-shift-g", ToonGit, None),
-        KeyBinding::new("cmd-shift-e", ToonBestanden, None),
-        KeyBinding::new("cmd-shift-p", ToonPoorten, None),
-        KeyBinding::new("cmd-j", NaarTerminal, None),
-        KeyBinding::new("cmd-f", ZoekTerminal, Some("Terminal")),
-        KeyBinding::new("cmd-=", LettersGroter, Some("Terminal")),
-        KeyBinding::new("cmd-+", LettersGroter, Some("Terminal")),
-        KeyBinding::new("cmd--", LettersKleiner, Some("Terminal")),
-        KeyBinding::new("cmd-0", LettersGewoon, Some("Terminal")),
-        KeyBinding::new("cmd-o", OpenProject, None),
-        KeyBinding::new("cmd-n", NieuwProject, None),
-        KeyBinding::new("tab", NoAction, Some("Terminal")),
-        KeyBinding::new("shift-tab", NoAction, Some("Terminal")),
-    ]);
+    cx.bind_keys(toetsen());
     crate::meldingen::init(menu, cx);
     menu(cx);
 }

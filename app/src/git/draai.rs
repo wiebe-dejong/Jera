@@ -201,6 +201,7 @@ impl Loop<'_> {
 
 pub struct Uit {
     pub gelukt: bool,
+    pub code: Option<i32>,
     pub uit: Vec<u8>,
     pub fout: String,
 }
@@ -280,12 +281,11 @@ pub fn draai(mut cmd: Command, loop_: Loop) -> Result<Uit, Fout> {
     };
     let uit = std::mem::take(&mut *slot(&uit));
     let fout = String::from_utf8_lossy(&slot(&fout)).into_owned();
-    Ok(Uit { gelukt: status.is_none_or(|s| s.success()), uit, fout })
+    Ok(Uit { gelukt: status.is_none_or(|s| s.success()), code: status.and_then(|s| s.code()), uit, fout })
 }
 
 fn commando(map: &Path) -> Result<Command, Fout> {
-    let proef_zonder = cfg!(feature = "schermafdruk") && crate::thuis().join(".proef/zonder-git").exists();
-    if proef_zonder || programma::vind("git").is_none() {
+    if programma::vind("git").is_none() {
         return Err(Fout::new(Soort::GeenGit, ""));
     }
     let mut cmd = programma::git();
@@ -303,14 +303,17 @@ fn commando(map: &Path) -> Result<Command, Fout> {
     Ok(cmd)
 }
 
-fn naar_remote(cmd: &mut Command, map: &Path) {
+fn naar_remote(cmd: &mut Command, map: &Path) -> Result<(), Fout> {
     let eigen = std::env::var("GIT_SSH_COMMAND").ok().filter(|s| !s.is_empty());
-    let ssh = eigen.unwrap_or_else(|| lees(map, &["config", "--get", "core.sshCommand"]));
-    let ssh = if ssh.is_empty() { "ssh".to_string() } else { ssh };
+    let ssh = match eigen {
+        Some(ssh) => ssh,
+        None => zoek(map, &["config", "--get", "core.sshCommand"])?.filter(|s| !s.is_empty()).unwrap_or_else(|| "ssh".to_string()),
+    };
     if ssh.split_whitespace().next().is_some_and(|p| p.ends_with("ssh")) {
         cmd.env("GIT_SSH_COMMAND", format!("{ssh} -oBatchMode=yes -oConnectTimeout=20 -oServerAliveInterval=30 -oServerAliveCountMax=4"));
     }
     cmd.args(["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=120"]);
+    Ok(())
 }
 
 pub fn vraag(map: &Path, args: &[&str], loop_: Loop) -> Result<Uit, Fout> {
@@ -319,8 +322,22 @@ pub fn vraag(map: &Path, args: &[&str], loop_: Loop) -> Result<Uit, Fout> {
     draai(cmd, loop_)
 }
 
-pub fn lees(map: &Path, args: &[&str]) -> String {
-    vraag(map, args, Loop::tot(LEZEN)).map(|uit| String::from_utf8_lossy(&uit.uit).trim().to_string()).unwrap_or_default()
+fn gelezen(uit: Uit) -> Result<String, Fout> {
+    if uit.gelukt { Ok(String::from_utf8_lossy(&uit.uit).into_owned()) } else { Err(Fout::new(soort(&uit.fout), uit.fout.trim())) }
+}
+
+pub fn lees(map: &Path, args: &[&str]) -> Result<String, Fout> {
+    gelezen(vraag(map, args, Loop::tot(LEZEN))?).map(|tekst| tekst.trim().to_string())
+}
+
+pub fn lees_rij(map: &Path, args: &[&str]) -> Result<Vec<String>, Fout> {
+    let tekst = gelezen(vraag(map, args, Loop::tot(LEZEN))?)?;
+    Ok(tekst.split('\0').filter(|deel| !deel.is_empty()).map(str::to_string).collect())
+}
+
+pub fn zoek(map: &Path, args: &[&str]) -> Result<Option<String>, Fout> {
+    let uit = vraag(map, args, Loop::tot(LEZEN))?;
+    if uit.code == Some(1) { Ok(None) } else { gelezen(uit).map(|tekst| Some(tekst.trim().to_string())) }
 }
 
 pub fn doe(map: &Path, args: &[&str]) -> Result<(), Fout> {
@@ -344,7 +361,7 @@ pub fn doe_met(map: &Path, args: &[&str], paden: Option<&[&str]>) -> Result<(), 
 fn doe_een_keer(map: &Path, args: &[&str], paden: Option<&[&str]>) -> Result<(), Fout> {
     let mut cmd = commando(map)?;
     if matches!(args.first(), Some(&("fetch" | "pull" | "push" | "ls-remote"))) {
-        naar_remote(&mut cmd, map);
+        naar_remote(&mut cmd, map)?;
     }
     cmd.args(args);
     if paden.is_some() {
@@ -356,14 +373,17 @@ fn doe_een_keer(map: &Path, args: &[&str], paden: Option<&[&str]>) -> Result<(),
         return Ok(());
     }
     let melding = format!("{}\n{}", uit.fout.trim(), String::from_utf8_lossy(&uit.uit).trim()).trim().to_string();
-    let slot = || Path::new(&lees(map, &["rev-parse", "--absolute-git-dir"])).join("index.lock");
-    let melding = if melding.is_empty() && slot().exists() { format!("Unable to create '{}': File exists.", slot().display()) } else { melding };
+    let slot = || lees(map, &["rev-parse", "--absolute-git-dir"]).ok().map(|git_map| Path::new(&git_map).join("index.lock")).filter(|slot| slot.exists());
+    let melding = match melding.is_empty().then(slot).flatten() {
+        Some(slot) => format!("Unable to create '{}': File exists.", slot.display()),
+        None => melding,
+    };
     Err(Fout::new(soort(&melding), melding))
 }
 
 pub fn vraag_remote(map: &Path, args: &[&str]) -> Result<String, Fout> {
     let mut cmd = commando(map)?;
-    naar_remote(&mut cmd, map);
+    naar_remote(&mut cmd, map)?;
     cmd.args(args);
     let uit = draai(cmd, Loop::tot(OPHALEN))?;
     if uit.gelukt { Ok(String::from_utf8_lossy(&uit.uit).into_owned()) } else { Err(Fout::new(soort(&uit.fout), uit.fout.trim())) }

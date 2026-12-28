@@ -115,7 +115,10 @@ impl GitPaneel {
         self.lees_bestanden(window, cx);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let Some((naam, mail)) = cx.background_executor().spawn(async move { crate::crash::veilig(|| git::naam_en_mail(&map)) }).await else { return };
+            let (naam, mail) = match cx.background_executor().spawn(async move { veilig(|| git::naam_en_mail(&map)) }).await {
+                Ok(wie) => wie,
+                Err(fout) => return git::noteer("naam en e-mail", &fout),
+            };
             if naam.is_some() && mail.is_some() {
                 return;
             }

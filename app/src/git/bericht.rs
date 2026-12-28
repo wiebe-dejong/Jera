@@ -51,7 +51,7 @@ fn vraag(map: &Path, gekozen: &[Wijziging]) -> String {
     format!(
         "Write the commit message for these changes: one line, in the same language and style as the earlier messages, \
          or in English if there are none. Give only the message, without quotes.\n\nEarlier messages:\n{}\n\nChanged:\n{wat}\nDiff:\n{tekst}",
-        git(map, &["log", "-8", "--format=%s"]),
+        git(map, &["log", "-8", "--format=%s"]).unwrap_or_default(),
     )
 }
 

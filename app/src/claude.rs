@@ -1,9 +1,7 @@
 use std::{
     io::{BufRead, Read},
-    os::unix::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{Once, RwLock, mpsc},
+    sync::{Once, RwLock},
     time::{Duration, SystemTime},
 };
 
@@ -50,35 +48,7 @@ pub fn zoek_map() {
 }
 
 fn uit_shell(shell: &Path, wacht: Duration) -> Option<Option<PathBuf>> {
-    const MERK: &str = "__jera_claude__";
-    let mut shell = Command::new(shell);
-    shell
-        .args(["-ilc", &format!("echo {MERK}; /usr/bin/printenv {VARIABELE}; echo {MERK}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    unsafe {
-        shell.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let mut kind = shell.spawn().ok()?;
-    let uitvoer = kind.stdout.take()?;
-    let (stuur, ontvang) = mpsc::channel();
-    std::thread::spawn(move || {
-        let (mut lezer, mut tekst) = (std::io::BufReader::new(uitvoer), Vec::new());
-        while String::from_utf8_lossy(&tekst).matches(MERK).count() < 2 {
-            if !lezer.read_until(b'\n', &mut tekst).is_ok_and(|n| n > 0) {
-                return;
-            }
-        }
-        let _ = stuur.send(String::from_utf8_lossy(&tekst).into_owned());
-    });
-    let tekst = ontvang.recv_timeout(wacht).ok();
-    unsafe { libc::kill(-(kind.id() as i32), libc::SIGKILL) };
-    let _ = kind.wait();
-    let map = PathBuf::from(tekst?.split(MERK).nth(1)?.trim());
+    let map = PathBuf::from(crate::programma::vraag_shell(shell, &format!("/usr/bin/printenv {VARIABELE}"), wacht)?);
     Some(Some(map).filter(|map| map.is_absolute()))
 }
 
