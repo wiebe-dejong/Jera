@@ -520,7 +520,7 @@ impl Render for Jera {
         let b_kolom = self.kolom_breedte(window);
         let lijst = self.eerste_start(th, cx);
         let terminal = match self.tabs.get(self.actief) {
-            Some(tab) if lijst.is_none() => self.panelen(tab, th, window, cx),
+            Some(tab) if lijst.is_none() => self.panelen(tab, th, cx),
             _ => None,
         };
         let voor = (self.actief, self.tabs.len(), window.viewport_size().width, self.tabs_rol.bounds().size.width);
