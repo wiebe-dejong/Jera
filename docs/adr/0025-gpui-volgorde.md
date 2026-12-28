@@ -14,7 +14,7 @@ GPUI werkt een venster bij in één beurt. In die beurt is het venster zelf niet
 - **Loslaten na het slepen van een rand** (`venster.rs`, `render`): `capture_any_mouse_up` en `on_mouse_up_out` zijn samen nodig om het loslaten overal te horen, ook buiten het venster.
 - **De map onder een bestand uit Finder** (`venster.rs`, `on_drag_move::<ExternalPaths>`): deze zet `sleep_map` leeg voordat de mappen in de sessielijst hun eigen map zetten.
 - **Het vlak bestand toevoegen** (`venster.rs`, `toevoegen_vlak`): het ligt over het venster, maar vangt de drop niet zelf. Die gaat naar wat eronder ligt.
-- **Niet slepen tijdens het typen van een naam** (`venster/sessielijst.rs`, `sessielijst`): de regel krijgt dan geen `on_drag`, want slepen selecteert dan tekst in het veld.
+- **Niet slepen tijdens het typen van een naam** (`venster/sessielijst.rs`, `sessie_blok`): de regel krijgt dan geen `on_drag`, want slepen selecteert dan tekst in het veld.
 
 ## Gevolgen
 

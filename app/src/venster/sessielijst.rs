@@ -152,6 +152,26 @@ pub(super) fn agent_rijen(sessie: &Sessie, plek: usize, toetsen: &Toetsen, th: &
         .collect()
 }
 
+fn agents_pijl(sessie: &Sessie, open: bool, th: &Thema, cx: &mut Context<Jera>) -> Stateful<Div> {
+    let id = sessie.id;
+    div()
+        .id(("agents", id))
+        .role(Role::Button)
+        .aria_label("agents")
+        .aria_expanded(open)
+        .flex()
+        .flex_none()
+        .child(pijl(if open { PIJL_OPEN } else { PIJL_DICHT }, th).hover(|d| d.text_color(rgb(th.ink))))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.wissel_agents(id, open, cx);
+        }))
+}
+
+pub(super) fn status_icoon(status: Status, woord: &'static str, id: impl Into<ElementId>, draai: impl Into<ElementId>, th: &Thema) -> Stateful<Div> {
+    div().id(id).flex_none().child(icoon(status, draai, th)).tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
+}
+
 pub(super) fn agent_icoon(stand: agents::Stand, id: SharedString, th: &Thema) -> AnyElement {
     icoon(agent_status(stand), id, th)
 }
@@ -320,13 +340,7 @@ impl Jera {
             .h(px(t::H_RIJ))
             .px(px(t::PAD))
             .when(status == Status::Idle, |d| d.text_color(rgb(th.mute)))
-            .child(
-                div()
-                    .id(("buiten-status", sessie.pid))
-                    .flex_none()
-                    .child(icoon(status, ("buiten-draai", sessie.pid), th))
-                    .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into()),
-            )
+            .child(status_icoon(status, woord, ("buiten-status", sessie.pid), ("buiten-draai", sessie.pid), th))
             .child(div().flex_1().min_w_0().truncate().child(sessie.titel.clone()))
             .when(sessie.over, |d| {
                 d.child(match self.buiten.onderweg {
@@ -353,146 +367,7 @@ impl Jera {
         mappen.sort_by_key(|map| (*map != tab.root, map.to_path_buf()));
         mappen.dedup();
         self.toetsen.begin(Lijst::Sessies, tab.sessies.get(tab.gekozen).map(|s| Rij::Sessie(s.id)), window, cx);
-
-        let groepen = mappen.into_iter().map(|map| {
-            let label = map_label(map, &tab.root);
-            let (map_buf, map_menu) = (map.to_path_buf(), map.to_path_buf());
-            let plus = tekenknop(
-                th,
-                SharedString::from(format!("plus-{}", map.display())),
-                "+",
-                format!("{} {label}", t("nieuwe sessie in", "new session in")),
-            )
-            .on_click(cx.listener(move |this, _, window, cx| this.start(map_buf.clone(), window, cx)))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    this.plus_menu = Some((map_menu.clone(), e.position));
-                    cx.notify();
-                }),
-            );
-            let plus = self.toetsen.rij(Lijst::Sessies, Rij::Plus(map.into()), plus, window, th, cx);
-            let kop = div()
-                .flex()
-                .items_center()
-                .h(px(t::H_RIJ + 2.0))
-                .mt(px(8.0))
-                .pl(px(t::PAD))
-                .text_color(rgb(th.mute))
-                .child(div().flex_1().min_w_0().truncate().child(label.clone()))
-                .child(plus);
-            let naast = tab.naast_sessie().map(|s| s.id);
-            let rijen = tab.sessies.iter().enumerate().filter(|(_, s)| s.map == map).map(
-                |(index, sessie)| {
-                    let gekozen = index == tab.gekozen;
-                    let open = sessie.agents_open.unwrap_or(gekozen);
-                    let id = sessie.id;
-                    let regel = div()
-                        .id(("sessie", sessie.id))
-                        .role(Role::ListItem)
-                        .aria_label(format!("{}, {}", titel(sessie, cx), sessie.status.gezegd()))
-                        .aria_selected(gekozen)
-                        .when(!sessie.agents.is_empty(), |d| d.aria_expanded(open))
-                        .flex()
-                        .items_center()
-                        .gap(px(t::GAP))
-                        .h(px(t::H_RIJ))
-                        .pl(px(t::PAD - t::STREEP))
-                        .pr(px(t::PAD))
-                        .border_l(px(t::STREEP))
-                        .border_color(transparent_black())
-                        .when(sessie.status == Status::Idle, |d| d.text_color(rgb(th.mute)))
-                        .when(gekozen, |d| {
-                            d.bg(rgb(th.sel)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent))
-                        })
-                        .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
-                        .when(naast == Some(id) || self.sessie_menu.is_some_and(|(m, _)| m == id), |d| d.bg(rgb(th.sel)))
-                        .child({
-                            let woord = sessie.status.woord();
-                            div()
-                                .id(("status", sessie.id))
-                                .flex_none()
-                                .child(icoon(sessie.status, ("draai", sessie.id), th))
-                                .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into())
-                        })
-                        .child(match self.naam_veld.as_ref().filter(|v| matches!(v.doel, Doel::Sessie(s) if s == id)) {
-                            Some(veld) => self.naam_invoer(veld, th, cx),
-                            None => div().flex_1().min_w_0().truncate().child(titel(sessie, cx)).into_any_element(),
-                        })
-                        .children(self.wereldbol(sessie, th))
-                        .when(!sessie.agents.is_empty(), |d| {
-                            let bezig = sessie.agents.iter().filter(|a| a.stand == agents::Stand::Bezig).count();
-                            d.child(
-                                div()
-                                    .id(("agents", id))
-                                    .role(Role::Button)
-                                    .aria_label("agents")
-                                    .aria_expanded(open)
-                                    .flex()
-                                    .flex_none()
-                                    .child(
-                                        pijl(if open { PIJL_OPEN } else { PIJL_DICHT }, th)
-                                            .hover(|d| d.text_color(rgb(th.ink))),
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.wissel_agents(id, open, cx);
-                                    })),
-                            )
-                            .when(!open && bezig > 0, |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .font_weight(FontWeight::NORMAL)
-                                        .text_color(rgb(th.mute))
-                                        .child(bezig.to_string()),
-                                )
-                            })
-                        })
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                                this.sessie_menu = Some((id, e.position));
-                                cx.notify();
-                            }),
-                        )
-                        .when(!self.naam_veld.as_ref().is_some_and(|v| matches!(v.doel, Doel::Sessie(s) if s == id)), |d| {
-                            let gesleept = GesleepteSessie { id, map: sessie.map.clone(), titel: titel(sessie, cx) };
-                            d.on_drag(gesleept, |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| this.kies_sessie(index, window, cx)));
-                    let regel = self.toetsen.rij(Lijst::Sessies, Rij::Sessie(id), regel, window, th, cx);
-                    div()
-                        .relative()
-                        .child(regel)
-                        .when(open, |d| d.children(agent_rijen(sessie, index, &self.toetsen, th, window, cx)))
-                        .children([false, true].map(|onder| self.neerzetvlak(sessie, onder, th, cx)))
-                },
-            );
-            let rijen: Vec<AnyElement> = rijen.map(IntoElement::into_any_element).collect();
-            let van_buiten = buiten.iter().filter(|s| s.map == map).map(|s| self.buiten_rij(s, th, window, cx).into_any_element());
-            let rijen: Vec<AnyElement> = rijen.into_iter().chain(van_buiten).collect();
-            let (sel, map_buf) = (th.sel, map.to_path_buf());
-            div()
-                .id(SharedString::from(format!("groep-{}", map.display())))
-                .role(Role::Group)
-                .aria_label(label)
-                .child(kop)
-                .children(rijen)
-                .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)))
-                .on_mouse_move({
-                    let map = map_buf.clone();
-                    cx.listener(move |this, _, _, cx| {
-                        if cx.has_active_drag() {
-                            this.sleep_map = Some(map.clone());
-                        }
-                    })
-                })
-                .on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
-                    this.plak_in(paden.paths().to_vec(), map_buf.clone(), true, cx)
-                }))
-        });
-        let groepen: Vec<AnyElement> = groepen.map(IntoElement::into_any_element).collect();
+        let groepen: Vec<_> = mappen.into_iter().map(|map| self.map_groep(tab, map, &buiten, th, window, cx)).collect();
         div()
             .id("sessielijst")
             .role(Role::List)
@@ -502,6 +377,115 @@ impl Jera {
             .flex_col()
             .min_h_full()
             .children(groepen)
+    }
+
+    fn map_groep(&self, tab: &Tab, map: &Path, buiten: &[&Buiten], th: &Thema, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let label = map_label(map, &tab.root);
+        let kop = self.map_kop(map, &label, th, window, cx);
+        let hier = tab.sessies.iter().enumerate().filter(|(_, s)| s.map == map);
+        let sessies: Vec<_> = hier.map(|(index, sessie)| self.sessie_blok(tab, index, sessie, th, window, cx)).collect();
+        let van_buiten: Vec<_> = buiten.iter().filter(|s| s.map == map).map(|s| self.buiten_rij(s, th, window, cx)).collect();
+        let (sel, sleep_map, map) = (th.sel, map.to_path_buf(), map.to_path_buf());
+        div()
+            .id(SharedString::from(format!("groep-{}", map.display())))
+            .role(Role::Group)
+            .aria_label(label)
+            .child(kop)
+            .children(sessies)
+            .children(van_buiten)
+            .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)))
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if cx.has_active_drag() {
+                    this.sleep_map = Some(sleep_map.clone());
+                }
+            }))
+            .on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
+                this.plak_in(paden.paths().to_vec(), map.clone(), true, cx)
+            }))
+    }
+
+    fn map_kop(&self, map: &Path, label: &str, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Div {
+        let (map_start, map_menu) = (map.to_path_buf(), map.to_path_buf());
+        let plus = tekenknop(
+            th,
+            SharedString::from(format!("plus-{}", map.display())),
+            "+",
+            format!("{} {label}", t("nieuwe sessie in", "new session in")),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| this.start(map_start.clone(), window, cx)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                this.plus_menu = Some((map_menu.clone(), e.position));
+                cx.notify();
+            }),
+        );
+        div()
+            .flex()
+            .items_center()
+            .h(px(t::H_RIJ + 2.0))
+            .mt(px(8.0))
+            .pl(px(t::PAD))
+            .text_color(rgb(th.mute))
+            .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+            .child(self.toetsen.rij(Lijst::Sessies, Rij::Plus(map.into()), plus, window, th, cx))
+    }
+
+    fn sessie_blok(&self, tab: &Tab, index: usize, sessie: &Sessie, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Div {
+        let gekozen = index == tab.gekozen;
+        let open = sessie.agents_open.unwrap_or(gekozen);
+        let id = sessie.id;
+        let titel = titel(sessie, cx);
+        let bezig = sessie.agents.iter().filter(|a| a.stand == agents::Stand::Bezig).count();
+        let naam_veld = self.naam_veld.as_ref().filter(|v| matches!(v.doel, Doel::Sessie(s) if s == id));
+        let gemarkeerd = tab.naast_sessie().is_some_and(|s| s.id == id) || self.sessie_menu.is_some_and(|(m, _)| m == id);
+        let regel = div()
+            .id(("sessie", id))
+            .role(Role::ListItem)
+            .aria_label(format!("{titel}, {}", sessie.status.gezegd()))
+            .aria_selected(gekozen)
+            .when(!sessie.agents.is_empty(), |d| d.aria_expanded(open))
+            .flex()
+            .items_center()
+            .gap(px(t::GAP))
+            .h(px(t::H_RIJ))
+            .pl(px(t::PAD - t::STREEP))
+            .pr(px(t::PAD))
+            .border_l(px(t::STREEP))
+            .border_color(transparent_black())
+            .when(sessie.status == Status::Idle, |d| d.text_color(rgb(th.mute)))
+            .when(gekozen, |d| {
+                d.bg(rgb(th.sel)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent))
+            })
+            .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
+            .when(gemarkeerd, |d| d.bg(rgb(th.sel)))
+            .child(status_icoon(sessie.status, sessie.status.woord(), ("status", id), ("draai", id), th))
+            .child(match naam_veld {
+                Some(veld) => self.naam_invoer(veld, th, cx),
+                None => div().flex_1().min_w_0().truncate().child(titel.clone()).into_any_element(),
+            })
+            .children(self.wereldbol(sessie, th))
+            .when(!sessie.agents.is_empty(), |d| d.child(agents_pijl(sessie, open, th, cx)))
+            .when(!open && bezig > 0, |d| {
+                d.child(div().flex_none().font_weight(FontWeight::NORMAL).text_color(rgb(th.mute)).child(bezig.to_string()))
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.sessie_menu = Some((id, e.position));
+                    cx.notify();
+                }),
+            )
+            .when(naam_veld.is_none(), |d| {
+                let gesleept = GesleepteSessie { id, map: sessie.map.clone(), titel };
+                d.on_drag(gesleept, |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.kies_sessie(index, window, cx)));
+        div()
+            .relative()
+            .child(self.toetsen.rij(Lijst::Sessies, Rij::Sessie(id), regel, window, th, cx))
+            .when(open, |d| d.children(agent_rijen(sessie, index, &self.toetsen, th, window, cx)))
+            .children([false, true].map(|onder| self.neerzetvlak(sessie, onder, th, cx)))
     }
 
     fn neerzetvlak(&self, sessie: &Sessie, onder: bool, th: &Thema, cx: &mut Context<Self>) -> Div {
