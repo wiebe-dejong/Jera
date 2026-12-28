@@ -10,6 +10,7 @@ use gpui_kit::*;
 use super::tekens::{self, Punt, Vorm};
 use crate::thema::{self, Thema};
 
+#[derive(Clone)]
 struct Tekst {
     row: i32,
     col: usize,
@@ -23,7 +24,7 @@ struct Tekst {
     ruim: bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Strook<T> {
     row: i32,
     col: usize,
@@ -41,6 +42,7 @@ enum Streep {
     Door,
 }
 
+#[derive(Clone, Default)]
 pub struct Beeld {
     gronden: Vec<Strook<Rgba>>,
     eigen: Vec<(i32, usize, char, Rgba)>,

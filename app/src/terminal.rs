@@ -1,5 +1,6 @@
 mod invoer;
 mod link;
+mod omloop;
 mod shell;
 mod tekenen;
 mod tekens;
@@ -38,6 +39,7 @@ use crate::toegankelijk::{knop, veld_naam};
 use crate::venster::menuvak;
 use invoer::{Toets, muis_bytes, plak_bytes, sleep_bytes, tekst_bytes, toets, vraagt_muis, vraagt_slepen, wiel_bytes};
 use link::{Link, link_at};
+use omloop::Omloop;
 use shell::Proxy;
 use tekenen::{Cursor, InWording, default_rgb, letter};
 
@@ -102,6 +104,8 @@ struct Zoek {
 struct Gemeld {
     stand: Option<Gelezen>,
     gesprek: Option<String>,
+    uitvoer: Option<Instant>,
+    omloop: Option<Omloop>,
 }
 
 pub struct TerminalView {
@@ -290,6 +294,14 @@ impl TerminalView {
         if let Some(pty) = &self.pty {
             let _ = pty.send(Msg::Shutdown);
         }
+    }
+
+    #[cfg(feature = "schermafdruk")]
+    pub fn test_tekst(&self) -> String {
+        let term = self.term.lock();
+        let grid = term.grid();
+        let rij = |line| (0..grid.columns()).map(|col| grid[Line(line)][Column(col)].c).collect::<String>().trim_end().to_string();
+        (grid.topmost_line().0..grid.screen_lines() as i32).map(|line| rij(line) + "\n").collect()
     }
 
     pub fn write(&self, bytes: Vec<u8>) {
@@ -637,6 +649,7 @@ impl Render for TerminalView {
         let term = self.term.clone();
         let pty = self.pty.clone();
         let metrics = self.metrics.clone();
+        let gemeld = self.commando.starts_with(crate::klaar::CLAUDE_IN_PATH).then(|| self.gemeld.clone());
         let in_wording = self.in_wording.clone();
         let slepen = self.slepen.then(|| cx.weak_entity());
         let (view, focus) = (cx.entity(), self.focus.clone());
@@ -663,7 +676,7 @@ impl Render for TerminalView {
                     |_, _, _| (),
                     move |bounds, _, window, cx| {
                         window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
-                        paint(bounds, &term, pty.as_ref(), &metrics, thema, cursor, link, &in_wording, window, cx);
+                        paint(bounds, &term, pty.as_ref(), &metrics, gemeld.as_deref(), thema, cursor, link, &in_wording, window, cx);
                         if let Some(view) = slepen {
                             let bij_loslaten = view.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
@@ -848,6 +861,7 @@ fn paint(
     term: &FairMutex<Term<Proxy>>,
     pty: Option<&EventLoopSender>,
     metrics: &Mutex<Metrics>,
+    claude: Option<&Mutex<Gemeld>>,
     thema: &'static Thema,
     cursor: Cursor,
     link: Option<(CellPoint, CellPoint)>,
@@ -870,7 +884,21 @@ fn paint(
         m.origin = origin;
         m.cell_w = cell_w;
         m.cell_h = cell_h;
-        let nieuw = (cols, rows) != (term.columns(), term.screen_lines());
+        let naar_pty = |maat: Grid| {
+            if let Some(pty) = pty {
+                let _ = pty.send(Msg::Resize(WindowSize {
+                    num_lines: maat.rows as u16,
+                    num_cols: maat.cols as u16,
+                    cell_width: f32::from(cell_w) as u16,
+                    cell_height: f32::from(cell_h) as u16,
+                }));
+            }
+        };
+        if let Some(maat) = claude.and_then(|gemeld| omloop::probeer_eind(&mut term, gemeld)) {
+            naar_pty(maat);
+        }
+        let bezig = claude.is_some_and(|gemeld| slot(gemeld).omloop.is_some());
+        let nieuw = !bezig && (cols, rows) != (term.columns(), term.screen_lines());
         let nu = Instant::now();
         let klaar = match m.wacht {
             _ if !m.gemeten => true,
@@ -883,22 +911,31 @@ fn paint(
         if !nieuw {
             m.wacht = None;
         } else if klaar {
+            let maat = Grid { cols, rows };
+            match claude.filter(|_| m.gemeten && pty.is_some() && !term.mode().contains(TermMode::ALT_SCREEN)) {
+                Some(_) if cols == term.columns() => {
+                    omloop::andere_hoogte(&mut term, rows);
+                    naar_pty(maat);
+                }
+                Some(gemeld) => {
+                    let beeld = tekenen::lees(&term, thema, link);
+                    slot(gemeld).omloop = Some(Omloop::begin(&mut term, beeld, maat));
+                    naar_pty(Grid { cols, rows: omloop::HOOG });
+                }
+                None => {
+                    term.resize(maat);
+                    naar_pty(maat);
+                }
+            }
             m.gemeten = true;
             m.wacht = None;
-            term.resize(Grid { cols, rows });
-            if let Some(pty) = pty {
-                let _ = pty.send(Msg::Resize(WindowSize {
-                    num_lines: rows as u16,
-                    num_cols: cols as u16,
-                    cell_width: f32::from(cell_w) as u16,
-                    cell_height: f32::from(cell_h) as u16,
-                }));
-            }
-        } else {
+        }
+        if bezig || nieuw {
             window.request_animation_frame();
         }
     }
-    let beeld = tekenen::lees(&term, thema, link);
+    let omloop = claude.and_then(|gemeld| slot(gemeld).omloop.as_ref().map(|omloop| omloop.beeld.clone()));
+    let beeld = omloop.unwrap_or_else(|| tekenen::lees(&term, thema, link));
     drop(term);
 
     let in_wording = (!in_wording.is_empty()).then_some(InWording(in_wording));

@@ -127,6 +127,19 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                     }
                     None
                 }
+                Some(stap) if stap.starts_with("tekst ") => {
+                    let _ = this.update(cx, |jera, cx| {
+                        let regels = jera.gekozen_terminal().map(|terminal| terminal.read(cx).test_tekst());
+                        std::fs::write(&stap[6..], regels.unwrap_or_default())
+                    });
+                    None
+                }
+                Some(stap) if stap.starts_with("grootte ") => {
+                    if let Some((w, h)) = stap[8..].split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) {
+                        let _ = cx.update(|window, _| window.resize(size(px(w), px(h))));
+                    }
+                    None
+                }
                 Some(stap) if stap.starts_with("sleep ") => {
                     let p: Vec<f32> = stap[6..].split(' ').filter_map(|n| n.parse().ok()).collect();
                     if let [x1, y1, x2, y2] = p[..] {

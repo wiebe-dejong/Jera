@@ -25,6 +25,8 @@ Met `--features schermafdruk` maakt Jera beelden van zijn vensters en speelt hij
   | `rol x y dy` | scrolt op die plek dy punten, naar beneden is negatief |
   | `drop x y pad` | zet dat bestand daar neer zoals vanuit Finder |
   | `boven x y pad` | sleept het daarheen zonder los te laten |
+  | `tekst pad` | bewaart alle regels van de gekozen terminal, ook de geschiedenis |
+  | `grootte 900x700` | zet het venster op die maat |
   | `boom pad` | bewaart wat een schermlezer van het venster ziet |
 - **Maat van het venster** (`testhulp.rs`, `start`; `main.rs`, `venster_opties`): `JERA_START=900x700` opent het venster op die maat. `JERA_GROOTTE=900x700|1300x800` zet het venster na het typen op die maten, 30 ms na elkaar, zoals bij slepen aan de rand. `JERA_GROOTTE_NA=seconden` zegt wanneer, standaard 8.
 - **Opname met `JERA_FILM`** (`testhulp.rs`, `film`, `Opname`): `JERA_FILM=map` neemt elk venster op een vaste klok op, voor `proef/film/`.

@@ -166,6 +166,7 @@ impl Read for Lezer {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.bestand.read(buf)?;
         let (gemeld, proxy) = (&self.gemeld, &self.proxy);
+        slot(gemeld).uitvoer = Some(Instant::now());
         self.zoeker.voer(&buf[..n], |bericht| match bericht {
             Bericht::Vraag => proxy.send_event(TermEvent::PtyWrite(osc7501::ANTWOORD.into())),
             Bericht::Stand(stand) => slot(gemeld).stand = stand,
