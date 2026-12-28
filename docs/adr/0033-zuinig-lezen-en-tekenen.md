@@ -15,7 +15,7 @@ Elke stap van het boogje van bezig tekent het hele venster opnieuw. Jera staat d
 - **De terminal tekent mee met het venster** (`venster/naast.rs`, `panelen`): hem met `cached` hergebruiken scheelt gemeten zo'n 0,6% van een kern zolang Claude bezig is, maar daarna weet het beeld niet dat de terminal de focus terugkreeg en komt getypte tekst niet aan. Ook ontbreekt de terminal dan voor een schermlezer.
 - **Buiten beeld knippert niets** (`terminal.rs`, `knipper`): de cursor stopt met knipperen als de terminal sinds de vorige tik niet getekend is. Anders wekt elke terminal die ooit de focus had Jera twee keer per seconde, ook in een andere tab.
 - **Alleen de rijen die te zien zijn** (`venster/bestandsboom.rs`, `boom`): een map met duizenden bestanden kost dan niet meer dan een kleine. `lees_map` vraagt macOS alleen bij een symlink nog apart of het een map is.
-- **De titel van het venster** (`venster.rs`, `render`): die gaat alleen naar macOS als hij anders is.
+- **De titel van het venster** (`venster.rs`, `zet_venstertitel`): die gaat alleen naar macOS als hij anders is.
 
 ## Gevolgen
 

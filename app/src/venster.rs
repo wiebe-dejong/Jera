@@ -510,43 +510,14 @@ impl Render for Jera {
         let vraagt = self.niet_klaar().next().is_some();
         self.stoppen &= vraagt;
         self.volg_boven(window, cx);
-        if let Some(tab) = self.tabs.get(self.actief) {
-            let titel = naam(&tab.root);
-            if self.venstertitel != titel {
-                window.set_window_title(&titel);
-                self.venstertitel = titel;
-            }
-        }
+        self.zet_venstertitel(window);
         let b_kolom = self.kolom_breedte(window);
-        let lijst = self.eerste_start(th, cx);
-        let terminal = match self.tabs.get(self.actief) {
-            Some(tab) if lijst.is_none() => self.panelen(tab, th, cx),
-            _ => None,
-        };
-        let voor = (self.actief, self.tabs.len(), window.viewport_size().width, self.tabs_rol.bounds().size.width);
-        if std::mem::replace(&mut self.tabs_voor, voor) != voor {
-            self.rol_naar_tab();
-            window.request_animation_frame();
-        }
-        let leeg = match (&terminal, self.tabs.get(self.actief)) {
-            (None, Some(tab)) if lijst.is_none() => {
-                let root = tab.root.clone();
-                Some(lege_staat(
-                    th,
-                    t("Geen sessies.", "No sessions."),
-                    knop(th, "leeg-sessie", t("Sessie starten", "Start session"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx))),
-                ))
-            }
-            _ => None,
-        };
+        let werkvlak = self.werkvlak(th, cx);
+        self.houd_tab_in_beeld(window);
         let root = self.tabs.get(self.actief).map(|tab| tab.root.clone());
-        let vlak = root.as_ref().map(|root| {
-            let doel = match self.sleep_map.as_ref().and_then(|map| map.strip_prefix(root).ok()) {
-                Some(rest) if !rest.as_os_str().is_empty() => format!("{}/{}/", naam(root), rest.display()),
-                _ => format!("{}/", naam(root)),
-            };
-            toevoegen_vlak(doel, th).left(px(if self.stand == Stand::Bestanden { b_kolom } else { 0.0 }))
+        let toevoegen = root.as_ref().map(|root| {
+            let links = if self.stand == Stand::Bestanden { b_kolom } else { 0.0 };
+            toevoegen_vlak(self.sleep_doel(root), th).left(px(links))
         });
         div()
             .relative()
@@ -597,13 +568,13 @@ impl Render for Jera {
                                     .flex()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(div().flex().flex_1().min_w_0().children(terminal).children(leeg).children(lijst))
+                                    .child(werkvlak)
                                     .children(self.rechts(th, window, cx)),
                             )
                             .child(self.statusbalk(th, cx)),
                     )
                     .child(greep("rand-kolom", Rand::Kolom, th, cx).left(px(b_kolom - GREEP)))
-                    .children(vlak),
+                    .children(toevoegen),
             )
             .when(self.poorten_open, |d| d.child(self.lade(th, cx)))
             .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, window, cx)))
@@ -617,6 +588,44 @@ impl Render for Jera {
 }
 
 impl Jera {
+    fn zet_venstertitel(&mut self, window: &mut Window) {
+        let Some(titel) = self.tabs.get(self.actief).map(|tab| naam(&tab.root)) else { return };
+        if self.venstertitel != titel {
+            window.set_window_title(&titel);
+            self.venstertitel = titel;
+        }
+    }
+
+    fn houd_tab_in_beeld(&mut self, window: &mut Window) {
+        let voor = (self.actief, self.tabs.len(), window.viewport_size().width, self.tabs_rol.bounds().size.width);
+        if std::mem::replace(&mut self.tabs_voor, voor) != voor {
+            self.rol_naar_tab();
+            window.request_animation_frame();
+        }
+    }
+
+    fn werkvlak(&self, th: &Thema, cx: &mut Context<Self>) -> Div {
+        let vlak = div().flex().flex_1().min_w_0();
+        if let Some(lijst) = self.eerste_start(th, cx) {
+            return vlak.child(lijst);
+        }
+        let Some(tab) = self.tabs.get(self.actief) else { return vlak };
+        if let Some(panelen) = self.panelen(tab, th, cx) {
+            return vlak.child(panelen);
+        }
+        let root = tab.root.clone();
+        let start = knop(th, "leeg-sessie", t("Sessie starten", "Start session"))
+            .on_click(cx.listener(move |this, _, window, cx| this.start(root.clone(), window, cx)));
+        vlak.child(lege_staat(th, t("Geen sessies.", "No sessions."), start))
+    }
+
+    fn sleep_doel(&self, root: &Path) -> String {
+        match self.sleep_map.as_ref().and_then(|map| map.strip_prefix(root).ok()) {
+            Some(rest) if !rest.as_os_str().is_empty() => format!("{}/{}/", naam(root), rest.display()),
+            _ => format!("{}/", naam(root)),
+        }
+    }
+
     fn rechts(&self, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let git = self.tabs.get(self.actief).filter(|_| self.git_open).map(|tab| tab.git.clone())?;
         let breed = self.git_breedte(&git, window, cx);
