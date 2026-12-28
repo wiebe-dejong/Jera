@@ -28,7 +28,7 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn openen_start_niets() {
-        let map = std::env::temp_dir().join(format!("jera-pad-{}", std::process::id()));
+        let map = crate::opslag::testmap("pad");
         std::fs::create_dir_all(map.join("Kwaad.app")).unwrap();
         for (naam, rechten, start) in [
             ("a.txt", 0o644, false),

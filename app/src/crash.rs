@@ -192,8 +192,7 @@ mod tests {
 
     #[test]
     fn alleen_een_echte_crash_telt() {
-        let map = std::env::temp_dir().join(format!("jera-crash-{}", std::process::id()));
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("crash");
         let (markering, crash) = (map.join("loopt.json"), map.join("crash.txt"));
         assert_eq!(vorige(&markering, &crash), None);
         let mut kind = std::process::Command::new("/usr/bin/true").spawn().unwrap();

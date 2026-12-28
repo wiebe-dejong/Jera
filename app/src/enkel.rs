@@ -110,12 +110,6 @@ pub fn volg(luister: UnixListener) -> flume::Receiver<Vraag> {
 mod tests {
     use super::*;
 
-    fn proefmap(naam: &str) -> PathBuf {
-        let map = std::env::temp_dir().join(format!("jera-{naam}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
-        map
-    }
-
     fn eerste(map: &Path) -> Enkel {
         match neem_binnen(map, &[], Duration::from_secs(5)) {
             Start::Eerste(enkel) => enkel,
@@ -125,7 +119,7 @@ mod tests {
 
     #[test]
     fn tweede_geeft_zijn_mappen_door() {
-        let map = proefmap("een");
+        let map = crate::opslag::testmap("een");
         let mut enkel = eerste(&map);
         let vragen = volg(enkel.luister.take().unwrap());
         let mappen = vec![PathBuf::from("/a/met spatie"), PathBuf::from("/b/é\n")];
@@ -141,7 +135,7 @@ mod tests {
 
     #[test]
     fn slot_komt_vrij_als_de_eerste_stopt() {
-        let map = proefmap("vrij");
+        let map = crate::opslag::testmap("vrij");
         let enkel = eerste(&map);
         assert!(matches!(neem_binnen(&map, &[], Duration::from_millis(300)), Start::GeenAntwoord));
         let mut kind = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();

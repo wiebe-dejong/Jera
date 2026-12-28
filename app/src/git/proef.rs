@@ -9,10 +9,7 @@ pub fn g(map: &Path, args: &[&str]) -> String {
 }
 
 pub fn leeg(naam: &str) -> PathBuf {
-    let map = std::env::temp_dir().join(format!("jera-git-{naam}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&map);
-    std::fs::create_dir_all(&map).unwrap();
-    std::fs::canonicalize(map).unwrap()
+    std::fs::canonicalize(crate::opslag::testmap(&format!("git-{naam}"))).unwrap()
 }
 
 pub fn kaal(naam: &str) -> PathBuf {

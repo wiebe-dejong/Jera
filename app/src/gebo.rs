@@ -37,8 +37,7 @@ mod tests {
 
     #[test]
     fn een_lokale_sessie_telt_voor_haar_map() {
-        let basis = std::env::temp_dir().join(format!("jera-gebo-lokaal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&basis);
+        let basis = crate::opslag::testmap("gebo-lokaal");
         for map in ["uit/src", "weer-aan", "gewoon", "uit-ander"] {
             std::fs::create_dir_all(basis.join(map)).unwrap();
         }

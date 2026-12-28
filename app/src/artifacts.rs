@@ -230,12 +230,6 @@ mod tests {
         lijst.iter().map(|a| (a.url.as_str(), a.titel.as_str())).collect()
     }
 
-    fn proefmap(naam: &str) -> PathBuf {
-        let map = std::env::temp_dir().join(format!("jera-{naam}-{}", std::process::id()));
-        std::fs::create_dir_all(&map).unwrap();
-        map
-    }
-
     #[test]
     fn gepubliceerd_en_geopend_tellen_gelezen_niet() {
         let uit = lijst(&[
@@ -304,7 +298,7 @@ mod tests {
 
     #[test]
     fn gebo_uit_zijn_database() {
-        let map = proefmap("gebo");
+        let map = crate::opslag::testmap("gebo");
         let db = map.join("proef.db");
         let tabel = "create table artifact (id text, session_id text, title text, url text, time_created integer);
             insert into artifact values ('art_2', 'ses_1', 'Tweede', 'https://voorbeeld.nl/2', 2), ('art_1', 'ses_1', 'Eerste', 'https://voorbeeld.nl/1', 1),
@@ -319,7 +313,7 @@ mod tests {
 
     #[test]
     fn antigravity_uit_de_map_van_het_gesprek() {
-        let map = proefmap("agy");
+        let map = crate::opslag::testmap("agy");
         let zet = |naam: &str, tekst: &str| std::fs::write(map.join(naam), tekst).unwrap();
         zet("walkthrough.md", "# Proef");
         zet("walkthrough.md.metadata.json", r#"{"summary":"Proef","updatedAt":"2026-12-24T16:08:09Z","userFacing":true}"#);

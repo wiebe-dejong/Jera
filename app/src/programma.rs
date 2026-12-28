@@ -157,8 +157,7 @@ mod tests {
 
     #[test]
     fn path_ondanks_een_achtergrondtaak() {
-        let map = std::env::temp_dir().join(format!("jera-path-{}", std::process::id()));
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("path");
         let shell = map.join("shell");
         std::fs::write(&shell, "#!/bin/sh\nsleep 60 &\nexport PATH=/x/eigen:/usr/bin\neval \"$2\"\n").unwrap();
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();

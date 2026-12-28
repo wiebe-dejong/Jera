@@ -850,9 +850,7 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn klonen_en_maken_zeggen_wat_er_misging() {
-        let map = std::env::temp_dir().join(format!("jera-openen-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("openen");
         maak_project(&map.join("nieuw")).unwrap();
         assert!(map.join("nieuw/.git").is_dir());
         assert_eq!(maak_project(&map.join("nieuw")).unwrap_err(), "bestaat al");

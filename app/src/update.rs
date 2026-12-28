@@ -637,12 +637,6 @@ mod proef {
 mod tests {
     use super::*;
 
-    fn proefmap(naam: &str) -> PathBuf {
-        let map = std::env::temp_dir().join(format!("jera-update-{naam}-{}", std::process::id()));
-        leeg(&map).unwrap();
-        map
-    }
-
     #[test]
     fn alleen_hoger() {
         assert!(hoger("0.10.0", "0.9.9"));
@@ -679,7 +673,7 @@ mod tests {
 
     #[test]
     fn wisselen() {
-        let map = proefmap("wissel");
+        let map = crate::opslag::testmap("update-wissel");
         let (app, nieuw) = (map.join("Jera.app"), map.join("vorige/Jera.app"));
         for (pad, tekst) in [(&app, "a"), (&nieuw, "b")] {
             fs::create_dir_all(pad).unwrap();

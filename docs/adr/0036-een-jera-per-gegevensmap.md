@@ -12,7 +12,7 @@ Twee Jera's op dezelfde gegevensmap zouden allebei dezelfde gesprekken hervatten
 - **Opnieuw proberen** (`enkel.rs`, `neem_binnen`): is het slot bezet maar komt er geen antwoord, dan stopt de eerste net of begint hij net. Daarom probeert de tweede het slot en de socket steeds opnieuw.
 - **Pas stoppen na antwoord** (`enkel.rs`, `Vraag::gedaan`): de tweede stopt pas als hij dit antwoord krijgt. Zonder antwoord probeert hij het opnieuw.
 - **Alleen met het slot aan de socket komen** (`enkel.rs`, `neem_binnen`): zonder slot kan de socket van een andere Jera zijn, dus dan blijft Jera ervan af. Met het slot verwijdert hij de oude eerst, want een Jera die omviel liet zijn socket staan.
-- **Lengte van het pad** (`enkel.rs`, `proefmap` in de tests): een pad naar een socket mag hoogstens 104 tekens hebben, dus proefmappen krijgen een korte naam.
+- **Lengte van het pad** (`opslag.rs`, `testmap`): een pad naar een socket mag hoogstens 104 tekens hebben, dus proefmappen krijgen een korte naam.
 
 ## Gevolgen
 

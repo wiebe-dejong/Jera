@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn gesprek_bij_het_begin() {
-        let map = std::env::temp_dir().join(format!("jera-codex-{}", std::process::id()));
+        let map = crate::opslag::testmap("codex");
         let dag = map.join(&dagen("01a2a8cc-3238-7301").unwrap()[0]);
         std::fs::create_dir_all(&dag).unwrap();
         assert_eq!(dagen("01a2a8cc-3238-4301-af39-d4729fd47e44"), None);

@@ -139,16 +139,9 @@ pub fn proces(pid: u32) -> Option<Proces> {
 mod tests {
     use super::*;
 
-    fn proefmap(naam: &str) -> PathBuf {
-        let map = std::env::temp_dir().join(format!("jera-claude-{naam}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
-        std::fs::create_dir_all(&map).unwrap();
-        map
-    }
-
     #[test]
     fn kapotte_regels_in_een_gesprek() {
-        let map = proefmap("kop");
+        let map = crate::opslag::testmap("claude-kop");
         let pad = map.join("a.jsonl");
         let mut inhoud = b"{\"type\":\"user\",\"cwd\":\"/x\n\xff\xfe \"cwd\"\n".to_vec();
         inhoud.extend(b"{\"type\":\"user\",\"cwd\":\"/x/mijn map\",\"message\":\"over \\\"ai-title\\\"\"}\n{\"type\":\"ai-title\",\"aiTi");
@@ -164,7 +157,7 @@ mod tests {
     #[test]
     fn de_map_uit_de_shell() {
         use std::os::unix::fs::PermissionsExt;
-        let map = proefmap("shell");
+        let map = crate::opslag::testmap("claude-shell");
         for (regel, verwacht) in [
             ("echo welkom; export CLAUDE_CONFIG_DIR='/x/mijn claude'", Some(Some("/x/mijn claude".into()))),
             ("unset CLAUDE_CONFIG_DIR", Some(None)),
@@ -184,7 +177,7 @@ mod tests {
 
     #[test]
     fn alleen_sessies_die_draaien() {
-        let map = proefmap("sessies");
+        let map = crate::opslag::testmap("claude-sessies");
         let zet = |naam: &str, inhoud: String| std::fs::write(map.join(naam), inhoud).unwrap();
         let ik = std::process::id();
         zet("goed.json", format!("{{\"pid\":{ik},\"sessionId\":\"goed\"}}"));

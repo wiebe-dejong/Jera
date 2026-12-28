@@ -827,8 +827,7 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn kapotte_bestanden_geven_een_staat() {
-        let map = std::env::temp_dir().join(format!("jera-documenten-{}", std::process::id()));
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("documenten");
         for naam in ["a.pdf", "a.xlsx", "a.xls", "a.ods", "a.json", "leeg.pdf", "leeg.xlsx"] {
             let pad = map.join(naam);
             std::fs::write(&pad, if naam.starts_with("leeg") { "" } else { "PK\u{3}\u{4} geen echt bestand" }).unwrap();

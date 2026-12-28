@@ -123,8 +123,7 @@ mod tests {
     use super::*;
 
     fn proefmap(naam: &str) -> PathBuf {
-        let map = std::env::temp_dir().join(format!("jera-herstart-{naam}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
+        let map = crate::opslag::testmap(&format!("herstart-{naam}"));
         for deel in ["a", "b"] {
             std::fs::create_dir_all(map.join(deel)).unwrap();
         }

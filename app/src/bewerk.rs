@@ -154,8 +154,7 @@ mod tests {
 
     #[test]
     fn vreemde_namen_en_niets_overschrijven() {
-        let map = std::env::temp_dir().join(format!("jera-bewerk-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
+        let map = crate::opslag::testmap("bewerk");
         let (a, b) = (map.join("a"), map.join("b"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
