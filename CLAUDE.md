@@ -80,6 +80,7 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 - `klaar.rs`: wat er op deze Mac staat van wat Jera gebruikt. `programma.rs`: het PATH uit de eigen shell, en git zonder het nepprogramma van macOS te starten.
 - `logboek.rs` (fouten, zonder geheimen), `melden.rs` (de regels onderaan en Probleem melden), `meldingen.rs` (meldingen van macOS) en `crash.rs`.
 - `render.rs`: de services bij Render. De sleutel staat in de sleutelhanger van macOS.
+- `proces.rs`: wat macOS over een proces weet, voor `claude.rs`, `poorten.rs` en `terminal/shell.rs`.
 - `opslag.rs`: bestanden in één keer schrijven, en een kapot bestand opzij zetten.
 
 ## Gegevensmap

@@ -14,7 +14,7 @@ Jera neemt een Claude-sessie uit een andere terminal over door haar proces te st
 - **De plek onthouden** (`buiten.rs`, `Lezer`): een proces verandert niet van plek, dus Jera zoekt die per proces één keer op.
 - **Losse commando's** (`buiten.rs`, `Lezer::lees`): zonder terminal en zonder status is het een los commando, zoals `claude -p`. Dat staat niet in de lijst.
 - **De thuismap** (`buiten.rs`, `root_van`; `oud.rs`, `lees` en `van_claude`): onder de thuismap ligt elk project. Daarom hoort daar alleen een sessie bij die in de thuismap zelf liep, niet een in een submap.
-- **Een proces lezen** (`claude.rs`, `proces`; `terminal/shell.rs`, `voorgrond`): de `unsafe` rond `proc_pidinfo` is veilig omdat `proc_bsdinfo` alleen getallen bevat en macOS hoogstens `MAAT` bytes vult. Het antwoord telt alleen als er precies `MAAT` bytes gelezen zijn; bij een proces dat niet draait of van een andere gebruiker is, komt er niets terug.
+- **Een proces lezen** (`claude.rs`, `proces`; `terminal/shell.rs`, `voorgrond`): allebei via `info` in `proces.rs`. Bij een proces dat niet draait of van een andere gebruiker is, komt er niets terug. ADR 0042 zegt waarom de `unsafe` daar veilig is.
 
 ## Gevolgen
 

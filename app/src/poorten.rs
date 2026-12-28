@@ -13,6 +13,7 @@ use std::{
 use crate::claude;
 use crate::logboek;
 use crate::opslag::slot;
+use crate::proces::{self, pidinfo};
 use crate::venster::Soort;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -23,7 +24,7 @@ pub struct Proces {
 
 impl Proces {
     fn van(pid: u32) -> Option<Self> {
-        let info: libc::proc_bsdinfo = pidinfo(pid, libc::PROC_PIDTBSDINFO)?;
+        let info = proces::info(pid)?;
         Some(Self { pid, begin: (info.pbi_start_tvsec, info.pbi_start_tvusec) })
     }
 
@@ -364,13 +365,6 @@ fn docker() -> Containers {
 
 fn boven(pid: u32, ouders: &HashMap<u32, u32>) -> impl Iterator<Item = u32> + '_ {
     std::iter::successors(Some(pid), |p| ouders.get(p).copied().filter(|o| *o > 1)).take(32)
-}
-
-fn pidinfo<T: Copy>(pid: u32, soort: i32) -> Option<T> {
-    let mut uit = std::mem::MaybeUninit::<T>::zeroed();
-    let maat = size_of::<T>() as i32;
-    let gelezen = unsafe { libc::proc_pidinfo(pid as i32, soort, 0, uit.as_mut_ptr().cast(), maat) };
-    (gelezen == maat).then(|| unsafe { uit.assume_init() })
 }
 
 #[derive(Clone, Copy)]

@@ -125,12 +125,7 @@ impl Proces {
 }
 
 pub fn proces(pid: u32) -> Option<Proces> {
-    const MAAT: usize = std::mem::size_of::<libc::proc_bsdinfo>();
-    let info = unsafe {
-        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
-        let gelezen = libc::proc_pidinfo(pid.try_into().ok()?, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), MAAT as i32);
-        (gelezen == MAAT as i32).then_some(info)?
-    };
+    let info = crate::proces::info(pid)?;
     let naam: Vec<u8> = info.pbi_name.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
     Some(Proces {
         ouder: info.pbi_ppid,

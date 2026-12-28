@@ -8,7 +8,7 @@ Jera toont welke poorten open staan en kan die processen stoppen. macOS gebruikt
 
 - **Een proces is pid en begin** (`poorten.rs`, `Proces`): macOS geeft een pid later aan een ander proces. Aan het moment waarop het begon is te zien of het nog hetzelfde is. Is het proces weg of van een andere gebruiker, dan is er geen `Proces`.
 - **Stoppen** (`poorten.rs`, `stop`): `leeft` zag het proces net nog, en alleen dat ene pid krijgt het signaal, geen groep.
-- **`pidinfo` alleen met getallen** (`poorten.rs`, `pidinfo`): `T` moet een C-struct van alleen getallen zijn die bij `soort` hoort. macOS schrijft hoogstens `maat` bytes, en nul is een geldige waarde voor elk veld. Het antwoord is leeg als het proces er niet meer is of Jera het niet mag weten.
+- **`pidinfo` alleen met getallen** (`proces.rs`, `pidinfo`): `T` moet een C-struct van alleen getallen zijn die bij `soort` hoort. macOS schrijft hoogstens `maat` bytes, en nul is een geldige waarde voor elk veld. Het antwoord telt alleen als er precies `maat` bytes gelezen zijn; het is leeg als het proces er niet meer is of Jera het niet mag weten.
 - **Ouders van elk proces** (`poorten.rs`, `KortInfo`): `proc_bsdshortinfo` uit `sys/proc_info.h` geeft macOS van elk proces, ook van een andere gebruiker.
 - **Gestopt maar nog niet opgehaald** (`poorten.rs`, `SZOMB`): dit is de status van een proces dat gestopt is, maar waar zijn ouder nog niet naar keek. Zo'n proces telt niet mee.
 - **Ruimte in de lijst met processen** (`poorten.rs`, `processen`): er kunnen processen bij komen tussen het tellen en het lezen, dus de lijst krijgt 64 plekken extra. De tweede aanroep is veilig omdat de maat die van `pids` is.
