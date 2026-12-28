@@ -32,6 +32,10 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 schermafdruk = ["dep:gpui-pre", "dep:gpui-pre-platform"]
 updateproef = []
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
 [lints.clippy]
 collapsible_if = "allow"
 collapsible_match = "allow"

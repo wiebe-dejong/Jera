@@ -53,10 +53,12 @@ pub(super) struct Toetsen {
     rij: RefCell<Option<Rij>>,
     gekozen: RefCell<Option<Rij>>,
     toon: Cell<bool>,
+    naar_in_boom: RefCell<Option<PathBuf>>,
     plek: Rc<Cell<Bounds<Pixels>>>,
     pub(super) kolom_rol: ScrollHandle,
     pub(super) boven_rol: ScrollHandle,
     pub(super) oud_rol: UniformListScrollHandle,
+    pub(super) boom_rol: UniformListScrollHandle,
     boven: Option<Boven>,
     terug: Option<FocusHandle>,
     pub(super) venster: FocusHandle,
@@ -87,10 +89,12 @@ impl Toetsen {
             rij: RefCell::default(),
             gekozen: RefCell::default(),
             toon: Cell::default(),
+            naar_in_boom: RefCell::default(),
             plek: Rc::default(),
             kolom_rol: ScrollHandle::new(),
             boven_rol: ScrollHandle::new(),
             oud_rol: UniformListScrollHandle::new(),
+            boom_rol: UniformListScrollHandle::new(),
             boven: None,
             terug: None,
             venster: cx.focus_handle(),
@@ -127,12 +131,11 @@ impl Toetsen {
         let handvat = self.handvat(lijst, rij, cx).tab_index(0).tab_stop(halte);
         let focus = handvat.is_focused(window);
         let nieuw = focus && self.rij.replace(Some(rij.clone())).as_ref() != Some(rij);
-        let in_kolom = IN_KOLOM.contains(&lijst);
-        let gekozen = in_kolom && self.toon.get() && self.gekozen.borrow().as_ref() == Some(rij);
+        let gekozen = lijst == Lijst::Sessies && self.toon.get() && self.gekozen.borrow().as_ref() == Some(rij);
         if gekozen {
             self.toon.set(false);
         }
-        let rol = (in_kolom && (nieuw || gekozen)).then(|| self.kolom_rol.clone());
+        let rol = (lijst == Lijst::Sessies && (nieuw || gekozen)).then(|| self.kolom_rol.clone());
         let plek = focus.then(|| self.plek.clone());
         d.track_focus(&handvat).bereikbaar(th).children((plek.is_some() || rol.is_some()).then(|| {
             canvas(
@@ -177,6 +180,9 @@ impl Toetsen {
         if let (Lijst::Oud, Some(plek)) = (lijst, self.plek_van(lijst, rij).and_then(|plek| plek.checked_sub(1))) {
             self.oud_rol.scroll_to_item(plek, ScrollStrategy::Nearest);
         }
+        if let (Lijst::Boom, Rij::Boom(pad)) = (lijst, rij) {
+            self.naar_in_boom.replace(Some(pad.clone()));
+        }
         self.rij.replace(None);
         let handvat = self.handvat(lijst, rij, cx);
         window.focus(&handvat, cx);
@@ -186,7 +192,25 @@ impl Toetsen {
         self.lijsten.borrow().get(&lijst)?.rijen.iter().position(|r| r == rij)
     }
 
-    fn halte(&self, lijst: Lijst) -> Option<Rij> {
+    pub(super) fn toon_in_boom(&self, regels: &[BoomRegel]) {
+        let gekozen = match &*self.gekozen.borrow() {
+            Some(Rij::Boom(pad)) if self.toon.take() => Some(pad.clone()),
+            _ => None,
+        };
+        let Some(naar) = self.naar_in_boom.take().or(gekozen) else { return };
+        if let Some(plek) = regels.iter().position(|regel| matches!(regel, BoomRegel::Item(item, _) if item.pad == naar)) {
+            self.boom_rol.scroll_to_item(plek, ScrollStrategy::Nearest);
+        }
+    }
+
+    pub(super) fn zet_halte(&self, lijst: Lijst, halte: Option<&Rij>, mut zichtbaar: impl Iterator<Item = Rij>) {
+        let mut lijsten = self.lijsten.borrow_mut();
+        let Some(rijen) = lijsten.get_mut(&lijst) else { return };
+        let eerste = zichtbaar.next();
+        rijen.halte = halte.filter(|halte| eerste.as_ref() == Some(halte) || zichtbaar.any(|rij| rij == **halte)).cloned().or(eerste);
+    }
+
+    pub(super) fn halte(&self, lijst: Lijst) -> Option<Rij> {
         let lijsten = self.lijsten.borrow();
         let rijen = lijsten.get(&lijst)?;
         rijen.halte.clone().filter(|halte| rijen.rijen.contains(halte))

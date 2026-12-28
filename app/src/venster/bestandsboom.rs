@@ -3,9 +3,24 @@ use gpui_kit::base::FocusTrapElement;
 use super::*;
 use crate::crash;
 
+#[derive(Clone)]
 pub(super) struct Item {
     pub(super) pad: PathBuf,
     pub(super) map: bool,
+}
+
+pub(super) enum BoomRegel {
+    Item(Item, usize),
+    Nieuw(Option<&'static str>, usize),
+}
+
+impl BoomRegel {
+    pub(super) fn rij(&self) -> Option<Rij> {
+        match self {
+            BoomRegel::Item(item, _) => Some(Rij::Boom(item.pad.clone())),
+            BoomRegel::Nieuw(..) => None,
+        }
+    }
 }
 
 pub(super) struct Menu {
@@ -84,13 +99,17 @@ pub(super) fn lees_map(map: &Path) -> Vec<Item> {
         .flatten()
         .flatten()
         .filter(|e| !VERBORGEN.contains(&e.file_name().to_string_lossy().as_ref()))
-        .map(|e| Item { map: e.path().is_dir(), pad: e.path() })
+        .map(|e| {
+            let pad = e.path();
+            let map = e.file_type().is_ok_and(|soort| if soort.is_symlink() { pad.is_dir() } else { soort.is_dir() });
+            Item { pad, map }
+        })
         .collect();
     items.sort_by_cached_key(|i| (!i.map, naam(&i.pad).to_lowercase()));
     items
 }
 
-pub(super) fn kort_pad(map: &Path) -> String {
+fn kort_pad(map: &Path) -> String {
     let ouder = map.parent().unwrap_or(map);
     let thuis = crate::thuis();
     match ouder.strip_prefix(&thuis) {
@@ -376,53 +395,78 @@ impl Jera {
         .with_priority(1)
     }
 
-    pub(super) fn boom(
-        &self,
-        tab: &Tab,
-        map: &Path,
-        diepte: usize,
-        window: &Window,
-        cx: &mut Context<Self>,
-        rijen: &mut Vec<AnyElement>,
-    ) {
+    pub(super) fn boom(&self, tab: &Tab, window: &Window, cx: &mut Context<Self>) -> UniformList {
+        let gekozen = tab.bestand.clone().filter(|b| b.parent().is_some_and(|map| tab.open.contains_key(map)));
+        self.toetsen.begin(Lijst::Boom, gekozen.map(Rij::Boom), window, cx);
+        let mut regels = vec![BoomRegel::Item(Item { pad: tab.root.clone(), map: true }, 0)];
+        self.boom_regels(tab, &tab.root, 1, &mut regels);
+        for (index, regel) in regels.iter().enumerate() {
+            match regel {
+                BoomRegel::Item(item, _) => self.toetsen.erbij(Lijst::Boom, Rij::Boom(item.pad.clone())),
+                BoomRegel::Nieuw(..) => self.toetsen.boom_rol.scroll_to_item(index, ScrollStrategy::Nearest),
+            }
+        }
+        self.toetsen.toon_in_boom(&regels);
+        let halte = self.toetsen.halte(Lijst::Boom);
+        uniform_list(
+            "boom-lijst",
+            regels.len(),
+            cx.processor(move |this, zichtbaar: std::ops::Range<usize>, window, cx| {
+                let Some(tab) = this.tabs.get(this.actief) else { return Vec::new() };
+                let regels = &regels[zichtbaar];
+                this.toetsen.zet_halte(Lijst::Boom, halte.as_ref(), regels.iter().filter_map(BoomRegel::rij));
+                regels
+                    .iter()
+                    .map(|regel| match regel {
+                        BoomRegel::Item(item, diepte) => this.boom_rij(tab, item, *diepte, window, cx),
+                        BoomRegel::Nieuw(ext, diepte) => this.nieuw_rij(*ext, *diepte, window, cx),
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.toetsen.boom_rol)
+        .size_full()
+    }
+
+    fn boom_regels(&self, tab: &Tab, map: &Path, diepte: usize, regels: &mut Vec<BoomRegel>) {
         let Some(items) = tab.open.get(map) else { return };
-        let th = t::thema(window);
-        if let Some(veld) = &self.naam_veld {
-            if let Doel::Nieuw { map: m, ext } = &veld.doel {
-                if m == map {
-                    let icoon = match ext {
-                        None => bestandsicoon::map(false, th),
-                        Some(ext) => bestandsicoon::bestand(Path::new(&format!("naam{ext}")), th),
-                    };
-                    rijen.push(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(GAP_KLEIN))
-                            .h(px(t::H_RIJ))
-                            .pl(px(t::PAD + t::INSPRING * diepte as f32 + t::ICOON + GAP_KLEIN))
-                            .pr(px(t::PAD))
-                            .child(icoon)
-                            .child(self.naam_invoer(veld, th, cx))
-                            .into_any_element(),
-                    );
-                }
+        if let Some(Doel::Nieuw { map: hierin, ext }) = self.naam_veld.as_ref().map(|veld| &veld.doel) {
+            if hierin == map {
+                regels.push(BoomRegel::Nieuw(*ext, diepte));
             }
         }
         for item in items {
-            rijen.push(self.boom_rij(tab, item, diepte, None, window, cx));
-            if item.map && tab.open.contains_key(&item.pad) {
-                self.boom(tab, &item.pad, diepte + 1, window, cx, rijen);
+            regels.push(BoomRegel::Item(item.clone(), diepte));
+            if item.map {
+                self.boom_regels(tab, &item.pad, diepte + 1, regels);
             }
         }
     }
 
-    pub(super) fn boom_rij(
+    fn nieuw_rij(&self, ext: Option<&'static str>, diepte: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let th = t::thema(window);
+        let icoon = match ext {
+            None => bestandsicoon::map(false, th),
+            Some(ext) => bestandsicoon::bestand(Path::new(&format!("naam{ext}")), th),
+        };
+        div()
+            .flex()
+            .items_center()
+            .w_full()
+            .gap(px(GAP_KLEIN))
+            .h(px(t::H_RIJ))
+            .pl(px(t::PAD + t::INSPRING * diepte as f32 + t::ICOON + GAP_KLEIN))
+            .pr(px(t::PAD))
+            .child(icoon)
+            .children(self.naam_veld.as_ref().map(|veld| self.naam_invoer(veld, th, cx)))
+            .into_any_element()
+    }
+
+    fn boom_rij(
         &self,
         tab: &Tab,
         item: &Item,
         diepte: usize,
-        waar: Option<String>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -452,6 +496,7 @@ impl Jera {
             true => bestandsicoon::map(open, th),
             false => bestandsicoon::bestand(&item.pad, th),
         };
+        let waar = (diepte == 0).then(|| kort_pad(&item.pad));
         let hernoem = self.naam_veld.as_ref().filter(|v| matches!(&v.doel, Doel::Hernoem(p) if *p == item.pad));
         let tekst = match (hernoem, waar) {
             (Some(veld), _) => self.naam_invoer(veld, th, cx),
@@ -466,7 +511,6 @@ impl Jera {
                 .into_any_element(),
         };
         let plek = Rij::Boom(item.pad.clone());
-        self.toetsen.erbij(Lijst::Boom, plek.clone());
         let halte = self.toetsen.is_halte(Lijst::Boom, &plek);
         let rij = div()
             .id(SharedString::from(format!("boom-{}", item.pad.display())))
@@ -477,6 +521,7 @@ impl Jera {
             .when(item.map, |d| d.aria_expanded(open))
             .flex()
             .items_center()
+            .w_full()
             .gap(px(GAP_KLEIN))
             .h(px(t::H_RIJ))
             .pl(px(t::PAD - t::STREEP + t::INSPRING * diepte as f32))

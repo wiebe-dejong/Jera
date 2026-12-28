@@ -63,6 +63,7 @@ fn buiten_status(sessie: &Buiten) -> (Status, &'static str) {
     (status, status.woord())
 }
 
+#[derive(Clone)]
 enum OudRegel {
     Dag(String, bool),
     Sessie(usize),
@@ -583,15 +584,14 @@ impl Jera {
         for regel in &regels {
             self.toetsen.erbij(Lijst::Oud, regel.rij(tab));
         }
-        let regels = regels.len();
+        let aantal = regels.len();
         let lijst = uniform_list(
             "oud-lijst",
-            regels,
-            cx.processor(|this, zichtbaar: std::ops::Range<usize>, window, cx| {
+            aantal,
+            cx.processor(move |this, zichtbaar: std::ops::Range<usize>, window, cx| {
                 let th = t::thema(window);
                 let Some(tab) = this.tabs.get(this.actief) else { return Vec::new() };
-                let regels = oud_regels(tab).into_iter().skip(zichtbaar.start).take(zichtbaar.len());
-                regels.map(|regel| this.oud_rij(tab, regel, th, window, cx)).collect()
+                regels[zichtbaar].iter().map(|regel| this.oud_rij(tab, regel.clone(), th, window, cx)).collect()
             }),
         )
         .track_scroll(&self.toetsen.oud_rol);
@@ -604,7 +604,7 @@ impl Jera {
             .border_t(px(t::LIJN))
             .border_color(rgb(th.line))
             .child(kop)
-            .when(regels > 0, |d| d.child(lijst.h(px(t::H_RIJ * regels.min(OUD_ZICHTBAAR) as f32))))
+            .when(aantal > 0, |d| d.child(lijst.h(px(t::H_RIJ * aantal.min(OUD_ZICHTBAAR) as f32))))
     }
 
     fn oud_rij(&self, tab: &Tab, regel: OudRegel, th: &Thema, window: &Window, cx: &mut Context<Self>) -> AnyElement {

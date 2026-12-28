@@ -31,7 +31,7 @@ mod toetsenbord;
 mod volgen;
 
 pub(crate) use afsluiten::{stop, stop_echt};
-use bestandsboom::{Gesleept, Item, Menu, kort_pad, lees_map};
+use bestandsboom::{BoomRegel, Gesleept, Item, Menu, lees_map};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
@@ -156,6 +156,7 @@ pub struct Jera {
     sluiten: Option<PathBuf>,
     stoppen: bool,
     start: eerste_start::Start,
+    venstertitel: String,
     tabs_rol: ScrollHandle,
     tabs_voor: (usize, usize, Pixels, Pixels),
     naam_veld: Option<NaamVeld>,
@@ -229,6 +230,7 @@ impl Jera {
             sluiten: None,
             stoppen: false,
             start: eerste_start::Start::default(),
+            venstertitel: String::new(),
             tabs_rol: ScrollHandle::new(),
             tabs_voor: Default::default(),
             naam_veld: None,
@@ -495,12 +497,16 @@ impl Render for Jera {
         self.stoppen &= vraagt;
         self.volg_boven(window, cx);
         if let Some(tab) = self.tabs.get(self.actief) {
-            window.set_window_title(&naam(&tab.root));
+            let titel = naam(&tab.root);
+            if self.venstertitel != titel {
+                window.set_window_title(&titel);
+                self.venstertitel = titel;
+            }
         }
         let b_kolom = self.kolom_breedte(window);
         let lijst = self.eerste_start(th, cx);
         let terminal = match self.tabs.get(self.actief) {
-            Some(tab) if lijst.is_none() => self.panelen(tab, th, cx),
+            Some(tab) if lijst.is_none() => self.panelen(tab, th, window, cx),
             _ => None,
         };
         let voor = (self.actief, self.tabs.len(), window.viewport_size().width, self.tabs_rol.bounds().size.width);

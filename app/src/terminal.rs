@@ -130,6 +130,7 @@ pub struct TerminalView {
     thema: &'static Thema,
     knippert: bool,
     cursor_aan: bool,
+    getekend: bool,
     _knipper: Task<()>,
     slepen: bool,
     doorgegeven: Option<(usize, usize)>,
@@ -169,6 +170,7 @@ impl TerminalView {
             thema: &thema::DONKER,
             knippert: false,
             cursor_aan: true,
+            getekend: false,
             _knipper: Task::ready(()),
             slepen: false,
             doorgegeven: None,
@@ -263,11 +265,13 @@ impl TerminalView {
         self._knipper = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
                 cx.background_executor().timer(KNIPPER).await;
-                let wissel = this.update(cx, |view, cx| {
+                let in_beeld = this.update(cx, |view, cx| {
+                    view.knippert = std::mem::take(&mut view.getekend);
                     view.cursor_aan = !view.cursor_aan;
                     cx.notify();
+                    view.knippert
                 });
-                if wissel.is_err() {
+                if !matches!(in_beeld, Ok(true)) {
                     break;
                 }
             }
@@ -605,6 +609,7 @@ impl TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.proxy.gezien();
+        self.getekend = true;
         let thema = thema::thema(window);
         self.thema = thema;
         let focus = self.focus.is_focused(window);

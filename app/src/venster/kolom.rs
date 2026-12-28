@@ -87,19 +87,15 @@ impl Jera {
         let inhoud = match (self.stand, self.tabs.get(self.actief)) {
             (Stand::Sessies, Some(tab)) => self.sessielijst(tab, th, window, cx).into_any_element(),
             (Stand::Bestanden, Some(tab)) => {
-                let gekozen = tab.bestand.clone().filter(|b| b.parent().is_some_and(|map| tab.open.contains_key(map)));
-                self.toetsen.begin(Lijst::Boom, gekozen.map(Rij::Boom), window, cx);
-                let hoofdmap = Item { pad: tab.root.clone(), map: true };
-                let mut rijen = vec![self.boom_rij(tab, &hoofdmap, 0, Some(kort_pad(&tab.root)), window, cx)];
-                self.boom(tab, &tab.root, 1, window, cx, &mut rijen);
+                let boom = self.boom(tab, window, cx);
                 let root = tab.root.clone();
                 div()
                     .id("boom")
                     .role(Role::Tree)
                     .aria_label(t("bestanden", "files"))
                     .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Boom, e, window, cx)))
-                    .min_h_full()
-                    .children(rijen)
+                    .h_full()
+                    .child(boom)
                     .on_drop::<Gesleept>(
                         cx.listener(move |this, gesleept: &Gesleept, _, cx| this.zet_neer(&gesleept.0, &root, root.clone(), cx)),
                     )

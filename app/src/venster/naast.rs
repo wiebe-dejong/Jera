@@ -63,13 +63,17 @@ impl Jera {
         cx.notify();
     }
 
-    pub(super) fn panelen(&self, tab: &Tab, th: &Thema, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn panelen(&self, tab: &Tab, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let gekozen = tab.sessies.get(tab.gekozen)?;
         let vak = || div().relative().flex_1().min_w_0().h_full();
         let mut terminal = |sessie: &Sessie| {
             let naam = format!("terminal, {}, {}", titel(sessie, cx), sessie.status.gezegd());
             sessie.terminal.update(cx, |terminal, _| terminal.naam = naam.into());
-            div().size_full().child(sessie.terminal.clone())
+            let terminal = sessie.terminal.clone();
+            div().size_full().map(|d| match window.is_a11y_active() {
+                true => d.child(terminal),
+                false => d.child(terminal.cached(StyleRefinement::default().size_full())),
+            })
         };
         let Some(naast) = tab.naast_sessie() else {
             let id = gekozen.id;
