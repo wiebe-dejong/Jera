@@ -133,120 +133,110 @@ pub(super) fn straal(item: &Item) -> f32 {
     if matches!(item, Item::Los { ruit: true, .. }) { RUIT } else { PUNT }
 }
 
-impl Indeling {
-    pub(super) fn new(repo: Arc<Repo>, staat: &Staat) -> Self {
-        let br = &repo.branches;
-        let (zicht, verborgen) = kies(&repo, staat);
-        let l = volgorde(&repo, &zicht);
-        let lane: HashMap<String, usize> = l.iter().enumerate().map(|(i, &b)| (br[b].naam.clone(), i)).collect();
-        let door = doorlopend(&repo);
-        let kop_h = 16.0 + l.len() as f32 * RN;
+fn commits(b: &Branch, door: bool) -> impl Iterator<Item = &Commit> {
+    b.eigen.iter().chain(b.oud.iter().filter(move |_| door))
+}
 
-        let commits: Vec<Vec<&Commit>> =
-            l.iter().map(|&b| if door[b] { br[b].eigen.iter().chain(br[b].oud.iter()).collect() } else { br[b].eigen.iter().collect() }).collect();
-        let mut rijen: Vec<Rij> = Vec::new();
-        let mut gezien: HashSet<String> = HashSet::new();
-        let mut pt = |h: &str, ts: i64, rijen: &mut Vec<Rij>| {
-            if gezien.insert(h.to_string()) {
-                rijen.push(Rij { h: h.to_string(), ts, dag: false });
+fn rijen(repo: &Repo, l: &[usize], lane: &HashMap<String, usize>, door: &[bool]) -> Vec<Rij> {
+    let mut rijen: Vec<Rij> = Vec::new();
+    let mut gezien: HashSet<String> = HashSet::new();
+    let mut zet = |h: &str, ts: i64| {
+        if gezien.insert(h.to_string()) {
+            rijen.push(Rij { h: h.to_string(), ts, dag: false });
+        }
+    };
+    let mut dagen = Dagen::default();
+    dagen.zet(repo.nu);
+    for &i in l {
+        let (b, door) = (&repo.branches[i], door[i]);
+        zet(&b.h, b.ts);
+        if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0 || o.ahead > 0) {
+            zet(&o.h, o.ts);
+        }
+        if let Some(mb) = b.mb.as_ref().filter(|_| !door) {
+            zet(&mb.h, mb.ts);
+        }
+        if let Some(c) = commits(b, door).find(|c| door && b.basis.is_some() && c.van == b.basis) {
+            zet(&c.h, c.ts);
+        }
+        commits(b, door).chain(b.op_origin.iter()).for_each(|c| dagen.zet(c.ts));
+    }
+    for b in l.iter().map(|&i| &repo.branches[i]) {
+        if let Some(m) = b.merged_into.as_ref().filter(|_| b.basis.as_ref().is_some_and(|n| lane.contains_key(n))) {
+            zet(&m.h, m.ts);
+        }
+    }
+    if let Some(opgehaald) = repo.opgehaald {
+        zet("fetch", opgehaald);
+    }
+    rijen.iter().for_each(|r| dagen.zet(r.ts));
+    rijen.extend(dagen.lijst().into_iter().map(|m| Rij { h: format!("dag:{m}"), ts: m, dag: true }));
+    rijen.sort_by(|a, b| a.ts.cmp(&b.ts).then(b.dag.cmp(&a.dag)));
+    rijen
+}
+
+struct Rooster<'a> {
+    repo: &'a Repo,
+    lane: &'a HashMap<String, usize>,
+    rijen: &'a [Rij],
+    rij: &'a HashMap<String, usize>,
+    merge_van: HashMap<&'a str, usize>,
+    open: &'a HashSet<String>,
+}
+
+impl Rooster<'_> {
+    fn lijn(&self, i: usize, bi: usize, door: bool) -> Lijn {
+        let b = &self.repo.branches[bi];
+        let kop = self.rij[&b.h];
+        let mut op_rij: Vec<(usize, &Commit)> = Vec::new();
+        let mut vakken: BTreeMap<usize, Vec<(&Commit, bool)>> = BTreeMap::new();
+        let mut leg = |c, van: usize, tot: usize, vaag: bool| {
+            let c: &Commit = c;
+            if let Some(&r) = self.rij.get(&c.h) {
+                if c.h != b.h && b.origin.as_ref().is_none_or(|o| c.h != o.h) {
+                    op_rij.push((r, c));
+                }
+                return;
             }
+            let q = self.rijen.partition_point(|r| r.ts <= c.ts).saturating_sub(1);
+            vakken.entry(q.min(tot.saturating_sub(1)).max(van)).or_default().push((c, vaag));
         };
-        let mut dagen = Dagen::default();
-        dagen.zet(repo.nu);
-        for (i, &bi) in l.iter().enumerate() {
-            let b = &br[bi];
-            pt(&b.h, b.ts, &mut rijen);
-            if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0 || o.ahead > 0) {
-                pt(&o.h, o.ts, &mut rijen);
-            }
-            if !door[bi] {
-                if let Some(mb) = &b.mb {
-                    pt(&mb.h, mb.ts, &mut rijen);
-                }
-            }
-            if let (Some(basis), true) = (&b.basis, door[bi]) {
-                if let Some(c) = commits[i].iter().find(|c| c.van.as_ref() == Some(basis)) {
-                    pt(&c.h, c.ts, &mut rijen);
-                }
-            }
-            commits[i].iter().for_each(|c| dagen.zet(c.ts));
-            b.op_origin.iter().for_each(|c| dagen.zet(c.ts));
+        if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0) {
+            b.op_origin.iter().for_each(|c| leg(c, kop, self.rij[&o.h], true));
         }
-        let mut merge_van: HashMap<&str, usize> = HashMap::new();
-        for (i, &bi) in l.iter().enumerate() {
-            if let Some(m) = &br[bi].merged_into {
-                merge_van.entry(m.h.as_str()).or_insert(i);
-                if br[bi].basis.as_ref().is_some_and(|n| lane.contains_key(n)) {
-                    pt(&m.h, m.ts, &mut rijen);
-                }
-            }
+        let begin = b.mb.as_ref().filter(|_| !door).map_or(0, |mb| self.rij[&mb.h]);
+        commits(b, door).for_each(|c| leg(c, begin, kop, false));
+        op_rij.sort_by_key(|(r, _)| *r);
+
+        let van_ander = |c: &Commit| c.van.as_deref().filter(|v| *v != b.naam).and_then(|v| self.lane.get(v)).copied();
+        let los = |c: &Commit, vaag: bool, key: Option<String>| {
+            let via = van_ander(c);
+            let bron = via.or_else(|| self.merge_van.get(c.h.as_str()).copied().filter(|&o| o != i));
+            Item::Los { vaag, key, bron, ruit: via.is_some() }
+        };
+        let groepen = |lijst: Vec<(&Commit, bool)>| {
+            let mut items = groepeer(&b.naam, &lijst, self.open, &|c| van_ander(c).is_some(), &los);
+            items.reverse();
+            items
+        };
+        Lijn {
+            b: bi,
+            door,
+            vast: op_rij.into_iter().map(|(r, c)| (r, los(c, false, None))).collect(),
+            vakken: vakken.into_iter().map(|(q, lijst)| (q, groepen(lijst))).collect(),
+            lees_verder: (b.meer && door).then(|| {
+                let oudste = commits(b, true).map(|c| c.ts).min().unwrap_or(b.ts);
+                self.rijen.iter().position(|r| r.ts >= oudste)
+            }),
         }
-        if let Some(f) = repo.opgehaald {
-            pt("fetch", f, &mut rijen);
-        }
-        rijen.iter().for_each(|r| dagen.zet(r.ts));
-        rijen.extend(dagen.lijst().into_iter().map(|m| Rij { h: format!("dag:{m}"), ts: m, dag: true }));
-        rijen.sort_by(|a, b| a.ts.cmp(&b.ts).then(b.dag.cmp(&a.dag)));
-        let rij: HashMap<String, usize> = rijen.iter().enumerate().map(|(i, r)| (r.h.clone(), i)).collect();
+    }
 
-        let lijnen: Vec<Lijn> = l
-            .iter()
-            .enumerate()
-            .map(|(i, &bi)| {
-                let b = &br[bi];
-                let tr = rij[b.h.as_str()] as isize;
-                let mut op_rij: Vec<(usize, &Commit)> = Vec::new();
-                let mut vakken: BTreeMap<usize, Vec<(&Commit, bool)>> = BTreeMap::new();
-                let mut leg = |lijst: Vec<_>, lo: isize, hi: isize, vaag: bool| {
-                    for c in lijst {
-                        let c: &Commit = c;
-                        if let Some(&r) = rij.get(c.h.as_str()) {
-                            if c.h != b.h && b.origin.as_ref().is_none_or(|o| c.h != o.h) {
-                                op_rij.push((r, c));
-                            }
-                            continue;
-                        }
-                        let idx = rijen.partition_point(|r| r.ts <= c.ts).saturating_sub(1) as isize;
-                        vakken.entry(idx.min(hi).max(lo) as usize).or_default().push((c, vaag));
-                    }
-                };
-                if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0) {
-                    leg(b.op_origin.iter().collect(), tr, rij[o.h.as_str()] as isize - 1, true);
-                }
-                let lo = if door[bi] { 0 } else { b.mb.as_ref().map_or(0, |mb| rij[mb.h.as_str()] as isize) };
-                leg(commits[i].to_vec(), lo, tr - 1, false);
-                op_rij.sort_by_key(|(r, _)| *r);
-
-                let los = |c: &Commit, vaag: bool, key: Option<String>| {
-                    let via = c.van.as_deref().filter(|v| *v != b.naam).and_then(|v| lane.get(v)).copied();
-                    let bron = via.or_else(|| merge_van.get(c.h.as_str()).copied().filter(|&o| o != i));
-                    Item::Los { vaag, key, bron, ruit: via.is_some() }
-                };
-                Lijn {
-                    b: bi,
-                    door: door[bi],
-                    vast: op_rij.into_iter().map(|(r, c)| (r, los(c, false, None))).collect(),
-                    vakken: vakken
-                        .into_iter()
-                        .map(|(q, lijst)| {
-                            let mut items = groepeer(&b.naam, &lijst, &staat.open, &|c| c.van.as_ref().is_some_and(|v| *v != b.naam && lane.contains_key(v)), &los);
-                            items.reverse();
-                            (q, items)
-                        })
-                        .collect(),
-                    lees_verder: (b.meer && door[bi]).then(|| {
-                        let oudste = b.oud.iter().chain(b.eigen.iter()).map(|c| c.ts).min().unwrap_or(b.ts);
-                        rijen.iter().position(|r| r.ts >= oudste)
-                    }),
-                }
-            })
-            .collect();
-
-        let mut gaps = vec![RHMIN; rijen.len()];
-        for lijn in &lijnen {
+    fn hoogtes(&self, lijnen: &[Lijn], boven: f32) -> (Vec<f32>, f32) {
+        let mut gaps = vec![RHMIN; self.rijen.len()];
+        for lijn in lijnen {
             for (&q, items) in &lijn.vakken {
-                let moet = straal_op_rij(&rijen, &repo, lijn, q)
-                    + straal_op_rij(&rijen, &repo, lijn, q + 1)
+                let moet = straal_op_rij(self.rijen, self.repo, lijn, q)
+                    + straal_op_rij(self.rijen, self.repo, lijn, q + 1)
                     + (items.len() + 1) as f32 * RUIMTE
                     + items.iter().map(|o| 2.0 * straal(o)).sum::<f32>();
                 if q + 1 < gaps.len() && gaps[q + 1] < moet {
@@ -254,17 +244,41 @@ impl Indeling {
                 }
             }
         }
-        let mut ys = vec![0.0; rijen.len()];
-        let mut acc = kop_h + 26.0;
-        for q in (0..rijen.len()).rev() {
-            ys[q] = acc;
-            acc += gaps[q];
+        let mut ys = vec![0.0; self.rijen.len()];
+        let mut y = boven;
+        for q in (0..self.rijen.len()).rev() {
+            ys[q] = y;
+            y += gaps[q];
         }
+        (ys, y)
+    }
+}
+
+impl Indeling {
+    pub(super) fn new(repo: Arc<Repo>, staat: &Staat) -> Self {
+        let br = &repo.branches;
+        let (zicht, verborgen) = kies(&repo, staat);
+        let l = volgorde(&repo, &zicht);
+        let lane: HashMap<String, usize> = l.iter().enumerate().map(|(i, &b)| (br[b].naam.clone(), i)).collect();
+        let door = doorlopend(&repo);
+
+        let rijen = rijen(&repo, &l, &lane, &door);
+        let rij: HashMap<String, usize> = rijen.iter().enumerate().map(|(i, r)| (r.h.clone(), i)).collect();
+        let mut merge_van: HashMap<&str, usize> = HashMap::new();
+        for (i, &b) in l.iter().enumerate() {
+            if let Some(m) = &br[b].merged_into {
+                merge_van.entry(&m.h).or_insert(i);
+            }
+        }
+        let rooster = Rooster { repo: &repo, lane: &lane, rijen: &rijen, rij: &rij, merge_van, open: &staat.open };
+        let lijnen: Vec<Lijn> = l.iter().enumerate().map(|(i, &b)| rooster.lijn(i, b, door[b])).collect();
+        let kop_h = 16.0 + l.len() as f32 * RN;
+        let (ys, bodem) = rooster.hoogtes(&lijnen, kop_h + 26.0);
 
         let naam_breed = |b: usize| kort(&br[b].naam).chars().count() as f32 * 12.0 * TEKEN;
         let kop = l.first().map_or(0.0, |&b| x(0) + 7.0 + naam_breed(b) + knoppen(&repo, staat, verborgen).iter().map(|(k, _)| 8.0 + knop_breedte(k)).sum::<f32>() + 8.0);
         let breed = l.iter().enumerate().map(|(i, &b)| x(i) + 7.0 + naam_breed(b) + 50.0).fold(VANZELF.max(kop), f32::max);
-        Indeling { repo, l: lijnen, lane, rijen, rij, ys, bodem: acc, kop_h, breed, verborgen }
+        Indeling { repo, l: lijnen, lane, rijen, rij, ys, bodem, kop_h, breed, verborgen }
     }
 
     pub(super) fn branch(&self, i: usize) -> &Branch {
