@@ -46,7 +46,6 @@ pub(crate) use toetsenbord::toetsen_van_venster;
 use toetsenbord::{Bovenop, IN_KOLOM, Lijst, Rij, Toetsen};
 pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::{Soort, is_id};
-use soort::STARTCOMMANDO;
 
 use crate::agents::{self, Agent};
 use crate::antigravity;

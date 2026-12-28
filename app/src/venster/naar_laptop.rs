@@ -137,7 +137,7 @@ impl Jera {
             let _ = this.update_in(cx, |this, window, cx| match uit {
                 Ok(weg) => this.zet_terminal(id, &weg.kijk_mee(&pc), Some(weg), window, cx),
                 Err(fout) => {
-                    this.zet_terminal(id, &format!("{STARTCOMMANDO} --resume {gesprek}"), None, window, cx);
+                    this.zet_terminal(id, &Soort::Claude.commando(Some(&gesprek)), None, window, cx);
                     Self::meld(mislukt, &fout, window, cx);
                 }
             });
@@ -161,7 +161,7 @@ impl Jera {
             };
             let _ = this.update_in(cx, |this, window, cx| match uit {
                 Ok(terug) => {
-                    this.zet_terminal(id, &format!("{STARTCOMMANDO} {}", terug.start(&weg, bezig)), None, window, cx);
+                    this.zet_terminal(id, &soort::claude_met(&format!(" {}", terug.start(&weg, bezig))), None, window, cx);
                     let root = weg.root.clone();
                     this.laad_oud(root, cx);
                 }

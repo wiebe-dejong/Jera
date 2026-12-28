@@ -158,6 +158,7 @@ pub struct Documenten {
     tabs: Vec<Doc>,
     actief: usize,
     volgende_id: usize,
+    volgende_lezing: usize,
     focus: FocusHandle,
     vraag: Option<Vraag>,
     tab_focus: FocusHandle,
@@ -171,6 +172,7 @@ struct Doc {
     pad: PathBuf,
     soort: Soort,
     gewijzigd: Option<(SystemTime, u64)>,
+    lezing: usize,
     inhoud: Inhoud,
     tekst: Option<SharedString>,
     alleen_lezen: Option<SharedString>,
@@ -295,7 +297,7 @@ impl Documenten {
             schermafdruk(window, cx);
             crate::toegankelijk::bewaar_boom("JERA_DOC_BOOM", window, cx);
         }
-        Self { tabs: Vec::new(), actief: 0, volgende_id: 0, focus, vraag: None, tab_focus: cx.focus_handle(), stil: true, tabs_rol: ScrollHandle::new(), tab_plek: None }
+        Self { tabs: Vec::new(), actief: 0, volgende_id: 0, volgende_lezing: 0, focus, vraag: None, tab_focus: cx.focus_handle(), stil: true, tabs_rol: ScrollHandle::new(), tab_plek: None }
     }
 
     fn toon(&mut self, pad: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -308,7 +310,7 @@ impl Documenten {
         let id = self.volgende_id;
         self.volgende_id += 1;
         let gewijzigd = gewijzigd(&pad);
-        self.tabs.push(Doc { id, pad, soort, gewijzigd, inhoud: Inhoud::Laden, tekst: None, alleen_lezen: None, bewerk: None });
+        self.tabs.push(Doc { id, pad, soort, gewijzigd, lezing: 0, inhoud: Inhoud::Laden, tekst: None, alleen_lezen: None, bewerk: None });
         self.actief = self.tabs.len() - 1;
         self.lees(id, window, cx);
         cx.notify();
@@ -331,16 +333,22 @@ impl Documenten {
     fn lees(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.tabs.iter().find(|doc| doc.id == id) else { return };
         let (pad, soort) = (doc.pad.clone(), doc.soort);
+        self.volgende_lezing += 1;
+        let lezing = self.volgende_lezing;
         cx.spawn_in(window, async move |this, cx| {
             let (gelezen, tekst) = cx.background_executor().spawn(async move { lees(&pad, soort) }).await;
-            let _ = this.update_in(cx, |docs, window, cx| docs.zet(id, gelezen, tekst, window, cx));
+            let _ = this.update_in(cx, |docs, window, cx| docs.zet(id, lezing, gelezen, tekst, window, cx));
         })
         .detach();
     }
 
-    fn zet(&mut self, id: usize, gelezen: Gelezen, tekst: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+    fn zet(&mut self, id: usize, lezing: usize, gelezen: Gelezen, tekst: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.tabs.iter().position(|doc| doc.id == id) else { return };
         let doc = &mut self.tabs[index];
+        if lezing < doc.lezing {
+            return;
+        }
+        doc.lezing = lezing;
         let mijn = doc.gewijzigd(cx);
         if let Some(bewerk) = doc.bewerk.as_mut().filter(|_| mijn) {
             bewerk.buiten |= tekst != doc.tekst;

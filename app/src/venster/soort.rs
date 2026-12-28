@@ -4,11 +4,15 @@ use crate::codex;
 use crate::klaar;
 use crate::taal::t;
 
-pub(super) const STARTCOMMANDO: &str = "claude";
+const STARTCOMMANDO: &str = "claude";
 
 fn als_er(programma: &str, naam: &str, commando: String) -> String {
     let melding = t("niet gevonden. Druk op Enter om te sluiten.", "not found. Press Enter to close.");
     format!("if command -v {programma} >/dev/null; then {commando}; else echo '{naam} {melding}'; read -r; fi")
+}
+
+pub(super) fn claude_met(rest: &str) -> String {
+    format!("{}{}", klaar::CLAUDE_IN_PATH, als_er(STARTCOMMANDO, "Claude Code", format!("{STARTCOMMANDO}{rest}")))
 }
 
 pub(crate) fn is_id(id: &str) -> bool {
@@ -30,10 +34,7 @@ impl Soort {
     pub(super) fn commando(self, gesprek: Option<&str>) -> String {
         let verder = |vlag: &str| gesprek.filter(|id| is_id(id)).map(|id| format!(" {vlag} {id}")).unwrap_or_default();
         match self {
-            Soort::Claude => {
-                let commando = als_er(STARTCOMMANDO, "Claude Code", format!("{STARTCOMMANDO}{}", verder("--resume")));
-                format!("{}{commando}", klaar::CLAUDE_IN_PATH)
-            }
+            Soort::Claude => claude_met(&verder("--resume")),
             Soort::Terminal => String::new(),
             Soort::Codex => {
                 let titel = r#"'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'"#;
