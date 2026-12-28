@@ -218,6 +218,11 @@ $T has-session -t {exact} 2>/dev/null || {{ $T new-session -d -s {naam} -x 120 -
         )
     }
 
+    fn draait(&self, pc: &str) -> Result<bool, String> {
+        let vraag = format!("{}if $T has-session -t {} 2>/dev/null; then echo ja; fi", tmux(), q(&format!("={}", self.naam())));
+        script(Some(pc), &self.top, &vraag).map(|uit| uit == "ja")
+    }
+
     pub fn kijk_mee(&self, pc: &str) -> String {
         let naam = self.naam();
         let daar = format!("{}$T attach -t {}", self.start(&format!("--continue --remote-control {}", q(&naam))), q(&format!("={naam}")));
@@ -331,7 +336,13 @@ fn zet_over(pc: &str, weg: &mut Weg, vraag: &str) -> Result<(), String> {
     wijzig(|alle| alle.push(weg.clone()))?;
     std::fs::rename(weg.gesprek(), weg.gesprek_weg()).map_err(|e| e.to_string())?;
     let claude = format!("--resume {} --remote-control {} {}", q(&weg.id), q(&weg.naam()), q(vraag));
-    script(Some(pc), &weg.top, &weg.start(&claude)).map(drop)
+    match script(Some(pc), &weg.top, &weg.start(&claude)) {
+        Err(fout) if weg.draait(pc) != Ok(false) => {
+            noteer("starten", Err::<(), _>(fout));
+            Ok(())
+        }
+        uit => uit.map(drop),
+    }
 }
 
 fn klaarzetten(weg: &Weg, origin: &str) -> String {

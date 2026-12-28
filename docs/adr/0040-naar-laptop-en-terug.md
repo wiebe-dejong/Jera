@@ -16,6 +16,7 @@ Een Claude-sessie kan met haar gesprek en code naar een tweede Mac en weer terug
 - **Alvast versturen** (`laptop.rs`, `voorbereid`): de code tot en met de laatste commit gaat al naar de laptop terwijl de sessie hier nog doorloopt.
 - **Een bezette werkmap** (`laptop.rs`, `voorbereid`): is de werkmap bezet of van een ander project met dezelfde naam, dan krijgt ze een nummer erachter.
 - **Mislukt wegbrengen** (`laptop.rs`, `breng`): de sessie is hier net gestopt. Lukt het niet, dan staat alles hier weer zoals het was.
+- **Weggevallen bij het starten** (`laptop.rs`, `zet_over` en `draait`): valt ssh weg terwijl de sessie daar start, dan kan ze al draaien. Jera vraagt het na en zet het gesprek hier alleen terug als de laptop zegt dat ze er niet is. Draait ze, of komt er geen antwoord, dan geldt ze als weggebracht; meekijken koppelt weer als de lijn terug is.
 - **De werkmap leegmaken mag** (`laptop.rs`, `klaarzetten`): dit wist branches en bestanden op de laptop. Dat kan alleen omdat het werk van de vorige keer al is teruggehaald. De map krijgt dezelfde branch en commit, met het werk dat niet gecommit was als wijzigingen.
 - **Meekijken** (`laptop.rs`, `kijk_mee`): de terminal koppelt opnieuw als de lijn wegvalt. Draait de sessie op de laptop niet meer, dan gaat ze daar verder waar ze was.
 - **Terug in de map of in een branch** (`laptop.rs`, `verwerk`): is hier intussen iets veranderd, dan komt het werk in een eigen branch en blijft de map zoals ze is. De branches van de laptop staan dan al onder `refs/jera/<naam>/heads`.
