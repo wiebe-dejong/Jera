@@ -361,15 +361,33 @@ fn verwijder_een(map: &Path, weg: &Weg) -> Uitkomst {
         let daar = daar.lines().filter_map(|r| r.split_once('\t')).find(|(_, r)| *r == hier).map(|(h, _)| h.to_string());
         match daar {
             Some(d) if d != *h => return veranderd(),
-            Some(_) => doe(map, &["push", "-q", &remote, "--delete", &hier])?,
+            Some(_) => doe(map, &["push", "-q", &format!("--force-with-lease={hier}:{h}"), &remote, "--delete", &hier])?,
             None => doe(map, &["update-ref", "-d", &format!("refs/remotes/{remote}/{naam}")])?,
         }
     }
     if let Some(h) = &weg.lokaal {
-        doe(map, &["branch", "-q", "-D", "--", naam])?;
+        niet_in_gebruik(map, &hier)?;
+        if let Err(fout) = doe(map, &["update-ref", "--no-deref", "-d", &hier, h]) {
+            return if hash_van(map, &hier)?.as_ref() == Some(h) { Err(fout) } else { veranderd() };
+        }
+        if let Err(fout) = doe(map, &["config", "--remove-section", &format!("branch.{naam}")]) {
+            if !fout.melding.contains("no such section") {
+                draai::noteer("instellingen van een branch opruimen", &fout);
+            }
+        }
         logboek::noteer("git", &format!("branch verwijderd: {naam} {h}"));
     }
     Ok(())
+}
+
+fn niet_in_gebruik(map: &Path, hier: &str) -> Uitkomst {
+    let zelfde = format!("{hier}:{hier}");
+    doe(map, &["fetch", "-q", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", ".", &zelfde]).map_err(|fout| {
+        match fout.melding.contains("refusing to fetch into") {
+            true => Fout::new(Soort::Anders, t("branch is nog ergens uitgecheckt", "branch is still checked out somewhere")),
+            false => fout,
+        }
+    })
 }
 
 pub fn gh_klaar() -> Uitkomst {

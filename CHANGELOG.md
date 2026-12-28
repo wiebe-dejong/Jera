@@ -15,6 +15,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 - Moving a session to the remote: when the connection drops after the session started there, it no longer runs in two places.
 - Moving two sessions to the remote at the same time no longer loses one of them.
 - A PDF with an extremely long page no longer takes hundreds of MB of memory.
+- Git: a commit that arrives while a merged branch is being deleted is no longer lost; the branch stays.
 
 ## [0.6.1] - 2026-12-28
 

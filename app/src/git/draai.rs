@@ -173,6 +173,8 @@ pub fn soort(tekst: &str) -> Soort {
         Soort::Onbereikbaar
     } else if heeft(&["hook declined", "protected branch", "GH006", "GH013", "GH001", "[remote rejected]"]) {
         Soort::Geweigerd
+    } else if heeft(&["(stale info)"]) {
+        Soort::Veranderd
     } else if heeft(&["(fetch first)", "(non-fast-forward)"]) {
         Soort::Achter
     } else if heeft(&["untracked working tree files would be", "already exists, no checkout"]) {
@@ -468,6 +470,7 @@ mod tests {
             ("fatal: unable to access 'https://x/': Could not resolve host: x", Soort::Onbereikbaar),
             ("ssh: Could not resolve hostname x: nodename nor servname provided\nfatal: Could not read from remote repository.", Soort::Onbereikbaar),
             (" ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs", Soort::Achter),
+            (" ! [rejected]        feat/y (stale info)\nerror: failed to push some refs", Soort::Veranderd),
             ("remote: error: GH006: Protected branch update failed\n ! [remote rejected] main -> main (protected branch hook declined)", Soort::Geweigerd),
             ("*** Please tell me who you are.", Soort::GeenNaam),
             ("error: gpg failed to sign the data", Soort::Ondertekenen),

@@ -730,6 +730,55 @@ fn verwijder_kijkt_ook_op_github() {
 }
 
 #[test]
+fn verwijder_laat_werk_staan_dat_er_tijdens_het_verwijderen_bij_komt() {
+    let (werk, _) = met_origin("tijdens");
+    gemerged(&werk, "feat/y");
+    g(&werk, &["push", "-q", "-u", "origin", "main", "feat/y"]);
+    let r = lees(&werk);
+    let nieuw = g(&werk, &["commit-tree", "feat/y^{tree}", "-p", "feat/y", "-m", "later"]);
+    let origin = g(&werk, &["remote", "get-url", "origin"]);
+    g(&werk, &["push", "-q", "origin", &format!("{nieuw}:refs/heads/anders")]);
+
+    let na_het_kijken = werk.join(".git/na-het-kijken");
+    schrijf(&werk, ".git/na-het-kijken", &format!("#!/bin/sh\ngit-upload-pack \"$@\"\ngit -C '{origin}' update-ref refs/heads/feat/y {nieuw}\n"));
+    std::fs::set_permissions(&na_het_kijken, std::fs::Permissions::from_mode(0o755)).unwrap();
+    g(&werk, &["config", "remote.origin.uploadpack", na_het_kijken.to_str().unwrap()]);
+    assert_eq!(verwijder(&werk, &weg_met(&r, "feat/y")).unwrap_err().soort, Soort::Veranderd);
+    assert_eq!(g(Path::new(&origin), &["rev-parse", "feat/y"]), nieuw);
+    g(&werk, &["config", "--unset", "remote.origin.uploadpack"]);
+
+    g(Path::new(&origin), &["update-ref", "refs/heads/feat/y", &branch(&r, "feat/y").h]);
+    hook(&werk, "pre-push", &format!("git update-ref refs/heads/feat/y {nieuw}"));
+    assert_eq!(verwijder(&werk, &weg_met(&r, "feat/y")).unwrap_err().soort, Soort::Veranderd);
+    assert_eq!(g(&werk, &["rev-parse", "refs/heads/feat/y"]), nieuw);
+    assert_eq!(g(&werk, &["config", "branch.feat/y.remote"]), "origin");
+    weg(&werk);
+}
+
+#[test]
+fn verwijder_ruimt_de_instellingen_op_en_laat_een_branch_in_gebruik_staan() {
+    let map = repo("gebruik");
+    gemerged(&map, "feat/y");
+    let r = lees(&map);
+    let boom = map.with_extension("ander");
+    let _ = std::fs::remove_dir_all(&boom);
+    g(&map, &["worktree", "add", "-q", boom.to_str().unwrap(), "feat/y"]);
+    assert!(verwijder(&map, &weg_met(&r, "feat/y")).is_err());
+    g(&boom, &["switch", "-q", "--detach"]);
+    let bezig = std::fs::read_dir(map.join(".git/worktrees")).unwrap().flatten().next().unwrap().path().join("rebase-merge");
+    std::fs::create_dir_all(&bezig).unwrap();
+    std::fs::write(bezig.join("head-name"), "refs/heads/feat/y\n").unwrap();
+    assert!(verwijder(&map, &weg_met(&r, "feat/y")).is_err());
+    assert!(lees(&map).branches.iter().any(|b| b.naam == "feat/y"));
+    g(&map, &["worktree", "remove", "--force", boom.to_str().unwrap()]);
+
+    g(&map, &["config", "branch.feat/y.description", "x"]);
+    verwijder(&map, &weg_met(&r, "feat/y")).unwrap();
+    assert!(!inhoud(&map, ".git/config").contains("feat/y"));
+    weg(&map);
+}
+
+#[test]
 fn squash_en_losse_kopie_tellen_als_gemerged_werk() {
     let map = repo("squash");
     for (tak, bestand) in [("s", "s.txt"), ("k", "k.txt"), ("bin", "b.bin")] {
