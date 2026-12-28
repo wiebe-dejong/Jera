@@ -7,6 +7,7 @@ Een Claude-sessie kan met haar gesprek en code naar een tweede Mac en weer terug
 ## Besluit
 
 - **Wat meegaat** (`laptop.rs`, `breng`): het gesprek en de code, ook wat niet gecommit is. Niet wat git negeert, en geen `.env`. Dit werkt alleen als `laptop` in `instellingen.json` de naam in ssh is. Elk project heeft op de laptop een vaste werkmap, want Claude Code vraagt per map om vertrouwen; zo is dat één keer per project. Zolang een sessie weg is, staat ze in `laptop.json` en heet haar gesprek hier `.jsonl.laptop`, zodat ze niet op twee plekken verdergaat.
+- **Eén wijziging tegelijk** (`laptop.rs`, `wijzig`): twee sessies kunnen tegelijk verhuizen. Lezen, veranderen en schrijven van `laptop.json` gebeurt onder één slot, anders verdwijnt er een uit de lijst.
 - **Een tmux die al draait** (`laptop.rs`, `eis_tmux`): een tmux-server die over ssh start, kan niet bij de login van Claude. Draait er geen, dan stopt Jera met een fout.
 - **Het hele pad van tmux** (`laptop.rs`, `tmux`): een commando over ssh kent het PATH van de laptop niet. Het pad staat in `laptop_tmux`.
 - **Plek van de werkmappen** (`laptop.rs`, `werkmap`): dat is `laptop_map`, vanaf de thuismap daar. Staat die niet in de instellingen, dan is het de map van eerdere versies als die er al is, en anders `STANDAARD`.

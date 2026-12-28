@@ -3,6 +3,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Mutex,
     time::Duration,
 };
 
@@ -149,7 +150,12 @@ pub fn weg() -> Vec<Weg> {
         .collect()
 }
 
-fn bewaar(alle: &[Weg]) -> Result<(), String> {
+static LIJST: Mutex<()> = Mutex::new(());
+
+fn wijzig(pas_aan: impl FnOnce(&mut Vec<Weg>)) -> Result<(), String> {
+    let _slot = opslag::slot(&LIJST);
+    let mut alle = weg();
+    pas_aan(&mut alle);
     let json: Vec<Value> = alle
         .iter()
         .map(|w| {
@@ -300,7 +306,7 @@ pub fn breng(pc: &str, klaar: Klaar, vraag: &str) -> Result<Weg, String> {
         if weg.gesprek_weg().exists() {
             noteer("gesprek terugzetten", std::fs::rename(weg.gesprek_weg(), weg.gesprek()));
         }
-        noteer("lijst bewaren", bewaar(&self::weg().into_iter().filter(|w| w.daar != weg.daar).collect::<Vec<_>>()));
+        noteer("lijst bewaren", wijzig(|alle| alle.retain(|w| w.daar != weg.daar)));
         weg.geef_vrij(pc);
     }
     uit.map(|_| weg)
@@ -322,9 +328,7 @@ fn zet_over(pc: &str, weg: &mut Weg, vraag: &str) -> Result<(), String> {
         .collect();
     kopieer(&[], &van, &format!("{pc}:{project}/"))?;
 
-    let mut alle = self::weg();
-    alle.push(weg.clone());
-    bewaar(&alle)?;
+    wijzig(|alle| alle.push(weg.clone()))?;
     std::fs::rename(weg.gesprek(), weg.gesprek_weg()).map_err(|e| e.to_string())?;
     let claude = format!("--resume {} --remote-control {} {}", q(&weg.id), q(&weg.naam()), q(vraag));
     script(Some(pc), &weg.top, &weg.start(&claude)).map(drop)
@@ -416,7 +420,7 @@ f=$(foto) && git update-ref refs/jera/terug $f && echo $f && git rev-parse HEAD 
     }
     let branch = verwerk(weg, foto, kop, branch)?;
 
-    bewaar(&self::weg().into_iter().filter(|w| w.daar != weg.daar).collect::<Vec<_>>())?;
+    wijzig(|alle| alle.retain(|w| w.daar != weg.daar))?;
     noteer("gesprek opruimen", std::fs::remove_file(weg.gesprek_weg()));
     let opruimen = format!("git for-each-ref --format='delete %(refname)' {refs} | git update-ref --stdin");
     noteer("branches opruimen", script(None, &weg.top, &opruimen));
