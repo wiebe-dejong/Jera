@@ -2,6 +2,20 @@
 
 What changed in Jera, per version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.2] - Unreleased
+
+### Changed
+
+- Files: a folder with thousands of files opens and scrolls at once.
+- Jera uses less power in the background: the cursor of a terminal you cannot see no longer blinks.
+- The app is smaller.
+
+### Fixed
+
+- Moving a session to the remote: when the connection drops after the session started there, it no longer runs in two places.
+- Moving two sessions to the remote at the same time no longer loses one of them.
+- A PDF with an extremely long page no longer takes hundreds of MB of memory.
+
 ## [0.6.1] - 2026-12-28
 
 ### Changed
