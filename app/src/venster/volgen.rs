@@ -12,7 +12,7 @@ const STATUS_ACHTER: Duration = Duration::from_secs(1);
 const POORTEN_DICHT: Duration = Duration::from_secs(4);
 const POORTEN_ACHTER: Duration = Duration::from_secs(15);
 
-const STAPPEN: u32 = 12;
+const STAPPEN: u32 = 36;
 const STAP_ELKE: Duration = Duration::from_millis(1100 / STAPPEN as u64);
 static STAP: AtomicU32 = AtomicU32::new(0);
 

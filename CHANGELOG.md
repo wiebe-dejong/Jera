@@ -2,6 +2,12 @@
 
 What changed in Jera, per version. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.2] - Unreleased
+
+### Changed
+
+- The spinner of a working session turns more smoothly.
+
 ## [0.6.1] - 2026-12-28
 
 ### Changed

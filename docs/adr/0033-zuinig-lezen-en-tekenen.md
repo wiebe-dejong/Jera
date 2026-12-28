@@ -6,7 +6,7 @@ Elke stap van het boogje van bezig tekent het hele venster opnieuw. Jera staat d
 
 ## Besluit
 
-- **Twaalf stappen in 1,1 s** (`venster/volgen.rs`, `STAPPEN`, `STAP_ELKE`): het boogje draait in 12 stappen rond, want elke stap tekent het venster opnieuw.
+- **36 stappen in 1,1 s** (`venster/volgen.rs`, `STAPPEN`, `STAP_ELKE`): het boogje draait in 36 stappen rond, want elke stap tekent het venster opnieuw. Met 12 stappen haperde het zichtbaar.
 - **Alle boogjes gelijk** (`venster/volgen.rs`, `draai`, `STAP`): ze delen één stand, zodat één stap ze samen tekent.
 - **Alleen als er een te zien is** (`venster/volgen.rs`, `volg`, `volg_boogje`): anders wacht de lus die draait op een sein.
 - **Achter een andere app** (`venster/volgen.rs`, `volg_boogje`): het boogje gaat even snel rond, maar met stappen die twee keer zo groot zijn.
