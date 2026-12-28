@@ -7,6 +7,7 @@ Een release bereikt iedereen die Jera heeft via de updater, en nieuwe gebruikers
 ## Besluit
 
 - **De sleutel van de updates** (`uitbrengen.sh`): de privésleutel staat in `~/.config/jera/update.key`, zijn publieke helft in `app/update.pub`. Zonder die sleutel neemt geen Jera die er al staat nog een update aan: bewaar er een kopie van.
+- **Alleen met groene tests** (`uitbrengen.sh`): het script vraagt GitHub of de CI van precies deze commit geslaagd is, want een release is daarna niet meer terug te halen.
 - **Mislukken voor de commit** (`uitbrengen.sh`): dan zet de `trap` het oude versienummer terug.
 - **Geen release die ad hoc ondertekend is** (`uitbrengen.sh`): iedereen raakt dan de toestemmingen van macOS kwijt.
 - **Installeren in een functie** (`installeer.sh`, `installeer`): de aanroep staat op de laatste regel, zodat een half opgehaald script niets doet.

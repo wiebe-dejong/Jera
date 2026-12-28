@@ -19,6 +19,8 @@ gh auth status >/dev/null 2>&1 || stop "gh is niet ingelogd: gh auth login"
 git fetch -q origin main
 [ "$(git branch --show-current)" = main ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
   stop "Deze map staat niet op main, of loopt niet gelijk met GitHub."
+[ "$(gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --limit 1 --json conclusion --jq '.[0].conclusion')" = success ] ||
+  stop "De tests op GitHub zijn niet groen voor deze commit."
 
 tmp="$(mktemp -d)"
 trap '[ -n "$gecommit" ] || git checkout -q Cargo.toml Cargo.lock ../CHANGELOG.md; rm -rf "$tmp"' EXIT

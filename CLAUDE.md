@@ -67,7 +67,7 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 - `shell` (de pty, en OSC 7501 uit de uitvoer), `invoer` (toetsen, plakken, en de muis: `wiel_bytes` voor het wieltje, `sleep_bytes` voor slepen in een programma dat zelf selecteert), `link` (⌘-klik), `tekenen` en `tekens` (lijnen en blokken die Jera zelf tekent). Vanzelf scrollen tijdens selecteren is `rol_tik` in `terminal.rs`.
 
 **Git**
-- `git.rs` en `git/`: `lezen` en `graaf` (de branches en commits), `acties` (commit, push, update, checkout, verwijderen), `bericht` (het commitbericht van Claude), `draai` (git starten en zijn fouten duiden) en `vertrouw` (of een repo vanzelf gelezen mag worden).
+- `git.rs` en `git/`: `lezen`, `lezen/lijnen` en `graaf` (de branches en commits), `acties` (commit, push, update, checkout, verwijderen), `bericht` (het commitbericht van Claude), `draai` (git starten en zijn fouten duiden) en `vertrouw` (of een repo vanzelf gelezen mag worden).
 - `gitpaneel.rs` en `gitpaneel/`: `indeling` en `tekening` (de graaf), `menu` (het menu van een branch), `commit` (de commit view) en `staten` (wat er mis of nog niet klaar is).
 
 **Bestanden**
