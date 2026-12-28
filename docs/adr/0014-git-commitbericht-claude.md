@@ -12,6 +12,7 @@ Voor een voorstel gaat de diff van de gekozen bestanden naar `claude -p`. Daar k
 - **Buiten de repo** (`git/bericht.rs`, `bericht`): Claude draait in de tijdelijke map, zodat er geen sessie bij dit project bijkomt.
 - **Kaal gestart** (`git/bericht.rs`, `bericht`): zonder tools, MCP, skills en instellingen, en met een korte systeemprompt. Dat scheelt de helft.
 - **Fout zonder uitvoer** (`git/bericht.rs`, `bericht`): bij een fout gaat wat Claude schreef niet mee. Dat kan uit de diff komen, en deze fout gaat naar het logboek.
+- **Niet vanzelf na een lokale sessie** (`gebo.rs`, `werkte_lokaal`): stond in Gebo het internet uit in een sessie in deze map, erboven of erin, dan gaat er niets vanzelf naar Claude. Dat geldt ook als het internet daar weer aan staat, en tot die sessie weg is: Jera weet niet welke wijziging van welke sessie is. Kan Jera de database van Gebo niet lezen, dan telt de map als lokaal. De knop `Bericht van Claude` blijft, want dan kies ik er zelf voor.
 - **Even wachten** (`gitpaneel/commit.rs`, `WACHT`, 800 ms): Claude begint pas zo lang na het openen of het laatste vinkje, zodat er tijd is om het niet te doen.
 
 ## Gevolgen

@@ -7,6 +7,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 ### Changed
 
 - Notifications name the session, next to the project. With several sessions, each has its own line.
+- Commit message: after a Gebo session without internet in the same folder, Claude only writes it when you ask.
 
 ### Fixed
 

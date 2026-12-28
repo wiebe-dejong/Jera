@@ -60,7 +60,7 @@ fn lees_alles(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
     *gelezen = nu;
     for (soort, kenmerk, gesprek) in gesprekken() {
         let lijst = match soort {
-            Soort::Gebo => gebo(&crate::thuis().join(".local/share/opencode/opencode-fork.db"), gesprek),
+            Soort::Gebo => gebo(&crate::gebo::database(), gesprek),
             Soort::Antigravity => antigravity(&crate::thuis().join(".gemini/antigravity-cli/brain").join(gesprek)),
             _ => continue,
         };
@@ -71,8 +71,12 @@ fn lees_alles(terminals: &[Terminal]) -> HashMap<String, Vec<Artifact>> {
 }
 
 pub fn rijen(db: &Path, vraag: &str) -> Vec<Value> {
+    lees_rijen(db, vraag).unwrap_or_default()
+}
+
+pub fn lees_rijen(db: &Path, vraag: &str) -> Option<Vec<Value>> {
     if !db.exists() {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let wal = PathBuf::from(format!("{}-wal", db.display()));
     let db = if wal.exists() { db.display().to_string() } else {
@@ -80,12 +84,13 @@ pub fn rijen(db: &Path, vraag: &str) -> Vec<Value> {
         format!("file:{pad}?immutable=1")
     };
     let fout = match Command::new("/usr/bin/sqlite3").args(["-readonly", "-json"]).arg(db).arg(vraag).output() {
-        Ok(uit) if uit.status.success() => return serde_json::from_slice(&uit.stdout).unwrap_or_default(),
+        Ok(uit) if uit.status.success() && uit.stdout.is_empty() => return Some(Vec::new()),
+        Ok(uit) if uit.status.success() => return serde_json::from_slice(&uit.stdout).ok(),
         Ok(uit) => String::from_utf8_lossy(&uit.stderr).into_owned(),
         Err(fout) => fout.to_string(),
     };
     crate::logboek::noteer("database", &fout);
-    Vec::new()
+    None
 }
 
 fn gebo(db: &Path, sessie: &str) -> Vec<Artifact> {

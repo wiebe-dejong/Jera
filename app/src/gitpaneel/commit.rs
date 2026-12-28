@@ -18,6 +18,7 @@ enum Claude {
     Uit,
     Schrijft(Arc<AtomicBool>),
     Klaar,
+    Lokaal,
 }
 
 pub(super) struct CommitView {
@@ -30,6 +31,7 @@ pub(super) struct CommitView {
     wie: Option<[Entity<InputState>; 2]>,
     voorstel: String,
     claude: Claude,
+    gevraagd: bool,
     ronde: u32,
     focus: FocusHandle,
     regel: usize,
@@ -102,6 +104,7 @@ impl GitPaneel {
             wie: None,
             voorstel: String::new(),
             claude,
+            gevraagd: false,
             ronde: 0,
             focus: cx.focus_handle().tab_stop(true),
             regel: 0,
@@ -213,7 +216,7 @@ impl GitPaneel {
         view.stop_claude();
         let stop = Arc::new(AtomicBool::new(false));
         view.claude = Claude::Schrijft(stop.clone());
-        let (ronde, invoer) = (view.ronde, view.invoer.clone());
+        let (ronde, invoer, gevraagd) = (view.ronde, view.invoer.clone(), view.gevraagd);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(WACHT).await;
@@ -228,13 +231,21 @@ impl GitPaneel {
                     _ => return,
                 }
             };
+            let lokaal = match &gekozen {
+                Some((map, _)) if !gevraagd => {
+                    let map = map.clone();
+                    cx.background_executor().spawn(async move { crate::gebo::werkte_lokaal(&crate::gebo::database(), &map) }).await
+                }
+                _ => false,
+            };
             let bericht = match gekozen {
+                _ if lokaal => Ok(None),
                 Some((map, gekozen)) => cx.background_executor().spawn(async move { veilig(|| git::bericht(&map, &gekozen, &stop)) }).await.map(Some),
                 None => Ok(None),
             };
             let _ = this.update_in(cx, |p, window, cx| {
                 let Some(view) = p.commit.as_mut().filter(|v| v.invoer == invoer && v.ronde == ronde) else { return };
-                view.claude = Claude::Uit;
+                view.claude = if lokaal { Claude::Lokaal } else { Claude::Uit };
                 match bericht {
                     Ok(Some(bericht)) if invoer.read(cx).value() == view.voorstel => {
                         view.voorstel = bericht.clone();
@@ -267,6 +278,7 @@ impl GitPaneel {
     fn met_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(view) = self.commit.as_mut() {
             view.voorstel = view.invoer.read(cx).value().to_string();
+            view.gevraagd = true;
             self.stel_voor(window, cx);
         }
     }
@@ -282,9 +294,10 @@ impl GitPaneel {
                 Some(rij.child(crate::venster::boog("claude-schrijft", th)).child(woord(taal::t("Claude schrijft", "Claude is writing"))).child(kruis(cx)))
             }
             Claude::Klaar if !eigen => Some(rij.child(woord(taal::t("bericht van Claude", "message by Claude"))).child(kruis(cx))),
-            _ => {
+            staat => {
+                let lokaal = matches!(staat, Claude::Lokaal).then(|| woord(taal::t("lokaal", "local")));
                 let knop = knop(th, "met-claude", taal::t("Bericht van Claude", "Ask Claude"));
-                Some(rij.child(knop.on_click(cx.listener(|p, _, window, cx| p.met_claude(window, cx)))))
+                Some(rij.children(lokaal).child(knop.on_click(cx.listener(|p, _, window, cx| p.met_claude(window, cx)))))
             }
         }
     }
