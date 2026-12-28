@@ -2,6 +2,12 @@ use super::*;
 use crate::dialoog::{self, Begin, Dialoog};
 use crate::toegankelijk::andere_tab;
 
+#[derive(Default)]
+pub(super) struct Kaartje {
+    pub(super) paden: Vec<String>,
+    weg: Option<Task<()>>,
+}
+
 pub(super) struct VraagRij {
     pub(super) status: Status,
     pub(super) titel: String,
@@ -124,14 +130,14 @@ impl Jera {
             .border_color(rgb(th.line))
             .child(schakelaar)
             .child(div().id("kolom").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.toetsen.kolom_rol).child(inhoud))
-            .when(!self.gekopieerd.is_empty(), |d| d.child(self.kaartje(th, cx)))
+            .when(!self.kaartje.paden.is_empty(), |d| d.child(self.kaartje(th, cx)))
             .when_some(self.tabs.get(self.actief).filter(|_| self.stand == Stand::Sessies), |d, tab| {
                 d.child(self.oud_blok(tab, th, window, cx))
             })
     }
 
     pub(super) fn kaartje(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let paden = self.gekopieerd.iter().map(|pad| {
+        let paden = self.kaartje.paden.iter().map(|pad| {
             let naam = pad.rfind('/').map_or(0, |i| i + 1);
             let map = HighlightStyle { color: Some(rgb(th.mute).into()), ..Default::default() };
             let vet = HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
@@ -140,13 +146,13 @@ impl Jera {
         div()
             .id("kaartje")
             .role(Role::Status)
-            .aria_label(format!("{}: {}", t("pad gekopieerd", "path copied"), self.gekopieerd.join(", ")))
+            .aria_label(format!("{}: {}", t("pad gekopieerd", "path copied"), self.kaartje.paden.join(", ")))
             .flex_none()
             .bg(rgb(th.bg))
             .border_t(px(thema::LIJN))
             .border_color(rgb(th.line_strong))
             .on_hover(cx.listener(|this, erop: &bool, _, cx| match erop {
-                true => this.kaartje_weg = None,
+                true => this.kaartje.weg = None,
                 false => this.start_kaartje_weg(cx),
             }))
             .child(
@@ -164,8 +170,8 @@ impl Jera {
                     .child(
                         kruis(th, "kaartje-sluit")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.gekopieerd.clear();
-                                this.kaartje_weg = None;
+                                this.kaartje.paden.clear();
+                                this.kaartje.weg = None;
                                 cx.notify();
                             })),
                     ),
@@ -182,10 +188,10 @@ impl Jera {
     }
 
     pub(super) fn start_kaartje_weg(&mut self, cx: &mut Context<Self>) {
-        self.kaartje_weg = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        self.kaartje.weg = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(KAARTJE_DUUR).await;
             let _ = this.update(cx, |this, cx| {
-                this.gekopieerd.clear();
+                this.kaartje.paden.clear();
                 cx.notify();
             });
         }));

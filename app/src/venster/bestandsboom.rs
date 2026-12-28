@@ -166,12 +166,12 @@ impl Jera {
                 })
             })
             .unwrap_or_default();
-        self.menu = Some(Menu { pad, plek, plakbaar, sub: None });
+        self.bovenop.menu = Some(Menu { pad, plek, plakbaar, sub: None });
         cx.notify();
     }
 
     pub(super) fn kies(&mut self, keuze: Keuze, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Menu { pad, plakbaar, .. }) = self.menu.take() else { return };
+        let Some(Menu { pad, plakbaar, .. }) = self.bovenop.menu.take() else { return };
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         let map = if pad.is_dir() { pad.clone() } else { pad.parent().map(Path::to_path_buf).unwrap_or_default() };
         match keuze {
@@ -232,7 +232,7 @@ impl Jera {
                 if pad_kopieren && !nieuw.is_empty() {
                     let paden: Vec<String> = nieuw.iter().map(|p| bewerk::vanaf(p, &root)).collect();
                     cx.write_to_clipboard(ClipboardItem::new_string(paden.join(" ")));
-                    this.gekopieerd = paden;
+                    this.kaartje.paden = paden;
                     this.start_kaartje_weg(cx);
                     cx.notify();
                 }
@@ -266,7 +266,7 @@ impl Jera {
     }
 
     pub(super) fn zet_sub(&mut self, sub: Option<Sub>, cx: &mut Context<Self>) {
-        if let Some(menu) = self.menu.as_mut().filter(|m| m.sub != sub) {
+        if let Some(menu) = self.bovenop.menu.as_mut().filter(|m| m.sub != sub) {
             menu.sub = sub;
             cx.notify();
         }
@@ -338,7 +338,7 @@ impl Jera {
                     .flex()
                     .items_start()
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.menu = None;
+                        this.bovenop.menu = None;
                         cx.notify();
                     }))
                     .child(hoofd)
@@ -474,7 +474,7 @@ impl Jera {
     ) -> AnyElement {
         let th = thema::thema(window);
         let open = item.map && tab.open.contains_key(&item.pad);
-        let gekozen = match &self.menu {
+        let gekozen = match &self.bovenop.menu {
             Some(menu) => menu.pad == item.pad,
             None => tab.bestand.as_ref() == Some(&item.pad),
         };

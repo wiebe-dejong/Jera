@@ -34,27 +34,29 @@ pub(crate) use afsluiten::{stop, stop_echt};
 use bestandsboom::{BoomRegel, Gesleept, Item, Menu};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
+use herstel::Bewaren;
+use kolom::Kaartje;
 use naamveld::{Doel, NaamVeld};
 pub(crate) use onderdelen::{PIJL_DICHT, PIJL_OPEN, VINK, boog, knop_uit, knop_vak, lijn, menuvak, pijl, scheiding, tab_vak};
 use crate::toegankelijk::{Bedien, knop, kruis, tekenknop};
 use onderdelen::*;
+use poortenpaneel::Poorten;
 use sessielijst::titel;
 pub(crate) use toetsenbord::toetsen_van_venster;
-use toetsenbord::{IN_KOLOM, Lijst, Rij, Toetsen};
+use toetsenbord::{Bovenop, IN_KOLOM, Lijst, Rij, Toetsen};
 pub(crate) use render_regel::RenderSleutel;
 pub(crate) use soort::{Soort, is_id};
 use soort::STARTCOMMANDO;
 
 use crate::agents::{self, Agent};
 use crate::antigravity;
-use crate::artifacts::{self, Artifact};
+use crate::artifacts;
 use crate::bestandsicoon;
 use crate::bewerk;
 use crate::codex;
 use crate::dialoog;
 use crate::gebo;
 use crate::gitpaneel::{self, GitPaneel};
-use crate::herstart::Bewaard;
 use crate::instellingen::{ToonBestanden, ToonGit, ToonPoorten};
 use crate::laptop::{self, Weg};
 use crate::openen::{NieuwProject, OpenProject, Openen, OpenenEvent};
@@ -136,37 +138,31 @@ impl Tab {
     }
 }
 
+struct Breedtes {
+    kolom: Option<f32>,
+    git: Option<f32>,
+    gesleept: bool,
+}
+
 pub struct Jera {
     tabs: Vec<Tab>,
     actief: usize,
     stand: Stand,
     git_open: bool,
-    b_kolom: Option<f32>,
-    b_git: Option<f32>,
-    rand_gesleept: bool,
+    breedtes: Breedtes,
     volgende_id: usize,
-    menu: Option<Menu>,
-    sessie_menu: Option<(usize, Point<Pixels>)>,
-    plus_menu: Option<(PathBuf, Point<Pixels>)>,
-    sluiten: Option<PathBuf>,
-    stoppen: bool,
+    bovenop: Bovenop,
     start: eerste_start::Start,
     venstertitel: String,
     tabs_rol: ScrollHandle,
     tabs_voor: (usize, usize, Pixels, Pixels),
     naam_veld: Option<NaamVeld>,
     openen: Entity<Openen>,
-    openen_open: bool,
-    poorten: poorten::Stand,
-    poorten_open: bool,
-    plaatjes: HashMap<String, Arc<RenderImage>>,
-    artifacts: HashMap<String, Vec<Artifact>>,
+    poorten: Poorten,
     laptop_standen: Option<HashMap<String, Gelezen>>,
     sleep_map: Option<PathBuf>,
-    gekopieerd: Vec<String>,
-    kaartje_weg: Option<Task<()>>,
-    bewaard: Option<Bewaard>,
-    afsluiten: bool,
+    kaartje: Kaartje,
+    bewaren: Bewaren,
     dock_getal: Option<usize>,
     render: Entity<render_regel::RenderRegel>,
     buiten: sessielijst::VanBuiten,
@@ -193,7 +189,7 @@ impl Jera {
         cx.observe(&openen, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&openen, window, |this, _, event, window, cx| match event {
             OpenenEvent::Gekozen(map) => {
-                this.openen_open = false;
+                this.bovenop.openen = false;
                 let thuis = crate::thuis();
                 match this.tabs.iter().position(|tab| map.starts_with(&tab.root) && (tab.root != thuis || *map == thuis)) {
                     Some(index) => {
@@ -205,17 +201,17 @@ impl Jera {
                 cx.notify();
             }
             OpenenEvent::AndereMap => {
-                this.openen_open = false;
+                this.bovenop.openen = false;
                 this.kies_map(window, cx);
             }
             OpenenEvent::Terminal { naam, commando } => {
-                this.openen_open = false;
+                this.bovenop.openen = false;
                 let map = this.tabs.get(this.actief).map_or_else(crate::thuis, |tab| tab.root.clone());
                 let commando = format!("echo '$ {naam}'; {commando} || read -r");
                 this.voeg_sessie_toe(map, Soort::Terminal, &commando, None, window, cx).naam = Some(naam.to_string());
             }
             OpenenEvent::Sluit => {
-                this.openen_open = false;
+                this.bovenop.openen = false;
                 this.focus(window, cx);
                 cx.notify();
             }
@@ -223,38 +219,26 @@ impl Jera {
         .detach();
         Self::volg_afsluiten(window, cx);
         Self::volg_start(window, cx);
-        let (b_kolom, b_git) = crate::instellingen::breedtes();
+        let (kolom, git) = crate::instellingen::breedtes();
         Self {
             tabs: Vec::new(),
             actief: 0,
             stand: Stand::Sessies,
             git_open: false,
-            b_kolom,
-            b_git,
-            rand_gesleept: false,
+            breedtes: Breedtes { kolom, git, gesleept: false },
             volgende_id: 0,
-            menu: None,
-            sessie_menu: None,
-            plus_menu: None,
-            sluiten: None,
-            stoppen: false,
+            bovenop: Bovenop::default(),
             start: eerste_start::Start::default(),
             venstertitel: String::new(),
             tabs_rol: ScrollHandle::new(),
             tabs_voor: Default::default(),
             naam_veld: None,
             openen,
-            openen_open: false,
-            poorten: poorten::Stand::default(),
-            poorten_open: false,
-            plaatjes: HashMap::new(),
-            artifacts: HashMap::new(),
+            poorten: Poorten::default(),
             laptop_standen: None,
             sleep_map: None,
-            gekopieerd: Vec::new(),
-            kaartje_weg: None,
-            bewaard: None,
-            afsluiten: false,
+            kaartje: Kaartje::default(),
+            bewaren: Bewaren::default(),
             dock_getal: None,
             render: cx.new(|cx| render_regel::RenderRegel::new(window, cx)),
             buiten: sessielijst::VanBuiten::volg(cx),
@@ -267,7 +251,7 @@ impl Jera {
             return;
         }
         self.openen.update(cx, |openen, cx| openen.toon(nieuw, window, cx));
-        self.openen_open = true;
+        self.bovenop.openen = true;
         cx.notify();
     }
 
@@ -391,7 +375,7 @@ impl Jera {
     }
 
     fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.openen_open {
+        if self.bovenop.openen {
             return;
         }
         if let Some(tab) = self.tabs.get_mut(self.actief) {
@@ -410,7 +394,7 @@ impl Jera {
     }
 
     fn verwijder(&mut self, id: usize, cx: &mut Context<Self>) {
-        self.sessie_menu.take_if(|(van, _)| *van == id);
+        self.bovenop.sessie_menu.take_if(|(van, _)| *van == id);
         for index in 0..self.tabs.len() {
             let tab = &mut self.tabs[index];
             let Some(pos) = tab.sessies.iter().position(|s| s.id == id) else { continue };
@@ -433,7 +417,7 @@ impl Jera {
     }
 
     fn stop_sessie(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.sessie_menu = None;
+        self.bovenop.sessie_menu = None;
         if let Some(sessie) = self.sessie(id) {
             self.ruim_op(sessie, cx);
             sessie.terminal.read(cx).stop();
@@ -462,13 +446,13 @@ impl Jera {
 
     fn sluit_tab(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.tabs.iter().position(|tab| tab.root == root) else { return };
-        let vragen = self.sluiten.is_none() && !self.tabs[index].sessies.is_empty();
+        let vragen = self.bovenop.sluiten.is_none() && !self.tabs[index].sessies.is_empty();
         if vragen {
-            self.sluiten = Some(root);
+            self.bovenop.sluiten = Some(root);
             cx.notify();
             return;
         }
-        self.sluiten = None;
+        self.bovenop.sluiten = None;
         let tab = self.tabs.remove(index);
         for sessie in &tab.sessies {
             self.ruim_op(sessie, cx);
@@ -506,7 +490,7 @@ impl Render for Jera {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = thema::thema(window);
         let vraagt = self.niet_klaar().next().is_some();
-        self.stoppen &= vraagt;
+        self.bovenop.stoppen &= vraagt;
         self.volg_boven(window, cx);
         self.zet_venstertitel(window);
         let b_kolom = self.kolom_breedte(window);
@@ -574,12 +558,12 @@ impl Render for Jera {
                     .child(greep("rand-kolom", Rand::Kolom, th, cx).left(px(b_kolom - GREEP)))
                     .children(toevoegen),
             )
-            .when(self.poorten_open, |d| d.child(self.lade(th, cx)))
-            .children(self.menu.as_ref().map(|menu| self.menu_vak(menu, th, window, cx)))
-            .children(self.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, window, cx)))
-            .children(self.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, window, cx)))
+            .when(self.bovenop.lade, |d| d.child(self.lade(th, cx)))
+            .children(self.bovenop.menu.as_ref().map(|menu| self.menu_vak(menu, th, window, cx)))
+            .children(self.bovenop.sessie_menu.and_then(|(id, plek)| self.sessie_menu_vak(id, plek, th, window, cx)))
+            .children(self.bovenop.plus_menu.as_ref().map(|(map, plek)| self.plus_menu_vak(map, *plek, th, window, cx)))
             .children(self.vraag(th, cx))
-            .when(self.openen_open, |d| {
+            .when(self.bovenop.openen, |d| {
                 d.child(deferred(self.openen.update(cx, |openen, cx| openen.achter(cx))).with_priority(1))
             })
     }
@@ -642,7 +626,7 @@ impl Jera {
 
     fn kolom_breedte(&self, window: &Window) -> f32 {
         let ruimte = f32::from(window.viewport_size().width) - self.min_terminals();
-        begrens(self.b_kolom.unwrap_or(thema::B_KOLOM), MIN_KOLOM, ruimte)
+        begrens(self.breedtes.kolom.unwrap_or(thema::B_KOLOM), MIN_KOLOM, ruimte)
     }
 
     fn min_terminals(&self) -> f32 {
@@ -653,29 +637,29 @@ impl Jera {
     fn git_breedte(&self, git: &Entity<GitPaneel>, window: &Window, cx: &App) -> f32 {
         let vanzelf = git.read(cx).breedte();
         let ruimte = f32::from(window.viewport_size().width) - self.kolom_breedte(window) - self.min_terminals();
-        begrens(self.b_git.unwrap_or(vanzelf), gitpaneel::SMALST, ruimte)
+        begrens(self.breedtes.git.unwrap_or(vanzelf), gitpaneel::SMALST, ruimte)
     }
 
     fn versleep(&mut self, rand: Rand, x: Pixels, vak: Bounds<Pixels>, window: &Window, cx: &mut Context<Self>) {
         match rand {
             Rand::Kolom => {
-                self.b_kolom = Some(f32::from(x - vak.left()).round());
-                self.b_kolom = Some(self.kolom_breedte(window));
+                self.breedtes.kolom = Some(f32::from(x - vak.left()).round());
+                self.breedtes.kolom = Some(self.kolom_breedte(window));
             }
             Rand::Git => {
                 let Some(git) = self.tabs.get(self.actief).map(|tab| tab.git.clone()) else { return };
-                self.b_git = Some(f32::from(vak.right() - x).round());
-                self.b_git = Some(self.git_breedte(&git, window, cx));
+                self.breedtes.git = Some(f32::from(vak.right() - x).round());
+                self.breedtes.git = Some(self.git_breedte(&git, window, cx));
             }
             Rand::Naast => return,
         }
-        self.rand_gesleept = true;
+        self.breedtes.gesleept = true;
         cx.notify();
     }
 
     fn bewaar_breedtes(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.rand_gesleept) {
-            crate::instellingen::bewaar_breedtes(self.b_kolom, self.b_git);
+        if std::mem::take(&mut self.breedtes.gesleept) {
+            crate::instellingen::bewaar_breedtes(self.breedtes.kolom, self.breedtes.git);
             cx.notify();
         }
     }

@@ -114,12 +114,12 @@ impl Jera {
             .id("map")
             .role(Role::Button)
             .aria_label(t("map openen", "open folder"))
-            .aria_expanded(self.openen_open)
+            .aria_expanded(self.bovenop.openen)
             .bereikbaar(th)
             .flex_none()
             .child(t("+ map", "+ folder"))
             .on_click(cx.listener(|this, _, window, cx| this.toon_openen(false, window, cx)))
-            .when(self.openen_open, |d| {
+            .when(self.bovenop.openen, |d| {
                 let vak = self.openen.update(cx, |openen, cx| openen.vak(window, cx));
                 d.child(
                     div()

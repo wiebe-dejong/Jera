@@ -21,6 +21,13 @@ enum Stopt {
 }
 
 #[derive(Default)]
+pub(super) struct Poorten {
+    pub(super) stand: poorten::Stand,
+    pub(super) artifacts: HashMap<String, Vec<Artifact>>,
+    pub(super) plaatjes: HashMap<String, Arc<RenderImage>>,
+}
+
+#[derive(Default)]
 struct Stoppen(HashMap<(u16, Proces), Stopt>);
 
 impl Global for Stoppen {}
@@ -40,14 +47,14 @@ impl Sessie {
 
 impl Jera {
     fn sessie_van(&self, id: &str, cx: &App) -> Option<&Sessie> {
-        let (ouder, _) = self.poorten.sessies.get(id)?;
+        let (ouder, _) = self.poorten.stand.sessies.get(id)?;
         self.sessies().find(|s| s.terminal.read(cx).pid == Some(*ouder))
     }
 
     pub(super) fn ruim_op(&self, sessie: &Sessie, cx: &App) {
         let Some(terminal) = sessie.als_terminal(cx) else { return };
         let shell = terminal.shell;
-        let bekend = self.poorten.van_shell(shell);
+        let bekend = self.poorten.stand.van_shell(shell);
         let mut terminals = self.terminals(cx);
         terminals.push(terminal);
         cx.background_executor()
@@ -115,17 +122,18 @@ impl Jera {
     }
 
     fn wissel_poorten(&mut self, cx: &mut Context<Self>) {
-        self.poorten_open = !self.poorten_open;
-        if self.poorten_open {
+        self.bovenop.lade = !self.bovenop.lade;
+        if self.bovenop.lade {
             wek();
         }
         cx.notify();
     }
 
     fn artifacts_van(&self, root: &Path, cx: &App) -> Vec<(&String, &Artifact)> {
-        let stand = &self.poorten;
+        let stand = &self.poorten.stand;
         let volgorde: Vec<u32> = self.sessies().filter_map(|s| s.terminal.read(cx).pid).collect();
         let mut sessies: Vec<&String> = self
+            .poorten
             .artifacts
             .keys()
             .filter(|id| stand.sessies.contains_key(*id) && stand.van_project(Some(id.as_str()), root))
@@ -134,21 +142,21 @@ impl Jera {
             let sessie = stand.sessies.get(*id);
             (sessie.and_then(|(ouder, _)| volgorde.iter().position(|p| p == ouder)).unwrap_or(usize::MAX), sessie.map(|(_, naam)| naam))
         });
-        sessies.into_iter().flat_map(|id| self.artifacts.get(id).into_iter().flatten().map(move |a| (id, a))).collect()
+        sessies.into_iter().flat_map(|id| self.poorten.artifacts.get(id).into_iter().flatten().map(move |a| (id, a))).collect()
     }
 
     pub(super) fn teller(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let root = self.tabs.get(self.actief).map(|tab| tab.root.as_path())?;
         let aantallen = [
-            (t("poorten", "ports"), self.poorten.poorten_van(root).count()),
-            ("browsers", self.poorten.browsers_van(root).count()),
+            (t("poorten", "ports"), self.poorten.stand.poorten_van(root).count()),
+            ("browsers", self.poorten.stand.browsers_van(root).count()),
             ("artifacts", self.artifacts_van(root, cx).len()),
         ];
         let aantallen: Vec<_> = aantallen.into_iter().filter(|(_, n)| *n > 0).collect();
         if aantallen.is_empty() {
             return None;
         }
-        let open = self.poorten_open;
+        let open = self.bovenop.lade;
         let woord = if open { th.ink } else { th.mute };
         let naam = aantallen.iter().map(|(label, n)| format!("{label} {n}")).collect::<Vec<_>>().join(", ");
         let items = aantallen.into_iter().enumerate().flat_map(|(i, (label, n))| {
@@ -187,7 +195,7 @@ impl Jera {
             .inset_0()
             .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.poorten_open = false;
+                this.bovenop.lade = false;
                 cx.notify();
             }));
         let lade = div()
@@ -219,7 +227,7 @@ impl Jera {
 
     fn van_wie(&self, sessie: &Option<String>, cx: &App) -> Option<String> {
         let id = sessie.as_ref()?;
-        Some(match (self.sessie_van(id, cx), self.poorten.sessies.get(id)) {
+        Some(match (self.sessie_van(id, cx), self.poorten.stand.sessies.get(id)) {
             (Some(sessie), _) => titel(sessie, cx),
             (None, Some((_, naam))) => naam.clone(),
             (None, None) => t("sessie gestopt", "session ended").into(),
@@ -227,7 +235,7 @@ impl Jera {
     }
 
     pub(super) fn poortenpaneel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let stand = &self.poorten;
+        let stand = &self.poorten.stand;
         let mut rijen: Vec<AnyElement> = Vec::new();
         let leeg = || {
             let niets = t("Er luistert niets.", "Nothing is listening.");
@@ -364,7 +372,7 @@ impl Jera {
                     .on_click(cx.listener(move |_, _, _, cx| sluit_browsers(vec![dit.clone()], cx))),
             )
             .into_any_element();
-        let plaatje = self.plaatjes.get(&browser.naam).map(|beeld| {
+        let plaatje = self.poorten.plaatjes.get(&browser.naam).map(|beeld| {
             let maat = beeld.size(0);
             let (b, h) = (maat.width.0.max(1) as f32, maat.height.0.max(1) as f32);
             let schaal = ((B_PANEEL - 2.0 * thema::PAD - 2.0 * thema::LIJN) / b).min(H_PLAATJE / h);

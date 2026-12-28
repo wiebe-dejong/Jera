@@ -23,7 +23,7 @@ impl Jera {
                 }
             }
             "stil" => cx.set_reduce_motion(true),
-            "poorten" => self.poorten_open = !self.poorten_open,
+            "poorten" => self.bovenop.lade = !self.bovenop.lade,
             "voor" => *crate::opslag::slot(&volgen::TEST_VOORAAN) = Some(true),
             "achter" => *crate::opslag::slot(&volgen::TEST_VOORAAN) = Some(false),
             "melding" => self.open_melding(&format!("jera-{}-1", std::process::id()), window, cx),
@@ -36,14 +36,14 @@ impl Jera {
                 let id = sessie.id;
                 self.wissel_agents(id, sessie.agents_open.unwrap_or(true), cx);
             }
-            "sessiemenu" => self.sessie_menu = self.gekozen_id().map(|id| (id, point(px(160.0), px(110.0)))),
+            "sessiemenu" => self.bovenop.sessie_menu = self.gekozen_id().map(|id| (id, point(px(160.0), px(110.0)))),
             _ if stap.starts_with("sessiemenu ") => {
                 let nummer: usize = stap[11..].parse().unwrap_or(0);
                 let id = self.tabs.get(self.actief).and_then(|tab| tab.sessies.get(nummer)).map(|sessie| sessie.id);
-                self.sessie_menu = id.map(|id| (id, point(px(160.0), px(110.0))));
+                self.bovenop.sessie_menu = id.map(|id| (id, point(px(160.0), px(110.0))));
             }
             "plusmenu" => {
-                self.plus_menu = self.tabs.get(self.actief).map(|tab| (tab.root.clone(), point(px(160.0), px(110.0))))
+                self.bovenop.plus_menu = self.tabs.get(self.actief).map(|tab| (tab.root.clone(), point(px(160.0), px(110.0))))
             }
             "sluit" => {
                 if let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.clone()) {
@@ -86,7 +86,7 @@ impl Jera {
                 .detach();
             }
             _ if stap.starts_with("staat ") => eprintln!("staat {}: {}", &stap[6..], self.test_staat()),
-            _ if stap.starts_with("kaartje ") => self.gekopieerd = stap[8..].split(' ').map(str::to_string).collect(),
+            _ if stap.starts_with("kaartje ") => self.kaartje.paden = stap[8..].split(' ').map(str::to_string).collect(),
             _ if stap.starts_with("map ") => {
                 let map = PathBuf::from(&stap[4..]);
                 self.openen.update(cx, |_, cx| cx.emit(OpenenEvent::Gekozen(map)));

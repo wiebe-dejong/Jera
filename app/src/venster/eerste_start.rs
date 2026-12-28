@@ -126,7 +126,7 @@ impl Jera {
         }
         if std::mem::take(&mut self.start.openen_straks) && klaar.compleet() && self.tabs.is_empty() {
             self.toon_openen(false, window, cx);
-        } else if (gelukt || !wachten.is_empty()) && !self.openen_open {
+        } else if (gelukt || !wachten.is_empty()) && !self.bovenop.openen {
             self.focus(window, cx);
         }
         if veranderd || gelukt || nagekeken {
@@ -147,10 +147,10 @@ impl Jera {
             klaar.unwrap_or("onbekend".into()),
             hulp.unwrap_or("geen"),
             self.tabs.len(),
-            self.openen_open,
+            self.bovenop.openen,
             soorten.join(","),
             standen.join(","),
-            self.stoppen
+            self.bovenop.stoppen
         )
     }
 

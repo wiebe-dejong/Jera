@@ -416,7 +416,7 @@ impl Jera {
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.plus_menu = Some((map_menu.clone(), e.position));
+                this.bovenop.plus_menu = Some((map_menu.clone(), e.position));
                 cx.notify();
             }),
         );
@@ -438,7 +438,7 @@ impl Jera {
         let titel = titel(sessie, cx);
         let bezig = sessie.agents.iter().filter(|a| a.stand == agents::Stand::Bezig).count();
         let naam_veld = self.naam_veld.as_ref().filter(|v| matches!(v.doel, Doel::Sessie(s) if s == id));
-        let gemarkeerd = tab.naast_sessie().is_some_and(|s| s.id == id) || self.sessie_menu.is_some_and(|(m, _)| m == id);
+        let gemarkeerd = tab.naast_sessie().is_some_and(|s| s.id == id) || self.bovenop.sessie_menu.is_some_and(|(m, _)| m == id);
         let regel = div()
             .id(("sessie", id))
             .role(Role::ListItem)
@@ -472,7 +472,7 @@ impl Jera {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    this.sessie_menu = Some((id, e.position));
+                    this.bovenop.sessie_menu = Some((id, e.position));
                     cx.notify();
                 }),
             )
@@ -529,7 +529,7 @@ impl Jera {
     }
 
     fn zet_ongelezen(&mut self, id: usize, cx: &mut Context<Self>) {
-        self.sessie_menu = None;
+        self.bovenop.sessie_menu = None;
         let sessie = self.sessie_mut(id);
         if let Some(sessie) = sessie.filter(|s| s.status == Status::Idle) {
             sessie.status = Status::NetKlaar;
@@ -645,8 +645,8 @@ impl Jera {
                     .child(svg().data(soort.icoon()).flex_none().size(px(thema::ICOON)).text_color(rgb(th.ink)))
                     .child(soort.woord())
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.sessie_menu = None;
-                        this.plus_menu = None;
+                        this.bovenop.sessie_menu = None;
+                        this.bovenop.plus_menu = None;
                         match vervang {
                             Some(id) => this.vervang_sessie(id, soort, window, cx),
                             None => this.start_soort(map.clone(), soort, window, cx),
@@ -668,7 +668,7 @@ impl Jera {
                     .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Menu, e, window, cx)))
                     .min_w(px(180.0))
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.plus_menu = None;
+                        this.bovenop.plus_menu = None;
                         cx.notify();
                     }))
                     .children(self.start_regels(Soort::ALLE.into_iter().filter(|s| s.beschikbaar()), map, None, th, window, cx))
@@ -719,7 +719,7 @@ impl Jera {
         let naam = regel("naam wijzigen", HERNOEM, t("naam wijzigen", "rename")).on_click(cx.listener({
             let titel = titel.clone();
             move |this, _, window, cx| {
-                this.sessie_menu = None;
+                this.bovenop.sessie_menu = None;
                 this.start_naam(Doel::Sessie(id), &titel, 0..titel.len(), window, cx);
             }
         }));
@@ -749,7 +749,7 @@ impl Jera {
                         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Menu, e, window, cx)))
                         .min_w(px(200.0))
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                            this.sessie_menu = None;
+                            this.bovenop.sessie_menu = None;
                             cx.notify();
                         }))
                         .children(rijen)

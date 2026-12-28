@@ -192,8 +192,8 @@ impl Jera {
         let Some((tab, sessie)) = plek else { return };
         self.actief = tab;
         self.stand = Stand::Sessies;
-        self.openen_open = false;
-        self.poorten_open = false;
+        self.bovenop.openen = false;
+        self.bovenop.lade = false;
         self.kies_sessie(sessie, window, cx);
     }
 
@@ -208,23 +208,23 @@ impl Jera {
                     .await
                     .unwrap_or_default();
                 let elke = this.update_in(cx, |this, window, cx| {
-                    if this.poorten != stand {
-                        this.poorten = stand;
+                    if this.poorten.stand != stand {
+                        this.poorten.stand = stand;
                         cx.notify();
                     }
-                    if this.artifacts != gepubliceerd {
-                        this.artifacts = gepubliceerd;
+                    if this.poorten.artifacts != gepubliceerd {
+                        this.poorten.artifacts = gepubliceerd;
                         cx.notify();
                     }
-                    let browsers = &this.poorten.browsers;
+                    let browsers = &this.poorten.stand.browsers;
                     let weg: Vec<String> =
-                        this.plaatjes.keys().filter(|naam| !browsers.iter().any(|b| &b.naam == *naam)).cloned().collect();
+                        this.poorten.plaatjes.keys().filter(|naam| !browsers.iter().any(|b| &b.naam == *naam)).cloned().collect();
                     for naam in weg {
-                        if let Some(beeld) = this.plaatjes.remove(&naam) {
+                        if let Some(beeld) = this.poorten.plaatjes.remove(&naam) {
                             cx.drop_image(beeld, Some(window));
                         }
                     }
-                    match (vooraan(cx), this.poorten_open) {
+                    match (vooraan(cx), this.bovenop.lade) {
                         (false, _) => POORTEN_ACHTER,
                         (true, false) => POORTEN_DICHT,
                         (true, true) => POORTEN_ELKE,
@@ -241,8 +241,8 @@ impl Jera {
         let wekt = wekker();
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let namen = this.update(cx, |this, cx| match this.tabs.get(this.actief).filter(|_| this.poorten_open && vooraan(cx)) {
-                    Some(tab) => this.poorten.browsers_van(&tab.root).map(|b| b.naam.clone()).collect(),
+                let namen = this.update(cx, |this, cx| match this.tabs.get(this.actief).filter(|_| this.bovenop.lade && vooraan(cx)) {
+                    Some(tab) => this.poorten.stand.browsers_van(&tab.root).map(|b| b.naam.clone()).collect(),
                     None => Vec::new(),
                 });
                 let Ok(namen) = namen else { break };
@@ -253,12 +253,12 @@ impl Jera {
                     };
                     let Some(beeld) = beeld else { continue };
                     let klaar = this.update_in(cx, |this, window, cx| {
-                        let zelfde = this.plaatjes.get(&naam).is_some_and(|oud| oud.as_bytes(0) == Some(beeld.as_raw()));
-                        if zelfde || !this.poorten.browsers.iter().any(|b| b.naam == naam) {
+                        let zelfde = this.poorten.plaatjes.get(&naam).is_some_and(|oud| oud.as_bytes(0) == Some(beeld.as_raw()));
+                        if zelfde || !this.poorten.stand.browsers.iter().any(|b| b.naam == naam) {
                             return;
                         }
                         let beeld = Arc::new(RenderImage::new(vec![image::Frame::new(beeld)]));
-                        if let Some(oud) = this.plaatjes.insert(naam, beeld) {
+                        if let Some(oud) = this.poorten.plaatjes.insert(naam, beeld) {
                             cx.drop_image(oud, Some(window));
                         }
                         cx.notify();

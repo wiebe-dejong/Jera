@@ -32,7 +32,7 @@ fn blijft(id: usize, links: bool, gekozen: usize, naast: Option<usize>, naast_li
 
 impl Jera {
     pub(super) fn zet_naast(&mut self, id: usize, links: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.sessie_menu = None;
+        self.bovenop.sessie_menu = None;
         cx.notify();
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         let naast = tab.naast_sessie().map(|s| s.id);
@@ -144,7 +144,7 @@ impl Jera {
     fn versleep_naast(&mut self, x: Pixels, vak: Bounds<Pixels>, cx: &mut Context<Self>) {
         let breed = f32::from(vak.size.width).max(1.0);
         self.verdeel(breed, |_| f32::from(x - vak.left()) / breed);
-        self.rand_gesleept = true;
+        self.breedtes.gesleept = true;
         cx.notify();
     }
 

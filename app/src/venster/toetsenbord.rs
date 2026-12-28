@@ -35,6 +35,17 @@ pub(super) enum Rij {
     Regel(&'static str),
 }
 
+#[derive(Default)]
+pub(super) struct Bovenop {
+    pub(super) menu: Option<Menu>,
+    pub(super) sessie_menu: Option<(usize, Point<Pixels>)>,
+    pub(super) plus_menu: Option<(PathBuf, Point<Pixels>)>,
+    pub(super) lade: bool,
+    pub(super) openen: bool,
+    pub(super) sluiten: Option<PathBuf>,
+    pub(super) stoppen: bool,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Boven {
     Menu,
@@ -74,7 +85,7 @@ impl Toetsen {
             });
             if let Some(focus) = dialoog {
                 window.focus(&focus, cx);
-            } else if this.openen_open {
+            } else if this.bovenop.openen {
                 this.openen.update(cx, |openen, cx| openen.focus(window, cx));
             } else if this.boven().is_some() {
                 window.focus(&this.toetsen.vak, cx);
@@ -253,8 +264,8 @@ pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window
         jera.zet_stand(if jera.stand == Stand::Bestanden { Stand::Sessies } else { Stand::Bestanden }, cx);
     });
     doe::<ToonPoorten>(vak, jera, window, |jera, _, cx| {
-        if !jera.openen_open {
-            jera.poorten_open = !jera.poorten_open;
+        if !jera.bovenop.openen {
+            jera.bovenop.lade = !jera.bovenop.lade;
             cx.notify();
         }
     })
@@ -263,16 +274,16 @@ pub(crate) fn toetsen_van_venster(vak: Div, jera: &Entity<Jera>, window: &Window
 impl Jera {
     pub(crate) fn naar_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let terminal = self.hulp_terminal().or(self.gekozen_terminal());
-        if !self.openen_open && !terminal.is_some_and(|terminal| terminal.read(cx).focus.contains_focused(window, cx)) {
+        if !self.bovenop.openen && !terminal.is_some_and(|terminal| terminal.read(cx).focus.contains_focused(window, cx)) {
             self.focus(window, cx);
         }
     }
 
     pub(super) fn boven(&self) -> Option<Boven> {
-        if self.menu.is_some() || self.sessie_menu.is_some() || self.plus_menu.is_some() {
+        if self.bovenop.menu.is_some() || self.bovenop.sessie_menu.is_some() || self.bovenop.plus_menu.is_some() {
             Some(Boven::Menu)
         } else {
-            self.poorten_open.then_some(Boven::Lade)
+            self.bovenop.lade.then_some(Boven::Lade)
         }
     }
 
@@ -306,8 +317,8 @@ impl Jera {
 
     fn sluit_boven(&mut self, cx: &mut Context<Self>) {
         match self.boven() {
-            Some(Boven::Menu) => (self.menu, self.sessie_menu, self.plus_menu) = (None, None, None),
-            Some(Boven::Lade) => self.poorten_open = false,
+            Some(Boven::Menu) => (self.bovenop.menu, self.bovenop.sessie_menu, self.bovenop.plus_menu) = (None, None, None),
+            Some(Boven::Lade) => self.bovenop.lade = false,
             None => {}
         }
         cx.notify();
@@ -335,7 +346,7 @@ impl Jera {
         let in_veld = window.context_stack().iter().any(|c| c.contains("Terminal") || c.contains("Input"));
         if self.boven().is_some() {
             self.sluit_boven(cx);
-        } else if !in_veld && !self.openen_open {
+        } else if !in_veld && !self.bovenop.openen {
             self.focus(window, cx);
         } else {
             return;
@@ -344,7 +355,7 @@ impl Jera {
     }
 
     fn wissel_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.openen_open {
+        if self.bovenop.openen {
             return;
         }
         self.sluit_boven(cx);
@@ -437,7 +448,7 @@ impl Jera {
                 self.open_sub(sub, window, cx);
             }
             (Rij::Regel(_), "left" | "escape") if lijst == Lijst::Sub => {
-                let id = if self.menu.as_ref().is_some_and(|menu| menu.heeft_sub(bestandsboom::Sub::Pad)) { "pad" } else { "nieuw" };
+                let id = if self.bovenop.menu.as_ref().is_some_and(|menu| menu.heeft_sub(bestandsboom::Sub::Pad)) { "pad" } else { "nieuw" };
                 self.zet_sub(None, cx);
                 self.toetsen.geef(Lijst::Menu, &Rij::Regel(id), window, cx);
             }
@@ -459,8 +470,8 @@ impl Jera {
         let vak = self.toetsen.plek.get();
         let plek = point(vak.left() + px(thema::PAD), vak.bottom());
         match rij {
-            Rij::Sessie(id) => self.sessie_menu = Some((id, plek)),
-            Rij::Plus(map) => self.plus_menu = Some((map, plek)),
+            Rij::Sessie(id) => self.bovenop.sessie_menu = Some((id, plek)),
+            Rij::Plus(map) => self.bovenop.plus_menu = Some((map, plek)),
             Rij::Boom(pad) => self.open_menu(pad, plek, cx),
             _ => return false,
         }
@@ -489,13 +500,13 @@ impl Jera {
         let kolom = self.kolom_breedte(window);
         match rand {
             Rand::Kolom => {
-                self.b_kolom = Some(kolom + stap);
-                self.b_kolom = Some(self.kolom_breedte(window));
+                self.breedtes.kolom = Some(kolom + stap);
+                self.breedtes.kolom = Some(self.kolom_breedte(window));
             }
             Rand::Git => {
                 let Some(git) = self.tabs.get(self.actief).map(|tab| tab.git.clone()) else { return };
-                self.b_git = Some(self.git_breedte(&git, window, cx) - stap);
-                self.b_git = Some(self.git_breedte(&git, window, cx));
+                self.breedtes.git = Some(self.git_breedte(&git, window, cx) - stap);
+                self.breedtes.git = Some(self.git_breedte(&git, window, cx));
             }
             Rand::Naast => {
                 let git = self.tabs.get(self.actief).filter(|_| self.git_open).map_or(0.0, |tab| self.git_breedte(&tab.git, window, cx));
@@ -503,7 +514,7 @@ impl Jera {
                 self.verdeel(breed, |deel| deel + stap / breed);
             }
         }
-        self.rand_gesleept = true;
+        self.breedtes.gesleept = true;
         self.bewaar_breedtes(cx);
         cx.stop_propagation();
     }
