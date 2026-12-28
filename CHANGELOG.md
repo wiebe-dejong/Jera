@@ -6,6 +6,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 ### Changed
 
+- The spinner of a working session turns more smoothly.
 - Files: a folder with thousands of files opens and scrolls at once.
 - Jera uses less power in the background: the cursor of a terminal you cannot see no longer blinks.
 - The app is smaller.
