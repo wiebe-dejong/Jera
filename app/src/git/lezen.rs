@@ -72,6 +72,58 @@ pub(super) fn remote(map: &Path) -> Result<Option<String>, Fout> {
     Ok(namen.lines().find(|n| *n == "origin").or_else(|| namen.lines().next()).map(str::to_string))
 }
 
+fn laatst_opgehaald(common: &Path) -> Option<i64> {
+    let gegevens = std::fs::metadata(common.join("FETCH_HEAD")).ok().filter(|m| m.len() > 0)?;
+    let sinds = gegevens.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(sinds.as_secs() as i64)
+}
+
+struct Refs {
+    tekst: String,
+    kop: Option<String>,
+    lokaal: Vec<(String, String)>,
+    op_remote: HashMap<String, String>,
+    remote_hoofd: Option<String>,
+}
+
+impl Refs {
+    fn lees(map: &Path, remote: Option<&str>) -> Result<Self, Fout> {
+        let kop = remote.map(|r| format!("refs/remotes/{r}/"));
+        let mut vraag = vec!["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads"];
+        vraag.extend(kop.as_deref());
+        let tekst = git(map, &vraag)?;
+        let op_remote_naam = |ref_: &str| ref_.strip_prefix(kop.as_deref()?).map(str::to_string);
+        let (mut lokaal, mut op_remote, mut remote_hoofd) = (Vec::new(), HashMap::new(), None);
+        for regel in tekst.lines() {
+            let mut v = regel.splitn(3, ' ');
+            let (Some(h), Some(ref_), sym) = (v.next(), v.next(), v.next().unwrap_or("")) else { continue };
+            if let Some(naam) = ref_.strip_prefix("refs/heads/") {
+                lokaal.push((naam.to_string(), h.to_string()));
+            } else if let Some(naam) = op_remote_naam(ref_) {
+                if naam == "HEAD" {
+                    remote_hoofd = op_remote_naam(sym);
+                } else {
+                    op_remote.insert(naam, h.to_string());
+                }
+            }
+        }
+        Ok(Self { tekst, kop, lokaal, op_remote, remote_hoofd })
+    }
+
+    fn heeft(&self, naam: &str) -> bool {
+        self.lokaal.iter().any(|(l, _)| l == naam)
+    }
+
+    fn hoofdbranch(&self) -> Option<String> {
+        VAST.iter()
+            .find(|n| self.heeft(n))
+            .map(|n| n.to_string())
+            .or_else(|| self.remote_hoofd.clone().filter(|n| self.heeft(n)))
+            .or_else(|| self.lokaal.first().map(|(l, _)| l.clone()))
+            .or_else(|| VAST.iter().find(|n| self.op_remote.contains_key(**n)).map(|n| n.to_string()))
+    }
+}
+
 impl Lezer {
     pub fn lees(&mut self, map: &Path, diep: usize) -> Result<Option<Repo>, Fout> {
         let Some(plek) = hoofd(map)? else { return Ok(None) };
@@ -80,80 +132,43 @@ impl Lezer {
             return Err(Fout::new(Soort::Anders, format!("core.worktree: {}", plek.top.display())));
         }
         let nu = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        let opgehaald = std::fs::metadata(plek.common.join("FETCH_HEAD"))
-            .ok()
-            .filter(|m| m.len() > 0)
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64);
-        self.opgehaald = opgehaald.or(self.opgehaald);
-
-        let remote_naam = remote(map)?;
-        let mut lokaal: Vec<(String, String)> = Vec::new();
-        let mut op_remote: HashMap<String, String> = HashMap::new();
-        let mut remote_hoofd = None;
-        let kop = remote_naam.as_ref().map(|r| format!("refs/remotes/{r}/"));
-        let mut vraag = vec!["for-each-ref", "--format=%(objectname) %(refname) %(symref)", "refs/heads"];
-        vraag.extend(kop.as_deref());
-        let refs = git(map, &vraag)?;
-        for regel in refs.lines() {
-            let mut v = regel.splitn(3, ' ');
-            let (Some(h), Some(ref_), sym) = (v.next(), v.next(), v.next().unwrap_or("")) else { continue };
-            if let Some(naam) = ref_.strip_prefix("refs/heads/") {
-                lokaal.push((naam.to_string(), h.to_string()));
-            } else if let Some(naam) = kop.as_ref().and_then(|k| ref_.strip_prefix(k.as_str())) {
-                if naam == "HEAD" {
-                    remote_hoofd = kop.as_ref().and_then(|k| sym.strip_prefix(k.as_str())).map(str::to_string);
-                } else {
-                    op_remote.insert(naam.to_string(), h.to_string());
-                }
-            }
-        }
-
-        let eindpunten: Vec<&str> = lokaal.iter().map(|(_, h)| h).chain(op_remote.values()).map(String::as_str).collect();
+        self.opgehaald = laatst_opgehaald(&plek.common).or(self.opgehaald);
+        let remote = remote(map)?;
+        let refs = Refs::lees(map, remote.as_deref())?;
+        let eindpunten: Vec<&str> = refs.lokaal.iter().map(|(_, h)| h).chain(refs.op_remote.values()).map(String::as_str).collect();
         let vertrouwd = self.vertrouwd;
         let (gelezen, bomen) = std::thread::scope(|s| {
-            let bomen = s.spawn(|| lees_worktrees(map, &plek, &lokaal, vertrouwd));
+            let bomen = s.spawn(|| lees_worktrees(map, &plek, &refs.lokaal, vertrouwd));
             (self.graaf.vul_aan(map, &eindpunten), bomen.join().unwrap())
         });
         let (worktrees, kop_h, op_branch) = bomen?;
         gelezen?;
         let tussen = tussenstand(&plek.git_map);
         let geparkeerd = self.lees_stash(map)?;
-        let wees = geparkeerd.iter().filter(|(b, _)| !lokaal.iter().any(|(l, _)| l == *b)).map(|(b, n)| (b.clone(), *n)).collect();
-        let n_hier = || wijzigingen(&plek.top).map(|w| w.len() as u32);
+        let wees = geparkeerd.iter().filter(|(b, _)| !refs.heeft(b)).map(|(b, n)| (b.clone(), *n)).collect();
         let mut repo = Repo {
             nu,
             opgehaald: self.opgehaald,
             hoofd: String::new(),
             branches: Vec::new(),
             top: plek.top.clone(),
-            remote: remote_naam,
+            remote,
             los: None,
             ongeboren: None,
             tussen,
             wees,
         };
         match (&op_branch, &kop_h) {
-            (Some(b), _) if !lokaal.iter().any(|(l, _)| l == b) => repo.ongeboren = Some((b.clone(), n_hier()?)),
+            (Some(b), _) if !refs.heeft(b) => repo.ongeboren = Some((b.clone(), wijzigingen(&plek.top)?.len() as u32)),
             (None, Some(h)) => repo.los = Some(h.clone()),
             _ => {}
         }
 
-        let heeft = |n: &str| lokaal.iter().any(|(l, _)| l == n);
-        let hoofd = VAST
-            .iter()
-            .find(|n| heeft(n))
-            .map(|n| n.to_string())
-            .or_else(|| remote_hoofd.clone().filter(|n| heeft(n)))
-            .or_else(|| lokaal.first().map(|(l, _)| l.clone()))
-            .or_else(|| VAST.iter().find(|n| op_remote.contains_key(**n)).map(|n| n.to_string()));
-        let Some(hoofd) = hoofd else { return Ok(Some(repo)) };
-
-        let sleutel = format!("{diep} {hoofd} {kop:?}\n{refs}");
+        let Some(hoofd) = refs.hoofdbranch() else { return Ok(Some(repo)) };
+        let sleutel = format!("{diep} {hoofd} {:?}\n{}", refs.kop, refs.tekst);
         let mut branches = match self.vorige.take() {
             Some((oud, branches)) if oud == sleutel => branches,
-            _ => self.lijnen(map, &lokaal, &op_remote, &hoofd, diep)?,
+            _ => self.lijnen(map, &refs.lokaal, &refs.op_remote, &hoofd, diep)?,
         };
         for b in &mut branches {
             let boom = worktrees.get(&b.naam);

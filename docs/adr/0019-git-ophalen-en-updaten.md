@@ -19,7 +19,7 @@ Het paneel haalt vanzelf op, terwijl ook een sessie in de terminal dat kan doen.
 - **Autostash die niet past** (`git/acties.rs`, `werk_bij`): de update kan lukken terwijl niet-gecommit werk er niet meer op past. Git zegt dat alleen in woorden. Jera vergelijkt daarom de bovenste stash van voor en na, en meldt `Soort::ConflictBewaard`.
 - **Volledige ref bij push** (`git/acties.rs`, `push`): `refs/heads/<branch>` voluit, want een tag kan net zo heten.
 - **Push pas zonder achterstand** (`gitpaneel/menu.rs`, `acties`; `gitpaneel/commit.rs`, `commit_vak`): push staat er pas als er niets te halen is, anders weigert GitHub hem. De regel staat op beide plekken.
-- **Moment van ophalen** (`git/lezen.rs`, `Lezer::lees`): een mislukte poging laat een lege `FETCH_HEAD` achter. Dan telt het vorige moment.
+- **Moment van ophalen** (`git/lezen.rs`, `laatst_opgehaald` en `Lezer::lees`): een mislukte poging laat een lege `FETCH_HEAD` achter. Dan telt het vorige moment.
 - **Fout zonder netwerk** (`gitpaneel.rs`, `haal_op`): zonder netwerk mislukt het elke keer hetzelfde. Dezelfde soort fout komt maar één keer in het logboek.
 
 ## Gevolgen
