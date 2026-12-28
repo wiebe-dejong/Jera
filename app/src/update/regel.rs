@@ -7,7 +7,7 @@ use crate::{
     dialoog::{self, Begin, Dialoog},
     opslag,
     taal::{engels, t},
-    thema::{self as t, Thema},
+    thema::{self, Thema},
     toegankelijk::{knop, kruis},
     venster::knop_uit,
 };
@@ -33,7 +33,7 @@ impl RenderOnce for UpdateRegel {
 }
 
 fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
-    let th = t::thema(window);
+    let th = thema::thema(window);
     let staat = super::staat();
     let nieuws = opslag::slot(&super::BEELD).nieuws.clone();
     let open_nu = OPEN.load(Ordering::Relaxed);
@@ -90,8 +90,8 @@ fn regel(bezig: usize, window: &Window) -> Option<AnyElement> {
             .items_center()
             .h_full()
             .min_w_0()
-            .pl(px(t::PAD))
-            .gap(px(t::GAP))
+            .pl(px(thema::PAD))
+            .gap(px(thema::GAP))
             .child(
                 div()
                     .id("update-tekst")
@@ -137,7 +137,7 @@ fn vraag(bezig: usize, th: &Thema) -> Dialoog {
         (true, n) => format!("{n} sessions are not done yet"),
     };
     Dialoog::new(t("Jera herstarten?", "Restart Jera?"), |_, _, cx| open(DICHT, cx))
-        .inhoud(div().when(bezig > 0, |d| d.child(div().id("update-bezig").role(Role::Label).aria_label(aantal.clone()).p(px(t::PAD)).child(aantal))))
+        .inhoud(div().when(bezig > 0, |d| d.child(div().id("update-bezig").role(Role::Label).aria_label(aantal.clone()).p(px(thema::PAD)).child(aantal))))
         .knop(knop(th, "update-annuleren", t("Annuleren", "Cancel")).on_click(|_, _, cx| open(DICHT, cx)))
         .knop(dialoog::hoofd(th, "update-toch", t("Toch herstarten", "Restart anyway")).on_click(|_, _, cx| {
             open(DICHT, cx);
@@ -160,7 +160,7 @@ impl RenderOnce for Notities {
 }
 
 fn notities(window: &Window) -> Dialoog {
-    let th = t::thema(window);
+    let th = thema::thema(window);
     let mut nieuws = opslag::slot(&super::BEELD).nieuws.clone();
     if nieuws.is_empty() {
         nieuws = super::notities(super::WIJZIGINGEN, None, super::versie());
@@ -176,7 +176,7 @@ fn notities(window: &Window) -> Dialoog {
                 Regel::Kop(kop) => div().pt(px(4.0)).text_color(rgb(th.mute)).child(kop_woord(&kop)),
                 Regel::Punt(punt) => div()
                     .flex()
-                    .gap(px(t::GAP))
+                    .gap(px(thema::GAP))
                     .child(div().flex_none().text_color(rgb(th.mute)).child("-"))
                     .child(div().flex_1().min_w_0().child(punt)),
             }))
@@ -187,8 +187,8 @@ fn notities(window: &Window) -> Dialoog {
         .aria_label(t("Wat is er nieuw", "What's new"))
         .flex()
         .flex_col()
-        .gap(px(t::PAD))
-        .p(px(t::PAD))
+        .gap(px(thema::PAD))
+        .p(px(thema::PAD))
         .whitespace_normal()
         .children(versies);
     Dialoog::new(format!("{} Jera {}", t("Nieuw in", "New in"), super::versie()), |_, _, cx| sluit_notities(cx))

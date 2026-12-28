@@ -22,6 +22,7 @@ Met `--features schermafdruk` maakt Jera beelden van zijn vensters en speelt hij
   | `actie jera::Sneltoetsen` | doet wat dat onderdeel van het menu doet |
   | `code n`, `code n option` | geeft toets n van het toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen |
   | `sleep x y x y` | sleept van de ene plek naar de andere |
+  | `rol x y dy` | scrolt op die plek dy punten, naar beneden is negatief |
   | `drop x y pad` | zet dat bestand daar neer zoals vanuit Finder |
   | `boven x y pad` | sleept het daarheen zonder los te laten |
   | `boom pad` | bewaart wat een schermlezer van het venster ziet |
