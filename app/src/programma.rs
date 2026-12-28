@@ -114,22 +114,16 @@ pub fn vind(naam: &str) -> Option<PathBuf> {
     if naam == "git" && crate::thuis().join(".proef/zonder-git").exists() {
         return None;
     }
-    if naam == "git" {
-        return git_pad();
-    }
     let eigen = match naam {
+        "git" => GIT_APPLE.map(PathBuf::from).to_vec(),
         "claude" => vec![crate::thuis().join(".local/bin/claude"), crate::thuis().join(".claude/local/claude")],
         _ => Vec::new(),
     };
-    path().split(':').map(|map| Path::new(map).join(naam)).chain(eigen).find(|pad| uitvoerbaar(pad))
-}
-
-fn git_pad() -> Option<PathBuf> {
     path()
         .split(':')
-        .filter(|map| *map != "/usr/bin")
-        .map(|map| Path::new(map).join("git"))
-        .chain(GIT_APPLE.map(PathBuf::from))
+        .filter(|map| naam != "git" || *map != "/usr/bin")
+        .map(|map| Path::new(map).join(naam))
+        .chain(eigen)
         .find(|pad| uitvoerbaar(pad))
 }
 
