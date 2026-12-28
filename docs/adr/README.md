@@ -79,6 +79,6 @@ De eerste besluiten komen uit het commentaar dat op 2026-12-27 uit de code ging.
 ## Bouwen, uitbrengen en proeven
 
 - [0058 Jera.app bouwen en ondertekenen](0058-jera-app-bouwen.md)
-- [0059 Pakketten, licenties en CI](0059-pakketten-en-ci.md)
+- [0059 Pakketten, licenties en controles](0059-pakketten-en-controles.md)
 - [0060 De proefomgeving, de metingen en de film](0060-proefomgeving-en-metingen.md)
 - [0061 Uitbrengen, installeren en verwijderen](0061-uitbrengen-en-installeren.md)

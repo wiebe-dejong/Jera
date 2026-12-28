@@ -16,7 +16,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 ./commentaar.py
 ```
 
-CI runs the same. It also checks the syntax of the scripts and that `app/LICENTIES.html` is up to date, and runs `app/proef/test-installeren.sh` and `app/proef/test-updaten.sh`. The tests that open windows, `app/proef/lege-mac.sh` and `app/proef/test-sessies.sh`, run every night and by hand (`venster.yml`).
+`app/controle.sh` runs the same and more: the syntax of the scripts, whether `app/LICENTIES.html` is up to date, `app/proef/test-installeren.sh` and `app/proef/test-updaten.sh` (these need `cargo install zipsign --version 0.3.0 --locked`). There is no CI on GitHub: run it before you open a pull request. A release does not go out unless it passes. The tests that open windows, `app/proef/lege-mac.sh` and `app/proef/test-sessies.sh`, run by hand.
 
 A debug build keeps its data in `~/Library/Application Support/Jera-test`, shows `test` on its Dock icon and never updates itself. It still sees your real Claude Code sessions. `JERA_GEGEVENS=<absolute path>` moves the data of any build and turns its updater off; `--gegevens` prints where a build keeps its data. Only one Jera runs per data folder: a second start hands its folders to the first and quits.
 
