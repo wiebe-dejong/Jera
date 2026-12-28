@@ -14,7 +14,8 @@ use crate::taal::t;
 use crate::thema::{self as t};
 
 const MAX_BREED: f32 = 900.0;
-const PIXELS: usize = 1800;
+const PIXELS: f64 = 1800.0;
+const MAX_HOOG: f64 = 16384.0;
 const BEWAAR: usize = 12;
 const MARGE: f32 = 24.0;
 
@@ -63,27 +64,32 @@ unsafe extern "C-unwind" {
 
 const BGRA: u32 = 2 | (2 << 12);
 
+fn pixels(b: f32, h: f32) -> (f64, usize, usize) {
+    let schaal = (PIXELS / b as f64).min(MAX_HOOG / h as f64);
+    let heel = |n: f32| (n as f64 * schaal).round().max(1.0) as usize;
+    (schaal, heel(b), heel(h))
+}
+
 fn teken(pad: &Path, index: usize) -> Option<image::RgbaImage> {
     let doc = document(pad)?;
     let pagina = CGPDFDocument::page(Some(&doc), index + 1)?;
     let (b, h) = maat(&pagina);
-    let schaal = PIXELS as f64 / b as f64;
-    let hoog = (h as f64 * schaal).round().max(1.0) as usize;
-    let mut buffer = vec![0u8; PIXELS * hoog * 4];
+    let (schaal, breed, hoog) = pixels(b, h);
+    let mut buffer = vec![0u8; breed * hoog * 4];
     let ruimte = CGColorSpace::new_device_rgb()?;
     let context = unsafe {
-        let ptr = CGBitmapContextCreate(buffer.as_mut_ptr().cast(), PIXELS, hoog, 8, PIXELS * 4, Some(&ruimte), BGRA)?;
+        let ptr = CGBitmapContextCreate(buffer.as_mut_ptr().cast(), breed, hoog, 8, breed * 4, Some(&ruimte), BGRA)?;
         CFRetained::from_raw(ptr)
     };
     let c = Some(&*context);
     CGContext::set_rgb_fill_color(c, 1.0, 1.0, 1.0, 1.0);
-    CGContext::fill_rect(c, CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(PIXELS as f64, hoog as f64)));
+    CGContext::fill_rect(c, CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(breed as f64, hoog as f64)));
     CGContext::scale_ctm(c, schaal, schaal);
     let vak = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(b as f64, h as f64));
     CGContext::concat_ctm(c, CGPDFPage::drawing_transform(Some(&pagina), CGPDFBox::CropBox, vak, 0, true));
     CGContext::draw_pdf_page(c, Some(&pagina));
     drop(context);
-    image::RgbaImage::from_raw(PIXELS as u32, hoog as u32, buffer)
+    image::RgbaImage::from_raw(breed as u32, hoog as u32, buffer)
 }
 
 pub struct Pdf {
@@ -199,5 +205,18 @@ impl Render for Pdf {
             .size_full()
             .bg(rgb(th.bg))
             .child(list(self.lijst.clone(), cx.processor(Self::pagina)).size_full())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pixels;
+
+    #[test]
+    fn een_lange_pagina_blijft_klein() {
+        let maat = |b, h| (pixels(b, h).1, pixels(b, h).2);
+        assert_eq!(maat(595.0, 842.0), (1800, 2547));
+        assert_eq!(maat(5000.0, 100.0), (1800, 36));
+        assert_eq!(maat(100.0, 5000.0), (328, 16384));
     }
 }
