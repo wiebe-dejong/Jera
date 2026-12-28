@@ -9,7 +9,7 @@ Jera start `git`, `gh` en `claude` zonder terminal. Een vraag om een wachtwoord,
 - **Nooit vragen, nooit eeuwig wachten** (`git/draai.rs`, `commando`): git mag niet om een wachtwoord vragen, spreekt Engels en krijgt geen instellingen van de gebruiker die de uitvoer veranderen. `soort` leest namelijk de Engelse foutteksten.
 - **Vijftien minuten voor een actie** (`git/draai.rs`, `ACTIE`, 900 s): een hook kan alle tests draaien en een push kan groot zijn.
 - **Eerst netjes stoppen** (`git/draai.rs`, `NETJES`, 3 s): na SIGTERM krijgt git tijd om zijn sloten op te ruimen, daarna volgt SIGKILL.
-- **Eigen procesgroep** (`git/draai.rs`, `draai`): zo neemt stoppen ook ssh en een hook mee.
+- **Eigen procesgroep** (`git/draai.rs`, `draai`): zo neemt stoppen ook ssh en een hook mee. Daarom gaat git niet door `uitvoer` in `proces.rs`: dat stopt alleen het programma zelf, met SIGKILL.
 - **Veilig: signaal naar de groep** (`git/draai.rs`, `stop`): de `unsafe` `kill` gaat naar de eigen groep van een kind dat nog niet opgeruimd is. Het kind wordt pas opgeruimd als ook alles wat het startte weg is, zodat het nummer van hem blijft. Een hook die niet wil stoppen schrijft anders nog in de map terwijl ik opnieuw commit.
 - **Einde van de uitvoer** (`git/draai.rs`, `draai`): de uitvoer gaat dicht zodra het programma klaar is, dus wachten op de uitvoer spaart slapen. Een kind van het programma kan de uitvoer openhouden. Daar wacht Jera na het einde hooguit een seconde op.
 - **Ssh** (`git/draai.rs`, `naar_remote`): ssh mag ook niets vragen (`BatchMode=yes`), en een verbinding die stilvalt stopt na twee minuten. De opties gaan alleen mee als het programma op `ssh` eindigt, want een ander programma kent ze misschien niet.

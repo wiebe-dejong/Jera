@@ -5,14 +5,14 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Mutex, OnceLock},
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, SystemTime},
 };
 
 use gpui_kit::{App, ClipboardItem};
 use self_update::backends::github::{Update, UpdateBuilder};
 use serde_json::json;
 
-use crate::{logboek::noteer, opslag};
+use crate::{logboek::noteer, opslag, proces};
 
 #[path = "venster/update_regel.rs"]
 pub mod regel;
@@ -308,25 +308,10 @@ fn leeg(map: &Path) -> io::Result<()> {
 
 fn noemt_versie(app: &Path, versie: &str) -> Result<(), Fout> {
     let fout = |tekst: String| (Waarom::StartNiet, format!("de build start niet: {tekst}"));
-    let mut kind = Command::new(app.join("Contents/MacOS/Jera"))
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| fout(e.to_string()))?;
-    let begin = Instant::now();
-    while matches!(kind.try_wait(), Ok(None)) {
-        if begin.elapsed() > START {
-            let _ = kind.kill();
-            let _ = kind.wait();
-            return Err(fout("geen antwoord".into()));
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let uit = kind.wait_with_output().map_err(|e| fout(e.to_string()))?;
-    let noemt = String::from_utf8_lossy(&uit.stdout).trim().to_string();
-    if uit.status.success() && noemt == versie { Ok(()) } else { Err(fout(format!("{}, noemt {noemt:?}", uit.status))) }
+    let mut jera = Command::new(app.join("Contents/MacOS/Jera"));
+    let (status, uit) = proces::uitvoer(jera.arg("--version"), START).map_err(|e| fout(e.to_string()))?;
+    let noemt = uit.trim();
+    if status.success() && noemt == versie { Ok(()) } else { Err(fout(format!("{status}, noemt {noemt:?}"))) }
 }
 
 fn kan_vervangen(app: &Path) -> Result<(), Fout> {

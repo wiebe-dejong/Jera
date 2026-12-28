@@ -9,6 +9,7 @@ Documenten toont elk bestand dat ik aanklik, ook grote, kapotte en van een ander
 - **Grenzen** (`documenten.rs`, `MAX_BEWERK`, `MAX_LEES`): boven 2 MB opent een bestand alleen-lezen, want de editor en de opmaak van markdown worden daar traag van. Boven 64 MB leest Jera een bestand niet in. Een pdf wel, want die leest macOS per pagina.
 - **Een lezer die struikelt** (`documenten.rs`, `lees`): `lees_bestand` draait in `crash::veilig`, zodat een bestand waarop een lezer omvalt een foutregel geeft.
 - **Resolutie van een pdf** (`documenten/pdf.rs`, `PIXELS`): CoreGraphics tekent een pagina 1800 pixels breed, scherp op een Retina-scherm; in beeld is ze hoogstens 900 breed.
+- **Een heel lange pagina** (`documenten/pdf.rs`, `MAX_HOOG`): een tekening is hoogstens 16384 pixels hoog, want groter past niet in een texture van de GPU. Een langere pagina wordt smaller getekend. Zo kost een tekening nooit meer dan 118 MB.
 - **Onmogelijke maat** (`documenten/pdf.rs`, `maat`): een kapotte pagina kan geen maat hebben of een onmogelijke. Dan staat er een leeg vel van 595 bij 842.
 - **Volgorde van de kleuren** (`documenten/pdf.rs`, `BGRA`): het getal is `kCGImageAlphaPremultipliedFirst` met `kCGBitmapByteOrder32Little`. Dat geeft BGRA, zoals GPUI het wil, ook al heet het type `RgbaImage`.
 - **Buffer voor CoreGraphics** (`documenten/pdf.rs`, `teken`): de `unsafe` is veilig omdat de buffer precies breedte × hoogte × 4 groot is en langer leeft dan de context. Daarom staat `drop(context)` voor het gebruik van de buffer.

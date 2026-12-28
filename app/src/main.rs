@@ -29,6 +29,7 @@ mod opslag;
 mod osc7501;
 mod oud;
 mod poorten;
+mod proces;
 mod programma;
 mod render;
 mod status;

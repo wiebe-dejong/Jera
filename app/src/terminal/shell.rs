@@ -152,13 +152,7 @@ impl Drop for Pty {
 }
 
 pub fn voorgrond(shell: u32) -> bool {
-    const MAAT: usize = std::mem::size_of::<libc::proc_bsdinfo>();
-    let (info, gelezen) = unsafe {
-        let mut info: libc::proc_bsdinfo = std::mem::zeroed();
-        let gelezen = libc::proc_pidinfo(shell as i32, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), MAAT as i32);
-        (info, gelezen)
-    };
-    gelezen == MAAT as i32 && info.e_tpgid != 0 && info.e_tpgid != info.pbi_pgid
+    crate::proces::info(shell).is_some_and(|info| info.e_tpgid != 0 && info.e_tpgid != info.pbi_pgid)
 }
 
 struct Lezer {

@@ -23,7 +23,7 @@ Een server komt vaak los van de sessie die hem startte, dus de procesboom zegt n
 - **Nooit wachten op Docker** (`poorten.rs`, `containers`): Jera vraagt het op een eigen thread, als er iets veranderde of na 60 seconden, en geeft intussen wat al bekend is.
 - **Een container stoppen** (`poorten.rs`, `stop_container`): Docker geeft een container tien seconden om zelf te stoppen, dus Jera wacht langer dan dat.
 - **Een oud pid-bestand** (`poorten.rs`, `lees`): het bestand van agent-browser kan zijn blijven staan terwijl het pid nu van iets anders is. Daarom controleert Jera ook het commando.
-- **Uitvoer die open blijft** (`poorten.rs`, `uitvoer`): een kind van een programma kan de uitvoer openhouden. Daar wacht Jera na het stoppen hoogstens 1 seconde op.
+- **Uitvoer die open blijft** (`proces.rs`, `uitvoer`): een kind van een programma kan de uitvoer openhouden. Daar wacht Jera na het stoppen hoogstens 1 seconde op.
 - **Kleuren van een plaatje** (`poorten.rs`, `plaatje`): GPUI wil BGRA. Daarom wisselt Jera rood en blauw, ook al heet het type `RgbaImage`.
 
 ## Gevolgen
