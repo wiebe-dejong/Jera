@@ -14,7 +14,7 @@ use crate::git::{self, Branch, Commit, Fout, Repo, Soort};
 use crate::openen::GitHub;
 use crate::opslag::slot;
 use crate::taal;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::toegankelijk::{Bedien, knop, Rol, ring, rol, stap_in, zichtbaar};
 
 mod commit;
@@ -514,7 +514,7 @@ fn veilig<T>(werk: impl FnOnce() -> Result<T, Fout>) -> Result<T, Fout> {
 
 impl Render for GitPaneel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let rijen = if self.commit.is_none() { self.staat_rijen(th, cx) } else { Vec::new() };
         let melding = self.melding_vak(th, cx);
         let inhoud = match (self.commit_vak(th, cx), self.ind.clone()) {

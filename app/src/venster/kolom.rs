@@ -51,8 +51,8 @@ impl Jera {
                     div()
                         .flex()
                         .items_center()
-                        .pt(px(t::STREEP))
-                        .border_b(px(t::STREEP))
+                        .pt(px(thema::STREEP))
+                        .border_b(px(thema::STREEP))
                         .border_color(transparent_black())
                         .when(actief, |d| {
                             d.text_color(rgb(th.ink)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent))
@@ -70,9 +70,9 @@ impl Jera {
             .flex()
             .flex_none()
             .gap(px(18.0))
-            .h(px(t::H_SCHAKELAAR))
-            .px(px(t::PAD))
-            .border_b(px(t::LIJN))
+            .h(px(thema::H_SCHAKELAAR))
+            .px(px(thema::PAD))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 let standen = [Stand::Sessies, Stand::Bestanden];
@@ -120,7 +120,7 @@ impl Jera {
             .flex_none()
             .w(px(breed))
             .bg(rgb(th.bar))
-            .border_r(px(t::LIJN))
+            .border_r(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(schakelaar)
             .child(div().id("kolom").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.toetsen.kolom_rol).child(inhoud))
@@ -143,7 +143,7 @@ impl Jera {
             .aria_label(format!("{}: {}", t("pad gekopieerd", "path copied"), self.gekopieerd.join(", ")))
             .flex_none()
             .bg(rgb(th.bg))
-            .border_t(px(t::LIJN))
+            .border_t(px(thema::LIJN))
             .border_color(rgb(th.line_strong))
             .on_hover(cx.listener(|this, erop: &bool, _, cx| match erop {
                 true => this.kaartje_weg = None,
@@ -153,13 +153,13 @@ impl Jera {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(t::GAP))
-                    .h(px(t::H_RIJ))
-                    .pl(px(t::PAD))
+                    .gap(px(thema::GAP))
+                    .h(px(thema::H_RIJ))
+                    .pl(px(thema::PAD))
                     .bg(rgb(th.bar))
-                    .border_b(px(t::LIJN))
+                    .border_b(px(thema::LIJN))
                     .border_color(rgb(th.line))
-                    .child(svg().data(VINK).flex_none().size(px(t::ICOON)).text_color(rgb(th.ok)))
+                    .child(svg().data(VINK).flex_none().size(px(thema::ICOON)).text_color(rgb(th.ok)))
                     .child(div().flex_1().child(t("pad gekopieerd", "path copied")))
                     .child(
                         kruis(th, "kaartje-sluit")
@@ -175,7 +175,7 @@ impl Jera {
                     .id("kaartje-paden")
                     .max_h(px(120.0))
                     .overflow_y_scroll()
-                    .p(px(t::PAD))
+                    .p(px(thema::PAD))
                     .whitespace_normal()
                     .children(paden),
             )
@@ -211,16 +211,16 @@ impl Jera {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(t::GAP))
-                .h(px(t::H_RIJ))
-                .px(px(t::PAD))
+                .gap(px(thema::GAP))
+                .h(px(thema::H_RIJ))
+                .px(px(thema::PAD))
                 .child(icoon(status, ("vraagdraai", index), th))
                 .child(div().flex_1().min_w_0().truncate().child(titel))
                 .children(project.map(|project| div().flex_none().max_w(px(140.0)).truncate().text_color(rgb(th.mute)).child(project)))
         });
         let lijst = div().id("vraag-sessies").role(Role::List).py(px(8.0)).children(rijen);
         Dialoog::new(kop, cx.listener(|this, _: &MouseDownEvent, window, cx| this.antwoord(false, window, cx)))
-            .lang(px(8.0 * t::H_RIJ + 16.0), lijst)
+            .lang(px(8.0 * thema::H_RIJ + 16.0), lijst)
             .knop(
                 knop(th, "annuleren", t("Annuleren", "Cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.antwoord(false, window, cx))),

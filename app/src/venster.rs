@@ -63,7 +63,7 @@ use crate::poorten;
 use crate::status::{Gelezen, Lezer, Status};
 use crate::taal::t;
 use crate::terminal::{TerminalEvent, TerminalView};
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 
 const GAP_KLEIN: f32 = 6.0;
 pub(crate) const B_PLUS: f32 = 32.0;
@@ -506,7 +506,7 @@ impl Jera {
 
 impl Render for Jera {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let vraagt = self.niet_klaar().next().is_some();
         self.stoppen &= vraagt;
         self.volg_boven(window, cx);
@@ -530,9 +530,9 @@ impl Render for Jera {
             .track_focus(&self.toetsen.venster)
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .text_color(rgb(th.ink))
-            .font_family(t::LETTER)
-            .text_size(px(t::TEKST))
-            .line_height(relative(t::REGEL))
+            .font_family(thema::LETTER)
+            .text_size(px(thema::TEKST))
+            .line_height(relative(thema::REGEL))
             .whitespace_nowrap()
             .child(self.titelbalk(th, window, cx))
             .child(
@@ -633,9 +633,9 @@ impl Jera {
             div()
                 .relative()
                 .flex_none()
-                .w(px(breed + t::LIJN))
+                .w(px(breed + thema::LIJN))
                 .h_full()
-                .border_l(px(t::LIJN))
+                .border_l(px(thema::LIJN))
                 .border_color(rgb(th.line))
                 .child(git)
                 .child(greep("rand-git", Rand::Git, th, cx).left(px(-GREEP))),
@@ -644,7 +644,7 @@ impl Jera {
 
     fn kolom_breedte(&self, window: &Window) -> f32 {
         let ruimte = f32::from(window.viewport_size().width) - self.min_terminals();
-        begrens(self.b_kolom.unwrap_or(t::B_KOLOM), MIN_KOLOM, ruimte)
+        begrens(self.b_kolom.unwrap_or(thema::B_KOLOM), MIN_KOLOM, ruimte)
     }
 
     fn min_terminals(&self) -> f32 {
@@ -685,10 +685,10 @@ impl Jera {
     fn statusbalk(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let teller = self.teller(th, cx);
         let bezig = self.niet_klaar().count();
-        div().flex_none().border_t(px(t::LIJN)).border_color(rgb(th.line)).child(
+        div().flex_none().border_t(px(thema::LIJN)).border_color(rgb(th.line)).child(
             div()
                 .flex()
-                .h(px(t::H_RIJ))
+                .h(px(thema::H_RIJ))
                 .child(div().flex_1().min_w_0().child(crate::update::regel::UpdateRegel(bezig)))
                 .when_some(teller, |d, teller| d.child(lijn(th)).child(teller)),
         )
@@ -736,12 +736,12 @@ fn toevoegen_vlak(doel: String, th: &Thema) -> Stateful<Div> {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(t::GAP))
+                .gap(px(thema::GAP))
                 .bg(rgba((th.bar << 8) | 0xE6))
-                .border(px(t::LIJN))
+                .border(px(thema::LIJN))
                 .border_dashed()
                 .border_color(rgb(th.accent))
-                .child(svg().data(NIEUW).size(px(t::ICOON)).text_color(rgb(th.accent)))
+                .child(svg().data(NIEUW).size(px(thema::ICOON)).text_color(rgb(th.accent)))
                 .child(t("bestand toevoegen", "add file"))
                 .child(div().text_color(rgb(th.mute)).child(doel)),
         )
@@ -755,8 +755,8 @@ fn lege_staat(th: &Thema, regel: &'static str, knop: impl IntoElement) -> impl I
         .flex()
         .flex_col()
         .items_start()
-        .gap(px(t::PAD))
-        .p(px(t::PAD))
+        .gap(px(thema::PAD))
+        .p(px(thema::PAD))
         .text_color(rgb(th.mute))
         .child(regel)
         .child(knop)

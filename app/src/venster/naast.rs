@@ -103,7 +103,7 @@ impl Jera {
                 })
         };
         let links = paneel(l, terminal_l, true).flex_none().w(relative(tab.deel));
-        let rechts = paneel(r, terminal_r, false).flex_1().border_l(px(t::LIJN)).border_color(rgb(th.line));
+        let rechts = paneel(r, terminal_r, false).flex_1().border_l(px(thema::LIJN)).border_color(rgb(th.line));
         Some(
             vak()
                 .flex()
@@ -125,10 +125,10 @@ impl Jera {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD))
-            .border_b(px(t::LIJN))
+            .gap(px(thema::GAP))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .text_color(rgb(if actief { th.ink } else { th.mute }))
             .when(actief, |d| d.font_weight(FontWeight::BOLD))
@@ -163,7 +163,7 @@ fn neerzetten(links: bool, mag: impl Fn(usize) -> bool + 'static, th: &Thema, cx
         .h_full()
         .can_drop(move |gesleept, _, _| gesleept.downcast_ref::<GesleepteSessie>().is_some_and(|g| mag(g.id)))
         .drag_over::<GesleepteSessie>(move |d, _, _, _| {
-            d.bg(rgba((bar << 8) | 0xB0)).border(px(t::LIJN)).border_dashed().border_color(rgb(accent))
+            d.bg(rgba((bar << 8) | 0xB0)).border(px(thema::LIJN)).border_dashed().border_color(rgb(accent))
         })
         .on_drop::<GesleepteSessie>(cx.listener(move |this, gesleept: &GesleepteSessie, window, cx| {
             this.zet_naast(gesleept.id, links, window, cx)

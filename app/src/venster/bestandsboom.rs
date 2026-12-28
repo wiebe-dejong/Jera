@@ -43,10 +43,10 @@ pub(super) enum Sub {
 }
 
 fn sub_boven(sub: Sub, in_app: bool) -> f32 {
-    let nieuw = if in_app { t::H_RIJ + H_SCHEIDING } else { 0.0 };
+    let nieuw = if in_app { thema::H_RIJ + H_SCHEIDING } else { 0.0 };
     match sub {
         Sub::Nieuw => nieuw,
-        Sub::Pad => nieuw + t::H_RIJ * 3.0 + H_SCHEIDING,
+        Sub::Pad => nieuw + thema::H_RIJ * 3.0 + H_SCHEIDING,
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) struct Gesleept(pub(super) PathBuf);
 
 impl Render for Gesleept {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let icoon = match self.0.is_dir() {
             true => bestandsicoon::map(false, th),
             false => bestandsicoon::bestand(&self.0, th),
@@ -306,7 +306,7 @@ impl Jera {
                 Sub::Nieuw => self.nieuw_menu(th, window, cx),
                 Sub::Pad => self.pad_menu(&menu.pad, th, window, cx),
             };
-            lijst.ml(px(-t::LIJN)).mt(px(sub_boven(sub, in_app)))
+            lijst.ml(px(-thema::LIJN)).mt(px(sub_boven(sub, in_app)))
         });
         deferred(
             anchored().position(menu.plek).snap_to_window_with_margin(px(8.0)).child(
@@ -408,7 +408,7 @@ impl Jera {
     }
 
     fn nieuw_rij(&self, ext: Option<&'static str>, diepte: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let icoon = match ext {
             None => bestandsicoon::map(false, th),
             Some(ext) => bestandsicoon::bestand(Path::new(&format!("naam{ext}")), th),
@@ -418,9 +418,9 @@ impl Jera {
             .items_center()
             .w_full()
             .gap(px(GAP_KLEIN))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD + t::INSPRING * diepte as f32 + t::ICOON + GAP_KLEIN))
-            .pr(px(t::PAD))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD + thema::INSPRING * diepte as f32 + thema::ICOON + GAP_KLEIN))
+            .pr(px(thema::PAD))
             .child(icoon)
             .children(self.naam_veld.as_ref().map(|veld| self.naam_invoer(veld, th, cx)))
             .into_any_element()
@@ -434,7 +434,7 @@ impl Jera {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let open = item.map && tab.open.contains_key(&item.pad);
         let gekozen = match &self.menu {
             Some(menu) => menu.pad == item.pad,
@@ -446,7 +446,7 @@ impl Jera {
             naam.push('/');
         }
         let pijl = match (item.map, open) {
-            (false, _) => div().flex_none().size(px(t::ICOON)).into_any_element(),
+            (false, _) => div().flex_none().size(px(thema::ICOON)).into_any_element(),
             (true, false) => pijl(PIJL_DICHT, th).into_any_element(),
             (true, true) => pijl(PIJL_OPEN, th).into_any_element(),
         };
@@ -467,10 +467,10 @@ impl Jera {
             .items_center()
             .w_full()
             .gap(px(GAP_KLEIN))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD - t::STREEP + t::INSPRING * diepte as f32))
-            .when(!item.map, |d| d.pr(px(t::PAD)))
-            .border_l(px(t::STREEP))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD - thema::STREEP + thema::INSPRING * diepte as f32))
+            .when(!item.map, |d| d.pr(px(thema::PAD)))
+            .border_l(px(thema::STREEP))
             .border_color(transparent_black())
             .hover(|d| d.bg(rgb(th.sel)))
             .when(gekozen, |d| {
@@ -484,7 +484,7 @@ impl Jera {
                     svg()
                         .data(BOOG)
                         .flex_none()
-                        .size(px(t::ICOON))
+                        .size(px(thema::ICOON))
                         .text_color(rgb(th.ok))
                         .with_transformation(volgen::draai()),
                 )
@@ -562,9 +562,9 @@ fn menu_regel(id: &'static str, icoon: AnyElement, label: &'static str, rechts: 
         .id(id)
         .flex()
         .items_center()
-        .gap(px(t::GAP))
-        .h(px(t::H_RIJ))
-        .px(px(t::PAD))
+        .gap(px(thema::GAP))
+        .h(px(thema::H_RIJ))
+        .px(px(thema::PAD))
         .child(icoon)
         .child(div().flex_1().child(label))
         .children(rechts)

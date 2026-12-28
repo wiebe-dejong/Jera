@@ -261,16 +261,16 @@ impl Jera {
                 .flex_col()
                 .flex_1()
                 .min_h_0()
-                .border_t(px(t::LIJN))
+                .border_t(px(thema::LIJN))
                 .border_color(rgb(th.line))
                 .child(
                     div()
                         .flex()
                         .flex_none()
                         .items_center()
-                        .h(px(t::H_RIJ))
-                        .pl(px(t::PAD))
-                        .border_b(px(t::LIJN))
+                        .h(px(thema::H_RIJ))
+                        .pl(px(thema::PAD))
+                        .border_b(px(thema::LIJN))
                         .border_color(rgb(th.line))
                         .text_color(rgb(th.mute))
                         .child(div().flex_1().min_w_0().truncate().child(hulp.stap.commando()))
@@ -296,18 +296,18 @@ impl Jera {
 }
 
 fn regel(naam: &'static str, beeld: Status, staat: SharedString, knoppen: Vec<AnyElement>, th: &Thema) -> Stateful<Div> {
-    let vak = || div().flex().flex_none().items_center().h(px(t::H_RIJ));
+    let vak = || div().flex().flex_none().items_center().h(px(thema::H_RIJ));
     div()
         .id(SharedString::from(format!("regel-{naam}")))
         .role(Role::Group)
         .aria_label(format!("{naam}, {staat}"))
         .flex()
         .items_start()
-        .gap(px(t::GAP))
-        .min_h(px(t::H_RIJ))
-        .px(px(t::PAD))
+        .gap(px(thema::GAP))
+        .min_h(px(thema::H_RIJ))
+        .px(px(thema::PAD))
         .child(vak().child(icoon(beeld, SharedString::from(format!("eerste-{naam}")), th)))
         .child(vak().w(px(100.0)).child(naam))
         .child(vak().flex_shrink(1.0).min_w_0().w(px(156.0)).text_color(rgb(th.mute)).child(div().min_w_0().truncate().child(staat)))
-        .child(div().flex().flex_1().flex_wrap().min_w(px(B_KNOPPEN)).gap_x(px(t::GAP)).children(knoppen.into_iter().map(|knop| vak().child(knop))))
+        .child(div().flex().flex_1().flex_wrap().min_w(px(B_KNOPPEN)).gap_x(px(thema::GAP)).children(knoppen.into_iter().map(|knop| vak().child(knop))))
 }

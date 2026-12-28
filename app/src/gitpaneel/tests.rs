@@ -1,4 +1,4 @@
-use super::{Arc, BOCHT, Branch, Indeling, LIJN, PathBuf, RHMIN, RUIT, Repo, Staat, Tekening, Vorm, git, indeling::x, t, teken};
+use super::{Arc, BOCHT, Branch, Indeling, LIJN, PathBuf, RHMIN, RUIT, Repo, Staat, Tekening, Vorm, git, indeling::x, teken, thema};
 use std::path::Path;
 
 fn lees(map: &Path, diep: usize) -> Indeling {
@@ -59,7 +59,7 @@ fn zijtakje(naam: &str, merge: bool, dataveiligheid: bool) {
     let repo = ind.repo.clone();
     let y = |h: &str| ind.ys[ind.rij[h]];
     let door = |naam: &str| ind.l[ind.lane[naam]].door;
-    let tek = teken(&ind, &Staat::default(), 0.0, ind.breed, ind.breed, 2000.0, &t::DONKER);
+    let tek = teken(&ind, &Staat::default(), 0.0, ind.breed, ind.breed, 2000.0, &thema::DONKER);
     let lijnen: Vec<&Vec<(f32, f32)>> = tek.onder.iter().filter_map(|v| if let Vorm::Lijn { punten, .. } = v { Some(punten) } else { None }).collect();
     let tak = branch(&repo, "tweestaps");
     let (xs, xt, yt) = (x(ind.lane["staging"]), x(ind.lane["tweestaps"]), y(&tak.h));
@@ -131,7 +131,7 @@ fn scrollen_naar_het_verleden() {
         commit(&map, dag * 24 * 60, &format!("c{dag}"));
     }
     let hh = 400.0;
-    let teken_op = |ind: &Indeling, schuif: f32| teken(ind, &Staat::default(), schuif, 270.0, 270.0, hh, &t::DONKER);
+    let teken_op = |ind: &Indeling, schuif: f32| teken(ind, &Staat::default(), schuif, 270.0, 270.0, hh, &thema::DONKER);
     let kop = |tek: &Tekening| tek.kop.iter().filter_map(|v| if let Vorm::Tekst { x, y, tekst, .. } = v { Some((*x, *y, tekst.clone())) } else { None }).collect::<Vec<_>>();
 
     let repo = lees(&map, 20);
@@ -179,7 +179,7 @@ fn honderden_branches_met_lange_namen() {
     let alles = Indeling::new(ind.repo.clone(), &staat);
     assert_eq!((alles.l.len(), alles.verborgen), (201, ind.verborgen));
     for schuif in [0.0, 1000.0, 1e6] {
-        let tek = teken(&alles, &staat, schuif, alles.breed, 300.0, 600.0, &t::DONKER);
+        let tek = teken(&alles, &staat, schuif, alles.breed, 300.0, 600.0, &thema::DONKER);
         assert!(tek.doelen.iter().any(|d| matches!(d.klik, super::Klik::Meer)) || tek.schuif > 0.0);
         assert!(tek.kop.iter().filter(|v| matches!(v, Vorm::Tekst { .. })).count() < 80, "alleen de namen in beeld");
     }
@@ -225,7 +225,7 @@ fn meet_tekenen() {
         let ind = Indeling::new(ind.repo.clone(), &staat);
         let uit = nu.elapsed();
         let nu = std::time::Instant::now();
-        let tek = teken(&ind, &staat, 2000.0, ind.breed, 300.0, 900.0, &t::DONKER);
+        let tek = teken(&ind, &staat, 2000.0, ind.breed, 300.0, 900.0, &thema::DONKER);
         println!("alles {alles}: {} lijnen, uitrekenen {uit:?}, tekenen {:?}, {} vormen", ind.l.len(), nu.elapsed(), tek.onder.len() + tek.boven.len() + tek.kop.len());
     }
 }

@@ -3,7 +3,7 @@ use std::{collections::HashSet, ops::Range, sync::Arc};
 use gpui_kit::{prelude::FluentBuilder, *};
 use serde_json::Value;
 
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::venster::{PIJL_DICHT, PIJL_OPEN, pijl};
 
 const MAX_TEKENS: usize = 400;
@@ -104,7 +104,7 @@ impl Json {
     }
 
     fn regels(&mut self, bereik: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let regels = self.regels.clone();
         let toetsen = window.last_input_was_keyboard();
         bereik.map(|i| self.regel(&regels[i], i, toetsen && i == self.gekozen, th, cx)).collect()
@@ -113,7 +113,7 @@ impl Json {
     fn regel(&self, regel: &Regel, i: usize, gekozen: bool, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
         let pijl_of_ruimte = match &regel.tak {
             Some((_, open)) => pijl(if *open { PIJL_OPEN } else { PIJL_DICHT }, th).into_any_element(),
-            None => div().flex_none().w(px(t::ICOON)).into_any_element(),
+            None => div().flex_none().w(px(thema::ICOON)).into_any_element(),
         };
         div()
             .id(i)
@@ -123,15 +123,15 @@ impl Json {
             .aria_selected(gekozen)
             .when(gekozen, |d| d.aria_active_descendant().bg(rgb(th.sel)).border_color(rgb(th.accent)))
             .when_some(regel.tak.as_ref(), |d, (_, open)| d.aria_expanded(*open))
-            .border_l(px(t::STREEP))
+            .border_l(px(thema::STREEP))
             .when(!gekozen, |d| d.border_color(transparent_black()))
             .w_full()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD - t::STREEP + regel.diepte as f32 * t::INSPRING))
-            .pr(px(t::PAD))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD - thema::STREEP + regel.diepte as f32 * thema::INSPRING))
+            .pr(px(thema::PAD))
             .child(pijl_of_ruimte)
             .children(regel.sleutel.clone().map(|sleutel| {
                 div()

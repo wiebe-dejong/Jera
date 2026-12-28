@@ -1,7 +1,7 @@
 use gpui_kit::{base::input::InputAccessibility, *};
 
 use crate::taal::t;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::venster::{B_PLUS, knop_vak};
 
 actions!(toegankelijk, [Verder, Terug]);
@@ -21,7 +21,7 @@ pub fn ring<S: Styled>(vlak: S, th: &Thema) -> S {
         color: rgb(th.ink).into(),
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
-        spread_radius: px(t::STREEP),
+        spread_radius: px(thema::STREEP),
         inset: true,
     }])
 }
@@ -108,8 +108,8 @@ pub enum Rol {
 }
 
 pub fn rol(toets: &Keystroke, hoog: Pixels) -> Option<Rol> {
-    let regel = 3.0 * t::H_RIJ;
-    let blad = (f32::from(hoog) - 2.0 * t::H_RIJ).max(regel);
+    let regel = 3.0 * thema::H_RIJ;
+    let blad = (f32::from(hoog) - 2.0 * thema::H_RIJ).max(regel);
     let m = toets.modifiers;
     if m.control || m.alt || m.function && !matches!(toets.key.as_str(), "home" | "end" | "pageup" | "pagedown" | "up" | "down" | "left" | "right") {
         return None;

@@ -3,7 +3,7 @@ use std::{collections::HashMap, path::Path, sync::{Arc, LazyLock}};
 use gpui_kit::*;
 
 use crate::instellingen;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 
 macro_rules! gitlab {
     ($($naam:literal),* $(,)?) => {
@@ -75,14 +75,14 @@ fn zwartwit_naam(gitlab: &str, ext: &str) -> &'static str {
 
 fn zwartwit_svg(naam: &str, th: &Thema) -> AnyElement {
     let bytes = ZWARTWIT.iter().find(|(z, _)| *z == naam).map_or(&[][..], |(_, b)| b);
-    svg().data(bytes).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute)).into_any_element()
+    svg().data(bytes).flex_none().size(px(thema::ICOON)).text_color(rgb(th.mute)).into_any_element()
 }
 
 pub fn map(open: bool, th: &Thema) -> AnyElement {
     if instellingen::zed() {
         return zwartwit_svg(if open { "folder_open" } else { "folder" }, th);
     }
-    img(MAPPEN[open as usize + 2 * th.licht as usize].clone()).flex_none().size(px(t::ICOON)).into_any_element()
+    img(MAPPEN[open as usize + 2 * th.licht as usize].clone()).flex_none().size(px(thema::ICOON)).into_any_element()
 }
 
 pub fn git(th: &Thema) -> AnyElement {
@@ -96,7 +96,7 @@ pub fn bestand(pad: &Path, th: &Thema) -> AnyElement {
         return zwartwit_svg(zwartwit_naam(gitlab, naam.rsplit_once('.').map_or("", |(_, e)| e)), th);
     }
     match BESTANDEN.get(gitlab) {
-        Some(beeld) => img(beeld.clone()).flex_none().size(px(t::ICOON)).into_any_element(),
+        Some(beeld) => img(beeld.clone()).flex_none().size(px(thema::ICOON)).into_any_element(),
         None => zwartwit_svg("file", th),
     }
 }

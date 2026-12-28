@@ -164,7 +164,7 @@ impl Toetsen {
     }
 
     pub(super) fn regel(&self, lijst: Lijst, id: &'static str, naam: &'static str, d: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
-        self.rij(lijst, Rij::Regel(id), d.role(Role::MenuItem).aria_label(naam), window, t::thema(window), cx)
+        self.rij(lijst, Rij::Regel(id), d.role(Role::MenuItem).aria_label(naam), window, thema::thema(window), cx)
     }
 
     pub(super) fn is_halte(&self, lijst: Lijst, rij: &Rij) -> bool {
@@ -310,8 +310,8 @@ impl Jera {
 
     fn rol_boven(&self, toets: &str, cx: &mut Context<Self>) -> bool {
         let stap = match toets {
-            "up" => px(t::H_RIJ),
-            "down" => px(-t::H_RIJ),
+            "up" => px(thema::H_RIJ),
+            "down" => px(-thema::H_RIJ),
             _ => return false,
         };
         let rol = &self.toetsen.boven_rol;
@@ -452,7 +452,7 @@ impl Jera {
 
     fn menu_van(&mut self, rij: Rij, cx: &mut Context<Self>) -> bool {
         let vak = self.toetsen.plek.get();
-        let plek = point(vak.left() + px(t::PAD), vak.bottom());
+        let plek = point(vak.left() + px(thema::PAD), vak.bottom());
         match rij {
             Rij::Sessie(id) => self.sessie_menu = Some((id, plek)),
             Rij::Plus(map) => self.plus_menu = Some((map, plek)),

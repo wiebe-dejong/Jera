@@ -152,7 +152,7 @@ pub(super) const RUIT: f32 = 4.0;
 
 #[cfg(feature = "schermafdruk")]
 pub fn svg(map: &std::path::Path, licht: bool, hh: f32) -> Option<String> {
-    let th = if licht { &t::LICHT } else { &t::DONKER };
+    let th = if licht { &thema::LICHT } else { &thema::DONKER };
     let repo = git::Lezer::default().lees(map, git::DIEP).ok()??;
     let staat = Staat::default();
     let ind = Indeling::new(Arc::new(repo), &staat);
@@ -277,10 +277,10 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, wd: f32, rand: 
     let onder = &mut tek.onder;
     let mut tijden = Vec::new();
     let mut zet = |y: f32, woord: String, vet: bool, k: Hsla| {
-        let w = woord.chars().count() as f32 * t::KLEIN * TEKEN + 12.0;
+        let w = woord.chars().count() as f32 * thema::KLEIN * TEKEN + 12.0;
         let bg = kleur(th.bg, 1.0);
         tijden.push(Vorm::Knop { x: rand - w, y: y + 2.0, w, h: RN - 4.0, rand: bg, vul: bg });
-        tijden.push(tekst(rand - 8.0, y, woord, t::KLEIN, vet, k, true));
+        tijden.push(tekst(rand - 8.0, y, woord, thema::KLEIN, vet, k, true));
     };
     tek.kop.push(lijn(vec![(0.0, beeld.kop_onder + 0.5), (wd, beeld.kop_onder + 0.5)], 1.0, kleur(th.line, 1.0), None));
     let mut vorige = kop;
@@ -454,7 +454,7 @@ impl Tak<'_> {
         match item {
             Item::Groep { n, key, vaag } => {
                 tek.boven.push(bolletje(*vaag));
-                tek.boven.push(tekst(xi + PUNT + 6.0, yy - 9.0, n.to_string(), t::KLEIN, true, self.vol(), false));
+                tek.boven.push(tekst(xi + PUNT + 6.0, yy - 9.0, n.to_string(), thema::KLEIN, true, self.vol(), false));
                 tek.doelen.push(doel(self.i, yy, 11.0, Klik::Groep(key.clone())));
             }
             Item::Los { vaag, key, bron, .. } => {
@@ -490,7 +490,7 @@ impl Tak<'_> {
         let yw = yt - RHMIN;
         onder.push(lijn(vec![(xi, yt - KOP), (xi, yw)], LIJN, self.vol(), Some([1.5, 3.0])));
         boven.push(Vorm::Ring { x: xi, y: yw, r: PUNT + 0.5, kleur: self.vol(), vul: self.bg });
-        boven.push(tekst(xi + PUNT + 6.0, yw - 9.0, open.to_string(), t::KLEIN, true, self.vol(), false));
+        boven.push(tekst(xi + PUNT + 6.0, yw - 9.0, open.to_string(), thema::KLEIN, true, self.vol(), false));
         let klik = if b.wijzigingen > 0 { Klik::Commit(b.naam.clone()) } else { Klik::Branch(b.naam.clone()) };
         doelen.push(doel(self.i, yw, 9.0, klik));
         yw - PUNT - 2.0
@@ -518,7 +518,7 @@ fn teken_namen(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, namen: Vec<Naa
         tek.kop.push(tekst(xi + 7.0, rn, naam, 12.0, true, kleur(k, if leeg { 0.45 } else { 1.0 }), false));
         tek.doelen.push(Doel { x: xi + 7.0 + breed / 2.0, y: rn + RN / 2.0, rx: breed / 2.0 + 4.0, ry: RN / 2.0, punt: false, lijn: Some(i), klik: Klik::Branch(volledig.clone()) });
         if let Some(oud) = oud {
-            tek.kop.push(tekst(xi + 7.0 + breed + 7.0, rn + 1.0, oud, t::KLEIN, false, kleur(th.mute, 1.0), false));
+            tek.kop.push(tekst(xi + 7.0 + breed + 7.0, rn + 1.0, oud, thema::KLEIN, false, kleur(th.mute, 1.0), false));
         }
     }
 }
@@ -540,7 +540,7 @@ pub(super) fn knoppen(repo: &Repo, staat: &Staat, verborgen: usize) -> Vec<(Stri
 }
 
 pub(super) fn knop_breedte(label: &str) -> f32 {
-    label.chars().count() as f32 * t::KLEIN * TEKEN + 16.0
+    label.chars().count() as f32 * thema::KLEIN * TEKEN + 16.0
 }
 
 fn teken_knoppen(tek: &mut Tekening, ind: &Indeling, staat: &Staat, rand: f32, th: &Thema) {
@@ -548,8 +548,8 @@ fn teken_knoppen(tek: &mut Tekening, ind: &Indeling, staat: &Staat, rand: f32, t
     for (label, klik) in knoppen(&ind.repo, staat, ind.verborgen) {
         let w = knop_breedte(&label);
         let (cx_, cy) = (rechts - 8.0 - w / 2.0, 6.0 + 10.0);
-        tek.kop.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: t::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
-        tek.kop.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, t::KLEIN, false, kleur(th.ink, 1.0), false));
+        tek.kop.push(Vorm::Knop { x: cx_ - w / 2.0, y: cy - 10.0, w, h: thema::H_KNOP, rand: kleur(th.line_strong, 1.0), vul: kleur(th.bg, 1.0) });
+        tek.kop.push(tekst(cx_ - w / 2.0 + 8.0, cy - 9.0, label, thema::KLEIN, false, kleur(th.ink, 1.0), false));
         tek.doelen.push(Doel { x: cx_, y: cy, rx: w / 2.0, ry: 10.0, punt: false, lijn: None, klik });
         rechts = cx_ - w / 2.0;
     }
@@ -634,7 +634,7 @@ fn verf_vormen<'a>(vormen: impl Iterator<Item = &'a Vorm>, o: Point<Pixels>, win
 fn schrijf(s: &str, grootte: f32, vet: bool, kleur: Hsla, plek: Point<Pixels>, rechts: bool, window: &mut Window, cx: &mut App) {
     let run = TextRun {
         len: s.len(),
-        font: Font { weight: if vet { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }, ..font(t::LETTER) },
+        font: Font { weight: if vet { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }, ..font(thema::LETTER) },
         color: kleur,
         background_color: None,
         underline: None,

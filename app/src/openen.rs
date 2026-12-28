@@ -20,13 +20,13 @@ use crate::logboek;
 use crate::opslag;
 use crate::programma;
 use crate::taal::t;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::toegankelijk::{knop, veld_naam};
 use crate::venster::naam;
 
 actions!(jera, [OpenProject, NieuwProject]);
 
-const REGEL: f32 = t::TEKST * t::REGEL;
+const REGEL: f32 = thema::TEKST * thema::REGEL;
 const H_REGEL: f32 = 42.0;
 const VAST: usize = 2;
 const MAX_RECENT: usize = 30;
@@ -304,9 +304,9 @@ impl Openen {
             .aria_position_in_set(index + 1)
             .aria_size_of_set(aantal)
             .flex()
-            .pl(px(t::PAD - t::STREEP))
-            .pr(px(t::PAD))
-            .border_l(px(t::STREEP))
+            .pl(px(thema::PAD - thema::STREEP))
+            .pr(px(thema::PAD))
+            .border_l(px(thema::STREEP))
             .border_color(transparent_black())
             .when(gekozen, |d| d.bg(rgb(th.sel)).border_color(rgb(th.accent)))
             .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
@@ -314,8 +314,8 @@ impl Openen {
         let vast = |rij: Stateful<Div>, icoon: AnyElement, titel: &'static str, actief: bool| {
             rij.aria_label(titel)
                 .items_center()
-                .gap(px(t::GAP))
-                .h(px(t::H_RIJ))
+                .gap(px(thema::GAP))
+                .h(px(thema::H_RIJ))
                 .when(gekozen || actief, |d| d.font_weight(FontWeight::BOLD))
                 .child(icoon)
                 .child(titel)
@@ -348,9 +348,9 @@ impl Openen {
         div()
             .flex()
             .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ + 8.0))
-            .px(px(t::PAD))
+            .gap(px(thema::GAP))
+            .h(px(thema::H_RIJ + 8.0))
+            .px(px(thema::PAD))
             .child(div().flex_1().min_w_0().truncate().text_color(rgb(th.mute)).child(tekst))
             .child(knop(th, "gh", woord).on_click(cx.listener(move |this, _, _, cx| match fout {
                 GhFout::Ontbreekt => match programma::vind("brew") {
@@ -370,7 +370,7 @@ impl Openen {
     }
 
     pub fn vak(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let regels = self.regels(cx);
         let mut boven = div().flex_none();
         let mut lijst = div().id("openen-lijst").role(Role::ListBox).aria_label(t("Mappen", "Folders")).flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll);
@@ -397,16 +397,16 @@ impl Openen {
         let fout = self.github_fout.clone().filter(|_| github && !self.laadt).map(|fout| self.gh_regel(fout, th, cx));
         let lijst = lijst.children(leeg.map(|tekst| {
             let regel = div().id("openen-leeg").role(Role::Status).aria_label(tekst);
-            regel.flex().items_center().h(px(t::H_RIJ)).px(px(t::PAD)).text_color(rgb(th.mute)).child(tekst)
+            regel.flex().items_center().h(px(thema::H_RIJ)).px(px(thema::PAD)).text_color(rgb(th.mute)).child(tekst)
         }));
-        let lijn = || div().flex_none().h(px(t::LIJN)).bg(rgb(th.line));
+        let lijn = || div().flex_none().h(px(thema::LIJN)).bg(rgb(th.line));
         let veld = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .h(px(t::H_RIJ + 8.0))
-            .px(px(t::PAD))
+            .h(px(thema::H_RIJ + 8.0))
+            .px(px(thema::PAD))
             .child(div().flex_1().min_w_0().h_full().line_height(px(REGEL)).child(Input::new(&self.veld)))
             .children(self.fout.clone().map(|fout| div().id("openen-fout").role(Role::Alert).aria_label(fout.clone()).flex_none().max_w(px(320.0)).truncate().text_color(rgb(th.mute)).child(fout)));
 
@@ -422,7 +422,7 @@ impl Openen {
             .w(px(560.0))
             .max_h(px(hoogte.max(200.0)))
             .bg(rgb(th.bg))
-            .border(px(t::LIJN))
+            .border(px(thema::LIJN))
             .border_color(rgb(th.line_strong))
             .text_color(rgb(th.ink))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -442,7 +442,7 @@ impl Openen {
             }))
             .when(lijst_open, |d| d.child(boven).child(lijn()))
             .child(veld)
-            .children(fout.map(|fout| div().flex_none().border_t(px(t::LIJN)).border_color(rgb(th.line)).child(fout)))
+            .children(fout.map(|fout| div().flex_none().border_t(px(thema::LIJN)).border_color(rgb(th.line)).child(fout)))
             .when(onder, |d| d.child(lijn()).child(lijst))
             .focus_trap("openen-val", &self.focus)
             .into_any_element()

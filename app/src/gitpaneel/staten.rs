@@ -22,7 +22,7 @@ enum Welke {
 }
 
 fn rij(th: &Thema) -> Div {
-    div().flex().flex_none().items_center().gap(px(t::GAP)).min_h(px(t::H_RIJ + 8.0)).px(px(t::PAD)).border_b(px(t::LIJN)).border_color(rgb(th.line))
+    div().flex().flex_none().items_center().gap(px(thema::GAP)).min_h(px(thema::H_RIJ + 8.0)).px(px(thema::PAD)).border_b(px(thema::LIJN)).border_color(rgb(th.line))
 }
 
 impl GitPaneel {
@@ -150,7 +150,7 @@ impl GitPaneel {
                 div()
                     .flex()
                     .w_full()
-                    .gap(px(t::GAP))
+                    .gap(px(thema::GAP))
                     .child(div().flex_1().min_w_0().whitespace_normal().line_clamp(3).child(fout.kort()))
                     .when(welke != Welke::Gh && self.map != Map::Fout, |d| {
                         d.child(kruis(th, "fout-weg").on_click(cx.listener(move |p, _, _, cx| {
@@ -168,9 +168,9 @@ impl GitPaneel {
                         .max_h(px(180.0))
                         .whitespace_normal()
                         .overflow_y_scroll()
-                        .text_size(px(t::KLEIN))
+                        .text_size(px(thema::KLEIN))
                         .text_color(rgb(th.mute))
-                        .children(fout.melding.lines().take(200).map(|r| div().w_full().min_h(px(t::KLEIN * t::REGEL)).child(r.chars().take(500).collect::<String>()))),
+                        .children(fout.melding.lines().take(200).map(|r| div().w_full().min_h(px(thema::KLEIN * thema::REGEL)).child(r.chars().take(500).collect::<String>()))),
                 )
             })
             .when(met_knoppen, |d| d.child(knoppen))
@@ -194,7 +194,7 @@ impl GitPaneel {
                         .flex_1()
                         .min_w_0()
                         .items_center()
-                        .h(px(t::H_KNOP))
+                        .h(px(thema::H_KNOP))
                         .px(px(8.0))
                         .ml(px(-8.0))
                         .when(self.eigenaars.len() > 1 && vrij, |d| {
@@ -238,7 +238,7 @@ impl GitPaneel {
     }
 
     pub(super) fn leeg_vak(&self, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
-        let vak = || div().flex().flex_col().items_start().w_full().flex_1().min_h_0().gap(px(t::GAP)).p(px(t::PAD));
+        let vak = || div().flex().flex_col().items_start().w_full().flex_1().min_h_0().gap(px(thema::GAP)).p(px(thema::PAD));
         let regel = |s: &'static str| div().text_color(rgb(th.mute)).child(s);
         let vrij = self.bezig.is_none();
         let knop = |id: &'static str, woord: String| if vrij { knop(th, id, woord) } else { crate::venster::knop_uit(th).id(id).child(woord) };
@@ -267,5 +267,5 @@ impl GitPaneel {
 }
 
 pub(super) fn kruis(th: &Thema, id: &'static str) -> Stateful<Div> {
-    crate::toegankelijk::kruis(th, id).w(px(t::ICOON))
+    crate::toegankelijk::kruis(th, id).w(px(thema::ICOON))
 }

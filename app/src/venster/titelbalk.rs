@@ -31,10 +31,10 @@ impl Jera {
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| this.lijst_toets(Lijst::Tabs, e, window, cx)))
             .flex()
             .flex_none()
-            .h(px(t::H_TITELBALK))
-            .pl(px(self.kolom_breedte(window) - t::LIJN))
+            .h(px(thema::H_TITELBALK))
+            .pl(px(self.kolom_breedte(window) - thema::LIJN))
             .bg(rgb(th.bar))
-            .border_b(px(t::LIJN))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(lijn(th))
             .child(jera)
@@ -43,8 +43,8 @@ impl Jera {
                     .id("tabs")
                     .flex()
                     .min_w_0()
-                    .mb(px(-t::LIJN))
-                    .pb(px(t::LIJN))
+                    .mb(px(-thema::LIJN))
+                    .pb(px(thema::LIJN))
                     .overflow_x_scroll()
                     .track_scroll(&self.tabs_rol)
                     .children(tabs),
@@ -64,7 +64,7 @@ impl Jera {
             .aria_label(met_status("kernel".into(), status))
             .aria_selected(actief)
             .flex_none()
-            .child(svg().data(LOGO).flex_none().size(px(t::ICOON)).text_color(rgb(th.ink)))
+            .child(svg().data(LOGO).flex_none().size(px(thema::ICOON)).text_color(rgb(th.ink)))
             .tooltip(|_, cx| cx.new(|_| Tip(vec![t("kernel", "kernel").into()])).into())
             .children(status.map(|status| status_icoon(status, status.woord(), "thuisstatus", "thuisdraai", th)))
             .on_click(cx.listener(|this, _, window, cx| this.open_thuis(window, cx)));
@@ -79,7 +79,7 @@ impl Jera {
             n => format!("{n} {}", t("sessies", "sessions")),
         };
         let naam = naam(&tab.root);
-        let lang = naam.chars().count() as f32 * t::TEKST * 0.6 > B_NAAM;
+        let lang = naam.chars().count() as f32 * thema::TEKST * 0.6 > B_NAAM;
         let vol: SharedString = naam.clone().into();
         let groep = SharedString::from(format!("tab-{index}"));
         let vak = tab_vak(th, actief)
@@ -125,8 +125,8 @@ impl Jera {
                     div()
                         .absolute()
                         .top_full()
-                        .left(px(-t::LIJN))
-                        .mt(px(-t::LIJN))
+                        .left(px(-thema::LIJN))
+                        .mt(px(-thema::LIJN))
                         .child(deferred(anchored().snap_to_window().child(vak)).with_priority(2)),
                 )
             })
@@ -156,9 +156,9 @@ fn aantal_of_kruis(index: usize, tab: &Tab, groep: SharedString, th: &Thema, cx:
     div()
         .flex()
         .justify_center()
-        .min_w(px(t::ICOON))
+        .min_w(px(thema::ICOON))
         .font_weight(FontWeight::NORMAL)
-        .child(div().relative().flex().justify_center().min_w(px(t::ICOON)).child(aantal).child(kruis))
+        .child(div().relative().flex().justify_center().min_w(px(thema::ICOON)).child(aantal).child(kruis))
 }
 
 fn met_status(naam: String, status: Option<Status>) -> String {

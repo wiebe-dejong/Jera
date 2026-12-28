@@ -186,7 +186,7 @@ impl Jera {
             div()
                 .id(("wereldbol", sessie.id))
                 .flex_none()
-                .child(svg().data(WERELDBOL).size(px(t::ICOON)).text_color(rgb(kleur)))
+                .child(svg().data(WERELDBOL).size(px(thema::ICOON)).text_color(rgb(kleur)))
                 .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into()),
         )
     }
