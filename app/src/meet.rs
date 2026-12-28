@@ -232,12 +232,12 @@ impl Meting {
         self.stap("git", cx);
 
         self.stap("bestanden", cx);
-        self.stap("klap src", cx);
+        self.stap("klik src", cx);
         teken(cx);
         let duren = (0..10)
             .map(|i| {
                 let begin = Instant::now();
-                self.stap(&format!("klap src/deel{i:03}"), cx);
+                self.stap(&format!("klik src/deel{i:03}"), cx);
                 teken(cx);
                 begin.elapsed()
             })
