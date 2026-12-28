@@ -2,7 +2,7 @@
 
 ## Context
 
-Jera leest sessies, agents en gesprekken uit `~/.claude`. Het formaat staat niet in de documentatie van Claude Code en kan per versie veranderen; de metingen staan in `research/sessies.md` en `research/agents.md`. Een gesprek kan tientallen MB zijn en Jera leest de status twee keer per seconde.
+Jera leest sessies, agents en gesprekken uit `~/.claude`. Het formaat staat niet in de documentatie van Claude Code en kan per versie veranderen; de metingen staan in `docs/onderzoek/sessies.md` en `docs/onderzoek/agents.md`. Een gesprek kan tientallen MB zijn en Jera leest de status twee keer per seconde.
 
 ## Besluit
 
@@ -26,6 +26,6 @@ Jera leest sessies, agents en gesprekken uit `~/.claude`. Het formaat staat niet
 
 ## Gevolgen
 
-- Na een nieuwe versie van Claude Code kan elk van deze regels breken; meet opnieuw en werk `research/` bij.
+- Na een nieuwe versie van Claude Code kan elk van deze regels breken; meet opnieuw en werk `docs/onderzoek/` bij.
 - Verander je de volgorde van `KLEUREN` of van `Thema::team`, verander dan ook de andere.
 - Een titel die pas na de eerste 2 MB van een gesprek komt, vindt Jera niet.

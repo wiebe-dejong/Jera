@@ -2,7 +2,7 @@
 
 Jera is a Mac app, written in Rust with [GPUI](https://github.com/zed-industries/zed) through [GPUI Kit](https://github.com/longbridge/gpui-kit). It runs on Apple silicon.
 
-Product decisions are recorded in [`SPEC.md`](SPEC.md) and technical ones in [`docs/adr/`](docs/adr/README.md) (both in Dutch), with the measurements behind them in [`research/`](research/) and the design system in [`stijl/design-system/`](stijl/design-system/). Please open an issue before changing one of those decisions.
+Product decisions are recorded in [`SPEC.md`](SPEC.md) and technical ones in [`docs/adr/`](docs/adr/README.md) (both in Dutch), with the measurements behind them in [`docs/onderzoek/`](docs/onderzoek/) and the design system in [`docs/design-system/`](docs/design-system/). Please open an issue before changing one of those decisions.
 
 ## Build and test
 
@@ -59,7 +59,7 @@ The test scripts make their own temporary data and never touch your Jera:
 ## Code style
 
 - **Names are in Dutch.** Jera started as a one-person tool and the code reads as its maker thinks. New code follows suit; an English pull request is welcome and we will help with the names.
-- **No comments**, doc comments and docstrings included. A clear name says what; a reason that the code cannot show goes into an ADR in [`docs/adr/`](docs/adr/README.md). `app/commentaar.py` checks this against `app/commentaar.json`, the number still allowed per file. That number only goes down: `app/commentaar.py --bijwerken` lowers it.
+- **No comments**, doc comments and docstrings included. A clear name says what; a reason that the code cannot show goes into an ADR in [`docs/adr/`](docs/adr/README.md). `app/commentaar.py` checks this.
 - Every visible text goes through `taal::t("Nederlands", "English")`.
 - No sentences that explain the interface. A fact is a label, a column, a state or a value.
 - Colours and sizes come from `app/src/thema.rs` only.

@@ -2,11 +2,11 @@
 
 Mac-app om Claude Code-sessies in te draaien en te overzien: sessies met status, bestanden, poorten en git in één venster. Geen browser, geen IDE.
 
-Wat besloten is, staat in `SPEC.md`; "ik" is daar en in `stijl/` de maker van Jera. Bouwen, testen en bijdragen staat in `CONTRIBUTING.md`, wat er per versie verandert in `CHANGELOG.md`. Waarom de code is zoals ze is, staat in `docs/adr/`: lees de ADR van een onderdeel voor je het verandert.
+Wat besloten is, staat in `SPEC.md`; "ik" is daar en in `docs/design-system/` de maker van Jera. Bouwen, testen en bijdragen staat in `CONTRIBUTING.md`, wat er per versie verandert in `CHANGELOG.md`. Waarom de code is zoals ze is, staat in `docs/adr/`: lees de ADR van een onderdeel voor je het verandert.
 
 ## Stack
 
-GPUI met GPUI Kit (Rust), en `alacritty_terminal` als kern van een zelfgetekende terminal. De feiten staan in `research/native.md`. De versie van Rust staat vast in `app/rust-toolchain.toml`.
+GPUI met GPUI Kit (Rust), en `alacritty_terminal` als kern van een zelfgetekende terminal. Wat die terminalkern niet leest, staat in ADR 0005. De versie van Rust staat vast in `app/rust-toolchain.toml`.
 
 ## Starten
 
@@ -52,7 +52,7 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 - De vaste eerste tab (het teken, met de tooltip `kernel`) is de Jera-sessie: Claude in de thuismap. `open_thuis` in `venster.rs` start haar.
 - `venster/toetsenbord.rs`: ⌘J, de pijlen door de lijsten en de menu's, en waar de focus heen gaat als er iets opengaat of verdwijnt.
 - `toegankelijk.rs`, voor elk venster: met `Bedien` krijgt wat te klikken is een rol, een naam, Tab en de ring van de focus; `knop`, `tekenknop` en `kruis` hebben dat al. `dialoog.rs`: elke vraag midden in een venster.
-- `thema.rs`: kleuren en maten, overgenomen uit `stijl/design-system/tokens.json`.
+- `thema.rs`: kleuren en maten, overgenomen uit `docs/design-system/tokens.json`.
 - `taal.rs`: elke tekst in beeld gaat door `taal::t("nl", "en")`.
 - `instellingen.rs`: de menubalk, de sneltoetsen en `instellingen.json`; het venster Sneltoetsen staat in `instellingen/`.
 
@@ -106,11 +106,8 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 
 ## Andere mappen
 
-- `stijl/design-system/`: het design system, en de bron voor kleuren, maten (`tokens.json`) en onderdelen (`components/`). Lees `README.md` daar voordat je een scherm of onderdeel ontwerpt of bouwt.
-- `stijl/`: verder de keuzeborden met wat er gekozen is, en in `icoon/` het icoon van Jera als vol vierkant.
-- `indeling/editor.html`: de editor waarin de indeling getekend is. Het is een Claude-artifact: het bewaart zijn varianten in de opslag daarvan.
-- `research/`: het onderzoek met bronnen. De datum zegt wanneer het gemeten is.
-  - `native.md` (2026-11-14): GPUI met GPUI Kit, Swift, Rune en andere native app-bases, en de terminalpakketten voor GPUI.
+- `docs/design-system/`: het design system, en de bron voor kleuren en maten (`tokens.json`) en onderdelen (`onderdelen.md`). Lees `README.md` daar voordat je een scherm of onderdeel ontwerpt of bouwt.
+- `docs/onderzoek/`: het onderzoek met bronnen. De datum zegt wanneer het gemeten is.
   - `agents.md` (2026-11-14): subagents en teamleden van een sessie, waar ze staan en hoe hun stand af te lezen is.
   - `sessies.md` (2026-11-14): hoe Jera van buiten ziet wat een Claude Code-sessie doet: het sessiebestand, hooks, oude sessies.
   - `poorten.md` (2026-12-24): welke sessie een poort of agent-browser startte, waar elk programma zijn artifacts bewaart, en de bestanden van agent-browser.

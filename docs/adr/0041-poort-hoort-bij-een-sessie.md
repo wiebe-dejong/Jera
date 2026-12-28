@@ -2,7 +2,7 @@
 
 ## Context
 
-Een server komt vaak los van de sessie die hem startte, dus de procesboom zegt niet genoeg. Programma's wissen soms hun omgeving, en apps en Docker openen poorten die niet van een sessie zijn. De metingen staan in `research/poorten.md`.
+Een server komt vaak los van de sessie die hem startte, dus de procesboom zegt niet genoeg. Programma's wissen soms hun omgeving, en apps en Docker openen poorten die niet van een sessie zijn. De metingen staan in `docs/onderzoek/poorten.md`.
 
 ## Besluit
 

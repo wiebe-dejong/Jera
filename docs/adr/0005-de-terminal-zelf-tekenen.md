@@ -6,6 +6,7 @@
 
 ## Besluit
 
+- **Wat de kern niet leest** (`terminal/shell.rs`): `alacritty_terminal` verwerkt alleen OSC 0, 2, 4, 8, 10 tot 12, 50, 52, 104 en 110 tot 112. Andere codes, zoals 7, 9, 133 en 7501, negeert hij; die zijn alleen uit de ruwe uitvoer te lezen.
 - **Eerst lezen, dan tekenen** (`terminal/tekenen.rs`, `lees` en `teken`): `lees` haalt onder het slot op wat er te tekenen is, `teken` werkt zonder slot. Zo kan het programma intussen door.
 - **Lijnen, blokken, braille en Powerline** (`terminal/tekens.rs`): die tekent Jera zelf. Uit de letter zou er een naad blijven tussen twee regels, want een regel is hoger dan de letter.
 - **Hele pixels** (`terminal/tekenen.rs`, `Raster`): alle randen liggen op hele pixels van het scherm. Twee cellen naast elkaar delen hun rand, dus hun vlakken sluiten aan.

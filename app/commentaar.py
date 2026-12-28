@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-import ast, io, json, os, re, subprocess, sys, tokenize
+import ast, io, os, re, subprocess, sys, tokenize
 
 APP = os.path.dirname(os.path.abspath(__file__))
 WORTEL = os.path.dirname(APP)
-STAND = os.path.join(APP, "commentaar.json")
-GEBRUIK = """Gebruik: app/commentaar.py              faalt als een bestand meer commentaar heeft dan in commentaar.json
+GEBRUIK = """Gebruik: app/commentaar.py              faalt als er commentaar in de code staat
          app/commentaar.py --lijst [pad ...]     toont elk commentaar
-         app/commentaar.py --verwijder pad ...   haalt al het commentaar uit deze bestanden
-         app/commentaar.py --bijwerken           zet commentaar.json lager, nooit hoger"""
+         app/commentaar.py --verwijder pad ...   haalt al het commentaar uit deze bestanden"""
 
 RUST = re.compile(
     r"""(?P<regel>//[^\n]*)
@@ -146,31 +144,13 @@ def main(args):
                 with open(pad, "w", encoding="utf-8", newline="") as f:
                     f.write(zonder(tekst, gevonden))
         return 0
-    if args not in ([], ["--bijwerken"]):
+    if args:
         print(GEBRUIK, file=sys.stderr)
         return 2
-    nu = {pad: n for pad in bestanden() if (n := len(commentaar(pad)[1]))}
-    eerst = not os.path.exists(STAND)
-    oud = {}
-    if not eerst:
-        with open(STAND, encoding="utf-8") as f:
-            oud = json.load(f)
-    erbij = [] if eerst and args else [p for p, n in nu.items() if n > oud.get(p, 0)]
-    eraf = [p for p, n in oud.items() if nu.get(p, 0) < n]
-    for p in erbij:
-        print(f"{p}: {nu[p]} keer commentaar, {oud.get(p, 0)} mag. Haal het weg, of zet het besluit in docs/adr/.")
-    if erbij:
-        return 1
-    if args:
-        with open(STAND, "w", encoding="utf-8") as f:
-            json.dump(nu, f, indent=2, sort_keys=True)
-            f.write("\n")
-    elif eraf:
-        print("Minder commentaar dan in commentaar.json: " + ", ".join(eraf))
-        print("Draai app/commentaar.py --bijwerken en commit commentaar.json.")
-        return 1
-    print(f"{sum(nu.values())} keer commentaar in {len(nu)} bestanden")
-    return 0
+    fout = {pad: n for pad in bestanden() if (n := len(commentaar(pad)[1]))}
+    for pad, n in fout.items():
+        print(f"{pad}: {n} keer commentaar. Haal het weg, of zet het besluit in docs/adr/.")
+    return 1 if fout else 0
 
 
 if __name__ == "__main__":

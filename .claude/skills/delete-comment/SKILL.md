@@ -1,14 +1,14 @@
 ---
 name: delete-comment
-description: Remove code comments from Jera without losing what they knew. Judges each comment (tautology, stale, excuse, decision record), then deletes it, files an issue or moves it into an ADR in docs/adr/, and lowers the ratchet. Use when asked to delete or clean up comments, or when app/commentaar.py fails.
+description: Remove code comments from Jera without losing what they knew. Judges each comment (tautology, stale, excuse, decision record), then deletes it, files an issue or moves it into an ADR in docs/adr/. Use when asked to delete or clean up comments, or when app/commentaar.py fails.
 argument-hint: "[file ...] (default: everything that still has comments)"
 ---
 
 # Delete comments
 
-Code in this repo has no comments. `app/commentaar.py` enforces that in CI, with the number still allowed per file in `app/commentaar.json`. That number only goes down.
+Code in this repo has no comments. `app/commentaar.py` enforces that in CI.
 
-Never raise a number in `commentaar.json` by hand, and never hide a comment in a string, a name or an attribute such as `#[doc = "…"]`.
+Never hide a comment in a string, a name or an attribute such as `#[doc = "…"]`.
 
 ## 1. List
 
@@ -48,10 +48,10 @@ One comment: edit the file. Every comment in a file, once all of them are judged
 app/commentaar.py --verwijder <file ...>
 ```
 
-## 5. Lock it in
+## 5. Check
 
 ```sh
-app/commentaar.py --bijwerken
+app/commentaar.py
 cd app && cargo test --locked && cargo clippy --locked --all-targets --all-features -- -D warnings
 ```
 

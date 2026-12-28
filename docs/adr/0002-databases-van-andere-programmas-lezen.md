@@ -2,7 +2,7 @@
 
 ## Context
 
-Oude gesprekken en artifacts van Codex, Antigravity en Gebo staan in hun eigen SQLite-databases. Jera beheert die niet, en het programma kan erin schrijven terwijl Jera leest. De metingen staan in `research/codex-antigravity.md`, `research/opencode.md` en `research/poorten.md`.
+Oude gesprekken en artifacts van Codex, Antigravity en Gebo staan in hun eigen SQLite-databases. Jera beheert die niet, en het programma kan erin schrijven terwijl Jera leest. De metingen staan in `docs/onderzoek/codex-antigravity.md`, `docs/onderzoek/opencode.md` en `docs/onderzoek/poorten.md`.
 
 ## Besluit
 

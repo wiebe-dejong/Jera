@@ -2,7 +2,7 @@
 
 ## Context
 
-De graaf toont per branch één lijn, op tijd. `SPEC.md` en `stijl/design-system/components/GitPaneel` beschrijven hoe hij eruitziet. Hier staan de redenen achter regels die in de code vreemd lijken.
+De graaf toont per branch één lijn, op tijd. `SPEC.md` en `docs/design-system/onderdelen.md` beschrijven hoe hij eruitziet. Hier staan de redenen achter regels die in de code vreemd lijken.
 
 ## Besluit
 

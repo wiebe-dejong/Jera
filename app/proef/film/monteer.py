@@ -6,7 +6,7 @@ from opname import Venster, verloop
 from regie import *
 
 app = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-with open(f"{app}/../stijl/design-system/tokens.json") as f:
+with open(f"{app}/../docs/design-system/tokens.json") as f:
     KLEUR = {t["name"]: t["value"]["dark"] for t in json.load(f)["color"]["tokens"]}
 GROND, GROND_RAND = (0x24, 0x48, 0x35), (0x10, 0x20, 0x17)
 RAND = (420, 280)

@@ -2,7 +2,7 @@
 
 ## Context
 
-Codex, Antigravity en Gebo hebben geen sessiebestand zoals Claude Code. Wat ze doen is te zien aan de stuurcode OSC 7501 en aan de terminaltitel. De metingen staan in `research/osc-7501.md` en `research/codex-antigravity.md`.
+Codex, Antigravity en Gebo hebben geen sessiebestand zoals Claude Code. Wat ze doen is te zien aan de stuurcode OSC 7501 en aan de terminaltitel. De metingen staan in `docs/onderzoek/osc-7501.md` en `docs/onderzoek/codex-antigravity.md`.
 
 ## Besluit
 

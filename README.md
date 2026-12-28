@@ -252,7 +252,7 @@ That is a debug build. It has its own data folder and never updates itself, so i
 
 - **Not an IDE.** There is no code editor and no debugger. Keep yours.
 - **Not a browser.** Links open in the one you use.
-- **Not a layer on top of Claude Code.** It starts `claude` in a terminal and reads the files Claude Code writes. There are no hooks and no changes to your Claude Code settings. Those files are not a public interface, so a new version of Claude Code can break a status until Jera catches up. How it works is in [`research/`](research/) (in Dutch).
+- **Not a layer on top of Claude Code.** It starts `claude` in a terminal and reads the files Claude Code writes. There are no hooks and no changes to your Claude Code settings. Those files are not a public interface, so a new version of Claude Code can break a status until Jera catches up. How it works is in [`docs/onderzoek/`](docs/onderzoek/) (in Dutch).
 - **Not a sandbox.** Sessions have the same rights as you.
 - **Not for Windows, Linux or Intel Macs.**
 
