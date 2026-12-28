@@ -21,8 +21,9 @@ Een Claude-sessie kan met haar gesprek en code naar een tweede Mac en weer terug
 - **Een bestand dat hier al staat** (`laptop.rs`, `verwerk`): een nieuw bestand van de laptop botst ook met een bestand hier dat git negeert. Dan gaat het werk naar een branch.
 - **Van foto naar foto** (`laptop.rs`, `verwerk`): git gaat van de foto van toen naar de foto van nu en raakt zo alleen aan wat op de laptop veranderde.
 - **Eerst beslissen** (`laptop.rs`, `Terug::start`): staat het werk in een aparte branch, dan gaat Claude niet vanzelf verder. De gebruiker beslist eerst wat ermee gebeurt.
-- **Een `MEMORY.md` die niet te lezen is** (`laptop.rs`, `haal_geheugen`): blijft zoals hij is; Jera schrijft er niet overheen.
-- **Regels in `MEMORY.md`** (`laptop.rs`, `haal_geheugen`): een regel hoort bij een bestand. Staat dat bestand hier al in de lijst, dan blijft de regel van hier.
+- **Geheugen dat niet terugkomt is een fout** (`laptop.rs`, `haal`): Jera vraagt eerst of er op de laptop een map `memory` is, want zonder die map mislukt rsync ook. Is ze er en lukt het kopiëren niet, dan stopt `haal`: de sessie blijft in `laptop.json` en haar werkmap bezet, en terughalen kan opnieuw. Anders wist de volgende keer wegbrengen het enige exemplaar.
+- **Een `MEMORY.md` die niet te lezen is** (`laptop.rs`, `voeg_geheugen_toe`): blijft zoals hij is; Jera schrijft er niet overheen en geeft een fout.
+- **Regels in `MEMORY.md`** (`laptop.rs`, `voeg_geheugen_toe`): een regel hoort bij een bestand. Staat dat bestand hier al in de lijst, dan blijft de regel van hier.
 
 ## Gevolgen
 

@@ -10,6 +10,12 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 
+- Files: the "new" and "copy path" submenus open next to their own row, also for a file with "open in app".
+- A crash is also reported when macOS has given the old process number to another program.
+- Bringing a session back from the remote stops with an error when Claude's memory could not be copied, so you can try again.
+- Programs are found when `.zshrc` or another startup file of your shell starts a background job.
+- Git: when git cannot be read, Jera says so. Before, a failed read could look like an empty repository, or like parked changes that were put back.
+- Git: in a repository with a submodule, changes parked on one branch could come back on another. They now stay with their own branch.
 - Git: with a recent git, fetching works again when a branch such as `feat/x` on the remote made way for `feat`, or the other way round.
 
 ## [0.6.0] - 2026-12-27

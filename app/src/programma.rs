@@ -1,10 +1,10 @@
 use std::{
     ffi::{CStr, OsStr},
     io::Read,
-    os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    os::unix::{ffi::OsStrExt, fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{OnceLock, RwLock},
+    sync::{OnceLock, RwLock, mpsc},
     time::{Duration, Instant},
 };
 
@@ -48,38 +48,50 @@ pub fn lees_path() {
 }
 
 fn path_van(shell: &Path) -> Option<String> {
-    const MERK: &str = "__jera_path__";
-    let mut kind = Command::new(shell)
-        .args(["-ilc", &format!("echo {MERK}; /usr/bin/printenv PATH; echo {MERK}")])
+    vraag_shell(shell, "/usr/bin/printenv PATH", SHELL_WACHT).filter(|path| !path.is_empty())
+}
+
+pub fn vraag_shell(shell: &Path, commando: &str, wacht: Duration) -> Option<String> {
+    const MERK: &str = "__jera__";
+    let mut shell = Command::new(shell);
+    shell
+        .args(["-ilc", &format!("echo {MERK}; {commando}\necho {MERK}")])
+        .current_dir(crate::thuis())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    unsafe {
+        shell.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut kind = shell.spawn().ok()?;
     let mut uitvoer = kind.stdout.take()?;
-    let lezer = std::thread::spawn(move || {
-        let mut tekst = Vec::new();
-        let _ = uitvoer.read_to_end(&mut tekst);
-        String::from_utf8_lossy(&tekst).into_owned()
+    let (stuur, ontvang) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut deel = [0; 4096];
+        while let Ok(n @ 1..) = uitvoer.read(&mut deel) {
+            if stuur.send(deel[..n].to_vec()).is_err() {
+                break;
+            }
+        }
     });
-    let begin = Instant::now();
-    while matches!(kind.try_wait(), Ok(None)) {
-        if begin.elapsed() > SHELL_WACHT {
-            let _ = kind.kill();
-            let _ = kind.wait();
-            return None;
+    let einde = Instant::now() + wacht;
+    let mut bytes = Vec::new();
+    let antwoord = loop {
+        let tekst = String::from_utf8_lossy(&bytes);
+        if tekst.matches(MERK).count() > 1 {
+            break tekst.split(MERK).nth(1).map(|tekst| tekst.trim().to_string());
         }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    while !lezer.is_finished() {
-        if begin.elapsed() > SHELL_WACHT {
-            return None;
+        match ontvang.recv_timeout(einde.saturating_duration_since(Instant::now())) {
+            Ok(deel) => bytes.extend(deel),
+            Err(_) => break None,
         }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let tekst = lezer.join().ok()?;
-    let path = tekst.split(MERK).nth(1)?.trim();
-    (!path.is_empty()).then(|| path.to_string())
+    };
+    unsafe { libc::kill(-(kind.id() as i32), libc::SIGKILL) };
+    let _ = kind.wait();
+    antwoord
 }
 
 pub fn path() -> String {
@@ -98,6 +110,10 @@ fn uitvoerbaar(pad: &Path) -> bool {
 }
 
 pub fn vind(naam: &str) -> Option<PathBuf> {
+    #[cfg(feature = "schermafdruk")]
+    if naam == "git" && crate::thuis().join(".proef/zonder-git").exists() {
+        return None;
+    }
     if naam == "git" {
         return git_pad();
     }
@@ -137,6 +153,17 @@ mod tests {
             let path = path_van(Path::new(shell)).unwrap();
             assert!(path.split(':').any(|map| map == "/usr/bin"), "{shell}: {path}");
         }
+    }
+
+    #[test]
+    fn path_ondanks_een_achtergrondtaak() {
+        let map = std::env::temp_dir().join(format!("jera-path-{}", std::process::id()));
+        std::fs::create_dir_all(&map).unwrap();
+        let shell = map.join("shell");
+        std::fs::write(&shell, "#!/bin/sh\nsleep 60 &\nexport PATH=/x/eigen:/usr/bin\neval \"$2\"\n").unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(path_van(&shell).as_deref(), Some("/x/eigen:/usr/bin"));
+        std::fs::remove_dir_all(map).unwrap();
     }
 
     #[test]

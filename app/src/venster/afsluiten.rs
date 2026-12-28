@@ -4,7 +4,23 @@ use std::{
 };
 
 use super::*;
+use crate::buiten::Buiten;
+use crate::dialoog::Dialoog;
 use crate::documenten;
+
+#[derive(Debug, PartialEq)]
+enum Vraag<'a> {
+    Stoppen,
+    Sluiten(&'a Path),
+    Overnemen(&'a Buiten),
+}
+
+fn open_vraag<'a>(stoppen: bool, sluiten: Option<&'a Path>, overnemen: Option<&'a Buiten>) -> Option<Vraag<'a>> {
+    if stoppen {
+        return Some(Vraag::Stoppen);
+    }
+    sluiten.map(Vraag::Sluiten).or(overnemen.map(Vraag::Overnemen))
+}
 
 struct Hoofd(AnyWindowHandle, WeakEntity<Jera>);
 
@@ -90,8 +106,20 @@ impl Jera {
         vraagt
     }
 
-    pub(super) fn stop_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let rijen: Vec<_> = self.niet_klaar().filter(|_| self.stoppen).map(|sessie| kolom::vraag_rij(sessie, true, cx)).collect();
+    fn open_vraag(&self) -> Option<Vraag<'_>> {
+        open_vraag(self.stoppen, self.sluiten.as_deref(), self.buiten.vraag.as_ref())
+    }
+
+    pub(super) fn vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<Dialoog> {
+        match self.open_vraag()? {
+            Vraag::Stoppen => self.stop_vraag(th, cx),
+            Vraag::Sluiten(root) => self.sluit_vraag(root, th, cx),
+            Vraag::Overnemen(sessie) => Some(self.neem_over_vraag(sessie, th, cx)),
+        }
+    }
+
+    fn stop_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<Dialoog> {
+        let rijen: Vec<_> = self.niet_klaar().map(|sessie| kolom::vraag_rij(sessie, true, cx)).collect();
         let kop = match (rijen.len(), crate::taal::engels()) {
             (0, _) => return None,
             (1, false) => "Jera stoppen? 1 sessie is niet klaar".to_string(),
@@ -104,22 +132,60 @@ impl Jera {
 
     pub(super) fn antwoord(&mut self, ja: bool, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
-        if std::mem::take(&mut self.stoppen) {
-            if ja {
-                cx.defer(|cx| {
-                    if !documenten::houd_tegen(cx) {
-                        stop_echt(cx);
-                    }
-                });
+        match self.open_vraag() {
+            Some(Vraag::Stoppen) => {
+                self.stoppen = false;
+                if ja {
+                    cx.defer(|cx| {
+                        if !documenten::houd_tegen(cx) {
+                            stop_echt(cx);
+                        }
+                    });
+                }
             }
-        } else if let Some(root) = self.sluiten.clone() {
-            if ja {
-                self.sluit_tab(root, window, cx);
-            } else {
-                self.sluiten = None;
+            Some(Vraag::Sluiten(root)) => {
+                let root = root.to_path_buf();
+                if ja {
+                    self.sluit_tab(root, window, cx);
+                } else {
+                    self.sluiten = None;
+                }
             }
-        } else if let Some(sessie) = self.buiten.beantwoord().filter(|_| ja) {
-            self.neem_over(sessie, true, window, cx);
+            Some(Vraag::Overnemen(sessie)) => {
+                let sessie = sessie.clone();
+                self.buiten.vraag = None;
+                if ja {
+                    self.neem_over(sessie, true, window, cx);
+                }
+            }
+            None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{Buiten, Vraag, open_vraag};
+    use crate::claude::Proces;
+
+    #[test]
+    fn een_vraag_tegelijk_en_stoppen_gaat_voor() {
+        let root = Path::new("/project");
+        let sessie = Buiten {
+            pid: 1,
+            proces: Proces { ouder: 0, start: (0, 0), terminal: true, naam: "claude".into() },
+            root: PathBuf::new(),
+            map: PathBuf::new(),
+            titel: String::new(),
+            stand: None,
+            rust: false,
+            over: true,
+        };
+        assert_eq!(open_vraag(true, Some(root), Some(&sessie)), Some(Vraag::Stoppen));
+        assert_eq!(open_vraag(false, Some(root), Some(&sessie)), Some(Vraag::Sluiten(root)));
+        assert_eq!(open_vraag(false, None, Some(&sessie)), Some(Vraag::Overnemen(&sessie)));
+        assert_eq!(open_vraag(false, None, None), None);
     }
 }

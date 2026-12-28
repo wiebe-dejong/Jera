@@ -27,6 +27,14 @@ pub(super) enum Sub {
     Pad,
 }
 
+fn sub_boven(sub: Sub, in_app: bool) -> f32 {
+    let nieuw = if in_app { t::H_RIJ + H_SCHEIDING } else { 0.0 };
+    match sub {
+        Sub::Nieuw => nieuw,
+        Sub::Pad => nieuw + t::H_RIJ * 3.0 + H_SCHEIDING,
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Gesleept(pub(super) PathBuf);
 
@@ -226,6 +234,7 @@ impl Jera {
         self.toetsen.begin(Lijst::Menu, None, window, cx);
         self.toetsen.begin(Lijst::Sub, None, window, cx);
         let hoofdmap = self.tabs.get(self.actief).is_some_and(|tab| tab.root == menu.pad);
+        let in_app = crate::documenten::kan(&menu.pad) && !crate::documenten::bewerkt(&menu.pad);
         let regel = |id: &'static str, icoon: AnyElement, label: &'static str, rechts: Option<AnyElement>| {
             div()
                 .id(id)
@@ -293,7 +302,7 @@ impl Jera {
             };
             vak(Lijst::Sub, "menu-pad", t("pad kopiëren", "copy path").into())
                 .ml(px(-t::LIJN))
-                .mt(px(t::H_RIJ * 3.0 + 9.0))
+                .mt(px(sub_boven(Sub::Pad, in_app)))
                 .child(pad("pad-root", t("vanaf projectmap", "from project root"), true, bewerk::vanaf(&menu.pad, &root)))
                 .child(pad("pad-volledig", t("volledig pad", "full path"), false, menu.pad.display().to_string()))
         });
@@ -307,6 +316,7 @@ impl Jera {
             };
             vak(Lijst::Sub, "menu-nieuw", t("nieuw", "new").into())
                 .ml(px(-t::LIJN))
+                .mt(px(sub_boven(Sub::Nieuw, in_app)))
                 .child(soort("soort-map", bestandsicoon::map(false, th), t("map", "folder"), None))
                 .child(scheiding())
                 .children(SOORTEN.iter().map(|(label, ext)| {
@@ -331,7 +341,7 @@ impl Jera {
                     }))
                     .child(
                         vak(Lijst::Menu, "menu-hoofd", naam(&menu.pad))
-                            .when(crate::documenten::kan(&menu.pad) && !crate::documenten::bewerkt(&menu.pad), |d| {
+                            .when(in_app, |d| {
                                 let icoon = bestandsicoon::bestand(&menu.pad, th);
                                 let woord = t("in app openen", "open in app");
                                 d.child(
@@ -528,5 +538,18 @@ impl Jera {
             })
             .on_click(cx.listener(move |this, _, _, cx| this.klik_boom(&pad, cx)));
         self.toetsen.maak(Lijst::Boom, &plek, rij, window, th, cx).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Sub, sub_boven};
+
+    #[test]
+    fn submenu_staat_naast_zijn_regel() {
+        assert_eq!(sub_boven(Sub::Nieuw, false), 0.0);
+        assert_eq!(sub_boven(Sub::Nieuw, true), 35.0);
+        assert_eq!(sub_boven(Sub::Pad, false), 87.0);
+        assert_eq!(sub_boven(Sub::Pad, true), 122.0);
     }
 }

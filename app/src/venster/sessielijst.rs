@@ -14,7 +14,7 @@ const BUITEN_ELKE: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub(super) struct VanBuiten {
     pub(super) sessies: Vec<Buiten>,
-    vraag: Option<Buiten>,
+    pub(super) vraag: Option<Buiten>,
     onderweg: Option<u32>,
 }
 
@@ -45,10 +45,6 @@ impl VanBuiten {
         })
         .detach();
         Self::default()
-    }
-
-    pub(super) fn beantwoord(&mut self) -> Option<Buiten> {
-        self.vraag.take()
     }
 
     pub(super) fn bezig_in(&self, root: &Path) -> bool {
@@ -344,11 +340,10 @@ impl Jera {
             })
     }
 
-    pub(super) fn neem_over_vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<Dialoog> {
-        let sessie = self.buiten.vraag.as_ref().filter(|_| !self.stoppen && self.sluiten.is_none())?;
+    pub(super) fn neem_over_vraag(&self, sessie: &Buiten, th: &Thema, cx: &mut Context<Self>) -> Dialoog {
         let rij = VraagRij { status: buiten_status(sessie).0, titel: sessie.titel.clone(), project: None };
         let kop = t("Sessie overnemen?", "Take over session?").into();
-        Some(self.vraag_vak(kop, vec![rij], t("Toch overnemen", "Take over anyway"), th, cx))
+        self.vraag_vak(kop, vec![rij], t("Toch overnemen", "Take over anyway"), th, cx)
     }
 
     pub(super) fn sessielijst(&self, tab: &Tab, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
