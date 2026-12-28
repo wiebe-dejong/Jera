@@ -1,7 +1,8 @@
 use std::{
+    collections::BTreeMap,
     io::{BufRead, Read},
     path::{Path, PathBuf},
-    sync::{Once, RwLock},
+    sync::{Mutex, Once, RwLock},
     time::{Duration, SystemTime},
 };
 
@@ -12,6 +13,10 @@ const VARIABELE: &str = "CLAUDE_CONFIG_DIR";
 const SHELL_WACHT: Duration = Duration::from_secs(10);
 
 pub const KOP: u64 = 2 << 20;
+
+pub type Stempel = (SystemTime, u64);
+
+type Onthouden = BTreeMap<PathBuf, (Stempel, Value)>;
 
 static VERLEGD: RwLock<Option<PathBuf>> = RwLock::new(None);
 
@@ -91,21 +96,36 @@ pub fn kop(pad: &Path, met_titel: bool) -> (Option<PathBuf>, Option<String>) {
     (map, titel)
 }
 
-pub fn sessies() -> Vec<Value> {
-    sessies_in(&map().join("sessions"))
+pub fn stempel(pad: &Path) -> Option<Stempel> {
+    let info = std::fs::metadata(pad).ok()?;
+    Some((info.modified().ok()?, info.len()))
 }
 
-fn sessies_in(map: &Path) -> Vec<Value> {
+pub fn sessies() -> Vec<Value> {
+    static ONTHOUDEN: Mutex<Onthouden> = Mutex::new(BTreeMap::new());
+    sessies_in(&map().join("sessions"), &mut crate::opslag::slot(&ONTHOUDEN))
+}
+
+pub fn sessies_vers() -> Vec<Value> {
+    sessies_in(&map().join("sessions"), &mut Onthouden::new())
+}
+
+fn sessies_in(map: &Path, onthouden: &mut Onthouden) -> Vec<Value> {
+    let mut vorige = std::mem::take(onthouden);
     let Ok(bestanden) = std::fs::read_dir(map) else { return Vec::new() };
     bestanden
         .flatten()
         .map(|bestand| bestand.path())
         .filter(|pad| pad.extension().is_some_and(|e| e == "json"))
         .filter_map(|pad| {
-            let json: Value = serde_json::from_slice(&std::fs::read(&pad).ok()?).ok()?;
+            let stempel = stempel(&pad)?;
+            let json = match vorige.remove(&pad) {
+                Some((toen, json)) if toen == stempel => json,
+                _ => serde_json::from_slice(&std::fs::read(&pad).ok()?).ok()?,
+            };
+            onthouden.insert(pad, (stempel, json.clone()));
             let proces = proces(u32::try_from(json["pid"].as_u64()?).ok()?)?;
-            let geschreven = std::fs::metadata(&pad).and_then(|m| m.modified()).ok()?;
-            (proces.begon() <= geschreven + Duration::from_secs(1)).then_some(json)
+            (proces.begon() <= stempel.0 + Duration::from_secs(1)).then_some(json)
         })
         .collect()
 }
@@ -186,8 +206,21 @@ mod tests {
         zet("weg.json", "{\"pid\":99999999}".into());
         zet("kapot.json", "{\"pid\":".into());
         zet("anders.json", "[1]".into());
-        let ids: Vec<String> = sessies_in(&map).iter().map(|s| s["sessionId"].as_str().unwrap().into()).collect();
-        assert_eq!(ids, ["goed"]);
+        let ids = |onthouden: &mut Onthouden| -> Vec<String> {
+            sessies_in(&map, onthouden).iter().map(|s| s["sessionId"].as_str().unwrap().into()).collect()
+        };
+        let mut onthouden = Onthouden::new();
+        assert_eq!(ids(&mut onthouden), ["goed"]);
+
+        let toen = std::fs::metadata(map.join("goed.json")).unwrap().modified().unwrap();
+        zet("goed.json", format!("{{\"pid\":{ik},\"sessionId\":\"fout\"}}"));
+        std::fs::File::options().write(true).open(map.join("goed.json")).unwrap().set_modified(toen).unwrap();
+        assert_eq!(ids(&mut onthouden), ["goed"], "zelfde tijd en maat: niet opnieuw gelezen");
+        assert_eq!(ids(&mut Onthouden::new()), ["fout"], "vers");
+        zet("goed.json", format!("{{\"pid\":{ik},\"sessionId\":\"anders\"}}"));
+        assert_eq!(ids(&mut onthouden), ["anders"]);
+        zet("goed.json", "{\"pid\":99999999}".into());
+        assert_eq!(ids(&mut onthouden), [""; 0]);
         std::fs::remove_dir_all(map).unwrap();
     }
 }

@@ -135,7 +135,7 @@ pub enum Niet {
 
 pub fn stop(sessie: &Buiten, toch: bool) -> Result<Option<String>, Niet> {
     let weg = || Niet::Fout(t("De sessie draait daar niet meer.", "The session is no longer running there.").into());
-    let bestand = claude::sessies().into_iter().find(|json| json["pid"] == sessie.pid).ok_or_else(weg)?;
+    let bestand = claude::sessies_vers().into_iter().find(|json| json["pid"] == sessie.pid).ok_or_else(weg)?;
     let (_, _, id) = velden(&bestand).ok_or_else(weg)?;
     let proces = claude::proces(sessie.pid).filter(|nu| *nu == sessie.proces).ok_or_else(weg)?;
     if plek(sessie.pid, &proces) != Plek::Terminal {

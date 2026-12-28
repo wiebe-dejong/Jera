@@ -12,7 +12,7 @@ use crate::claude;
 use crate::git::draai::{self, ACTIE, Fout, Loop, Uit};
 use crate::opslag;
 use crate::programma;
-use crate::status::{Gelezen, Lezer, gelezen};
+use crate::status::{Gelezen, gelezen};
 use crate::taal::t;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -259,8 +259,11 @@ fn verder(bezig: bool) -> &'static str {
 
 pub fn voorbereid(pc: &str, shell: u32, map: &Path, root: &Path, titel: String) -> Result<Klaar, String> {
     let gesprek = || -> Option<(String, u32, PathBuf)> {
-        let id = Lezer::default().lees().remove(&shell)?.id;
-        let claude = claude::sessies().iter().find(|s| s["sessionId"] == id.as_str())?["pid"].as_u64()?.try_into().ok()?;
+        let (claude, id) = claude::sessies_vers().iter().find_map(|s| {
+            let pid = s["pid"].as_u64()?.try_into().ok()?;
+            let id = s["sessionId"].as_str()?.to_string();
+            (claude::proces(pid)?.ouder == shell).then_some((pid, id))
+        })?;
         let projecten = std::fs::read_dir(claude::map().join("projects")).ok()?;
         let project = projecten.flatten().map(|d| d.path()).find(|d| d.join(format!("{id}.jsonl")).is_file())?;
         Some((id, claude, project))
