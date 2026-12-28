@@ -13,7 +13,7 @@ What changed in Jera, per version. The format follows [Keep a Changelog](https:/
 
 ### Fixed
 
-- Terminal: the text of a Claude session follows the width of the window and the git panel, narrower and wider again, also further up. Nothing stays narrow, doubled or cut off.
+- Terminal: the text of a Claude session follows the width of the window and the git panel, narrower and wider again, also in the history. In a very long session, text more than about 1,700 lines back can stay narrow.
 - Moving a session to the remote: when the connection drops after the session started there, it no longer runs in two places.
 - Moving two sessions to the remote at the same time no longer loses one of them.
 - Bringing a session back also finds Claude Code when it is not in the shell's PATH, like a normal start.
