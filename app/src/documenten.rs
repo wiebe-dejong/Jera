@@ -42,12 +42,15 @@ enum Soort {
     Tekst,
 }
 
+fn ext(pad: &Path) -> String {
+    pad.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase()
+}
+
 fn soort(pad: &Path) -> Option<Soort> {
     if pad.file_name()?.to_str()?.starts_with(".env") {
         return Some(Soort::Tekst);
     }
-    let ext = pad.extension()?.to_str()?.to_ascii_lowercase();
-    Some(match ext.as_str() {
+    Some(match ext(pad).as_str() {
         "md" | "markdown" => Soort::Markdown,
         "csv" | "tsv" | "xlsx" | "xlsm" | "xls" | "ods" => Soort::Tabel,
         "json" => Soort::Json,
@@ -62,7 +65,7 @@ pub fn kan(pad: &Path) -> bool {
 }
 
 pub fn bewerkt(pad: &Path) -> bool {
-    kan(pad) && soort(pad).is_some_and(bewerkbaar)
+    kan(pad) && matches!(soort(pad), Some(Soort::Markdown | Soort::Json | Soort::Tekst))
 }
 
 struct Venster(AnyWindowHandle, WeakEntity<Documenten>);
@@ -108,16 +111,7 @@ pub fn open(pad: &Path, cx: &mut App) -> bool {
             return true;
         }
     }
-    let bounds = Bounds::centered(None, size(px(960.0), px(1000.0)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions {
-            title: Some(t("Documenten", "Documents").into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(px(14.0), px(11.0))),
-        }),
-        ..Default::default()
-    };
+    let options = crate::melden::venster_opties(t("Documenten", "Documents"), size(px(960.0), px(1000.0)), cx);
     let geopend = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
             let mut docs = Documenten::new(window, cx);
@@ -235,15 +229,13 @@ fn lees_bestand(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
             return (Gelezen::Fout(format!("{} ({})", t("Te groot om te tonen", "Too large to show"), grootte(lang))), None);
         }
     }
-    let fout = |f: String| Gelezen::Fout(f);
     let gelezen = match soort {
         Soort::Markdown | Soort::Json | Soort::Tekst => match std::fs::read(pad) {
             Ok(bytes) => return uit_bytes(soort, bytes),
-            Err(f) => fout(lees_fout(&f)),
+            Err(f) => Gelezen::Fout(lees_fout(&f)),
         },
         Soort::Beeld => {
-            let ext = pad.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-            let formaat = match ext.as_str() {
+            let formaat = match ext(pad).as_str() {
                 "jpg" | "jpeg" => ImageFormat::Jpeg,
                 "gif" => ImageFormat::Gif,
                 "webp" => ImageFormat::Webp,
@@ -252,11 +244,11 @@ fn lees_bestand(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
             };
             match std::fs::read(pad) {
                 Ok(bytes) => Gelezen::Beeld(Arc::new(Image::from_bytes(formaat, bytes))),
-                Err(f) => fout(lees_fout(&f)),
+                Err(f) => Gelezen::Fout(lees_fout(&f)),
             }
         }
-        Soort::Tabel => tabel::lees(pad).map_or_else(fout, Gelezen::Tabel),
-        Soort::Pdf => pdf::lees(pad).map_or_else(fout, Gelezen::Pdf),
+        Soort::Tabel => tabel::lees(pad).map_or_else(Gelezen::Fout, Gelezen::Tabel),
+        Soort::Pdf => pdf::lees(pad).map_or_else(Gelezen::Fout, Gelezen::Pdf),
     };
     (gelezen, None)
 }
@@ -470,7 +462,7 @@ impl Documenten {
 
     fn toets(&mut self, toets: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.tabs.get(self.actief) else { return false };
-        if doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan) {
+        if doc.bewerkt() {
             let eruit = toets.key == "escape" && !self.tab_focus.is_focused(window);
             if eruit {
                 window.focus(&self.tab_focus, cx);
@@ -501,101 +493,106 @@ impl Documenten {
         true
     }
 
+    fn tab(&self, index: usize, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+        let doc = &self.tabs[index];
+        let naam = naam(&doc.pad);
+        let gewijzigd = doc.gewijzigd(cx);
+        let dubbel = self.tabs.iter().filter(|ander| crate::venster::naam(&ander.pad) == naam).count() > 1;
+        let map = doc.pad.parent().map(crate::venster::naam).filter(|_| dubbel);
+        let groep = SharedString::from(format!("doc-{index}"));
+        let stand = gewijzigd.then(|| t("niet bewaard", "not saved").to_string());
+        let voluit = [Some(naam.clone()), map.clone(), stand].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let teken = || div().flex().justify_center().min_w(px(t::ICOON)).text_color(rgb(th.mute));
+        let sluit = teken()
+            .id(("sluit", doc.id))
+            .font_weight(FontWeight::NORMAL)
+            .when(!gewijzigd, |d| d.invisible().group_hover(groep.clone(), |s| s.visible()))
+            .when(gewijzigd, |d| d.hidden().group_hover(groep.clone(), |s| s.flex()))
+            .hover(|d| d.text_color(rgb(th.ink)))
+            .child("×")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.sluit(index, window, cx);
+            }));
+        tab_vak(th, index == self.actief)
+            .id(("doc", doc.id))
+            .group(groep.clone())
+            .flex_shrink(1.0)
+            .min_w(px(140.0))
+            .max_w(px(260.0))
+            .child(bestandsicoon::bestand(&doc.pad, th))
+            .child(div().min_w_0().truncate().child(naam))
+            .children(map.map(|map| div().text_color(rgb(th.mute)).font_weight(FontWeight::NORMAL).child(map)))
+            .when(gewijzigd, |d| d.child(teken().group_hover(groep, |s| s.hidden()).child("●")))
+            .child(sluit)
+            .tab(index == self.actief, &self.tab_focus, voluit, th)
+            .aria_position_in_set(index + 1)
+            .aria_size_of_set(self.tabs.len())
+            .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)))
+    }
+
+    fn tabs(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
+        let tabs = (0..self.tabs.len()).flat_map(|index| [lijn(th).into_any_element(), self.tab(index, th, cx).into_any_element()]);
+        let tabs: Vec<AnyElement> = tabs.collect();
+        div()
+            .id("tabs")
+            .role(Role::TabList)
+            .aria_label(t("Documenten", "Documents"))
+            .track_scroll(&self.tabs_rol)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if let Some(index) = andere_tab(&e.keystroke, this.actief, this.tabs.len()) {
+                    this.actief = index;
+                    this.tab_plek = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll()
+            .children(tabs)
+            .child(lijn(th))
+    }
+
+    fn knoppen(&self, doc: &Doc, th: &Thema, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let knop = |id: &'static str, woord: &'static str| tab_vak(th, false).id(id).flex_none().child(woord).bedien(Role::Button, woord, th);
+        let mut knoppen = Vec::new();
+        if doc.gewijzigd(cx) {
+            let opslaan = knop("opslaan", t("opslaan", "save")).text_color(rgb(th.ink)).font_weight(FontWeight::BOLD);
+            knoppen.push(opslaan.on_click(cx.listener(|this, _, _, cx| {
+                this.bewaar(this.actief, false, cx);
+            })));
+        }
+        if doc.tekst.is_none() {
+            let pad = doc.pad.clone();
+            knoppen.push(knop("in-app", t("in app openen", "open in app")).on_click(move |_, _, cx| cx.open_with_system(&pad)));
+        } else if doc.soort != Soort::Tekst {
+            let woord = if doc.bewerkt() { t("lezen", "read") } else { t("bewerken", "edit") };
+            knoppen.push(knop("bewerken", woord).on_click(cx.listener(|this, _, window, cx| this.wissel(window, cx))));
+        }
+        knoppen
+    }
+
     fn titelbalk(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let aantal = self.tabs.len();
-        let tabs = self.tabs.iter().enumerate().map(|(index, doc)| {
-            let naam = naam(&doc.pad);
-            let gewijzigd = doc.gewijzigd(cx);
-            let dubbel = self.tabs.iter().filter(|ander| crate::venster::naam(&ander.pad) == naam).count() > 1;
-            let map = doc.pad.parent().map(crate::venster::naam).filter(|_| dubbel);
-            let groep = SharedString::from(format!("doc-{index}"));
-            let stand = gewijzigd.then(|| t("niet bewaard", "not saved").to_string());
-            let voluit = [Some(naam.clone()), map.clone(), stand].into_iter().flatten().collect::<Vec<_>>().join(", ");
-            tab_vak(th, index == self.actief)
-                .id(("doc", doc.id))
-                .group(groep.clone())
-                .flex_shrink(1.0)
-                .min_w(px(140.0))
-                .max_w(px(260.0))
-                .child(bestandsicoon::bestand(&doc.pad, th))
-                .child(div().min_w_0().truncate().child(naam))
-                .children(map.map(|map| div().text_color(rgb(th.mute)).font_weight(FontWeight::NORMAL).child(map)))
-                .when(gewijzigd, |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .justify_center()
-                            .min_w(px(t::ICOON))
-                            .text_color(rgb(th.mute))
-                            .group_hover(groep.clone(), |s| s.hidden())
-                            .child("●"),
-                    )
-                })
-                .child(
-                    div()
-                        .id(("sluit", doc.id))
-                        .flex()
-                        .justify_center()
-                        .min_w(px(t::ICOON))
-                        .text_color(rgb(th.mute))
-                        .font_weight(FontWeight::NORMAL)
-                        .when(!gewijzigd, |d| d.invisible().group_hover(groep.clone(), |s| s.visible()))
-                        .when(gewijzigd, |d| d.hidden().group_hover(groep.clone(), |s| s.flex()))
-                        .hover(|d| d.text_color(rgb(th.ink)))
-                        .child("×")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.sluit(index, window, cx);
-                        })),
-                )
-                .tab(index == self.actief, &self.tab_focus, voluit, th)
-                .aria_position_in_set(index + 1)
-                .aria_size_of_set(aantal)
-                .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)))
-        });
         let doc = self.tabs.get(self.actief);
-        let pad = doc.map(|doc| doc.pad.clone());
-        let rechts = match doc {
-            Some(doc) if doc.soort == Soort::Tekst && doc.tekst.is_some() => None,
-            Some(doc) if doc.tekst.is_some() => {
-                let bewerkt = doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan);
-                Some(
-                    tab_vak(th, false)
-                        .id("bewerken")
-                        .flex_none()
-                        .child(if bewerkt { t("lezen", "read") } else { t("bewerken", "edit") })
-                        .bedien(Role::Button, if bewerkt { t("lezen", "read") } else { t("bewerken", "edit") }, th)
-                        .on_click(cx.listener(|this, _, window, cx| this.wissel(window, cx))),
-                )
-            }
-            _ => Some(
-                tab_vak(th, false)
-                    .id("in-app")
-                    .flex_none()
-                    .child(t("in app openen", "open in app"))
-                    .bedien(Role::Button, t("in app openen", "open in app"), th)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        if let Some(pad) = &pad {
-                            cx.open_with_system(pad);
-                        }
-                    })),
-            ),
-        };
-        let opslaan = doc.filter(|doc| doc.gewijzigd(cx)).map(|_| {
-            tab_vak(th, false)
-                .id("opslaan")
-                .flex_none()
-                .text_color(rgb(th.ink))
-                .font_weight(FontWeight::BOLD)
-                .child(t("opslaan", "save"))
-                .bedien(Role::Button, t("opslaan", "save"), th)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.bewaar(this.actief, false, cx);
-                }))
-        });
         let fout = doc.and_then(|doc| doc.bewerk.as_ref()).and_then(|bewerk| bewerk.fout.clone());
         let alleen_lezen = doc.and_then(|doc| doc.alleen_lezen.as_ref());
         let alleen_lezen = alleen_lezen.map(|reden| SharedString::from(format!("{}, {reden}", t("alleen lezen", "read-only"))));
+        let melding = fout.or(alleen_lezen).map(|melding| {
+            div()
+                .id("tab-melding")
+                .role(Role::Status)
+                .aria_label(melding.clone())
+                .flex()
+                .flex_shrink(1.0)
+                .min_w_0()
+                .items_center()
+                .px(px(t::TAB_PAD))
+                .text_color(rgb(th.mute))
+                .child(div().truncate().child(melding))
+        });
+        let knoppen = doc.map(|doc| self.knoppen(doc, th, cx)).unwrap_or_default();
         div()
             .flex()
             .flex_none()
@@ -604,47 +601,10 @@ impl Documenten {
             .bg(rgb(th.bar))
             .border_b(px(t::LIJN))
             .border_color(rgb(th.line))
-            .child(
-                div()
-                    .id("tabs")
-                    .role(Role::TabList)
-                    .aria_label(t("Documenten", "Documents"))
-                    .track_scroll(&self.tabs_rol)
-                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                        if let Some(index) = andere_tab(&e.keystroke, this.actief, this.tabs.len()) {
-                            this.actief = index;
-                            this.tab_plek = None;
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }))
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_x_scroll()
-                    .children(tabs.flat_map(|tab| [lijn(th).into_any_element(), tab.into_any_element()]))
-                    .child(lijn(th)),
-            )
-            .children(fout.or(alleen_lezen).map(|fout| {
-                div()
-                    .id("tab-melding")
-                    .role(Role::Status)
-                    .aria_label(fout.clone())
-                    .flex()
-                    .flex_shrink(1.0)
-                    .min_w_0()
-                    .items_center()
-                    .px(px(t::TAB_PAD))
-                    .text_color(rgb(th.mute))
-                    .child(div().truncate().child(fout))
-            }))
-            .children(opslaan.into_iter().flat_map(|opslaan| [lijn(th).into_any_element(), opslaan.into_any_element()]))
-            .children(rechts.into_iter().flat_map(|rechts| [lijn(th).into_any_element(), rechts.into_any_element()]))
+            .child(self.tabs(th, cx))
+            .children(melding)
+            .children(knoppen.into_iter().flat_map(|knop| [lijn(th).into_any_element(), knop.into_any_element()]))
     }
-}
-
-fn bewerkbaar(soort: Soort) -> bool {
-    matches!(soort, Soort::Markdown | Soort::Json | Soort::Tekst)
 }
 
 #[cfg(feature = "schermafdruk")]
@@ -659,7 +619,6 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
     cx.spawn_in(window, async move |this, cx| {
         for tik in 1.. {
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            let pad = pad.clone();
             let gedaan = this.update_in(cx, |docs, window, cx| {
                 if tik == 3 {
                     if let Some(tab) = tab {
@@ -688,15 +647,7 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
             if gedaan.is_err() {
                 break;
             }
-            let _ = cx.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                if let Ok(beeld) = window.render_to_image() {
-                    let tijdelijk = format!("{pad}.tmp.png");
-                    if beeld.save(&tijdelijk).is_ok() {
-                        let _ = std::fs::rename(&tijdelijk, &pad);
-                    }
-                }
-            });
+            let _ = cx.update(|window, cx| crate::testhulp::bewaar_beeld(&pad, window, cx));
             if let Some(toets) = (tik >= 5).then(|| toetsen.pop()).flatten() {
                 let _ = cx.update(|window, cx| crate::testhulp::druk(toets, window, cx));
             }
@@ -765,7 +716,7 @@ impl Render for Documenten {
             (_, Inhoud::Pdf(pdf)) => pdf.clone().into_any_element(),
             (_, Inhoud::Regels(regels, greep)) => regels::toon(doc.id, regels, greep),
         });
-        let bewerkt = doc.is_some_and(|doc| doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan));
+        let bewerkt = doc.is_some_and(Doc::bewerkt);
         let naam = doc.map(|doc| naam(&doc.pad)).unwrap_or_default();
         let inhoud = div()
             .id("inhoud")

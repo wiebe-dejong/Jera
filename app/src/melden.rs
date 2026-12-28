@@ -577,16 +577,7 @@ pub fn schiet<T: 'static>(naam: &str, window: &mut Window, cx: &mut Context<T>) 
             if this.update(cx, |_, _| ()).is_err() {
                 break;
             }
-            let gedaan = cx.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                if let Ok(beeld) = window.render_to_image() {
-                    let tijdelijk = format!("{pad}.tmp.png");
-                    if beeld.save(&tijdelijk).is_ok() {
-                        let _ = std::fs::rename(&tijdelijk, &pad);
-                    }
-                }
-            });
-            if gedaan.is_err() {
+            if cx.update(|window, cx| crate::testhulp::bewaar_beeld(&pad, window, cx)).is_err() {
                 break;
             }
         }

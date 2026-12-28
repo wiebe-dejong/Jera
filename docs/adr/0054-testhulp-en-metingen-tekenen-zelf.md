@@ -6,8 +6,8 @@ macOS tekent een venster niet als het scherm slaapt of het venster bedekt is, en
 
 ## Besluit
 
-- **Zelf tekenen** (`testhulp.rs`, `start`; `documenten.rs`, `schermafdruk`): voor elk beeld roept de testhulp zelf `window.draw` aan, want bij een slapend scherm of een bedekt venster doet macOS dat niet.
-- **Nooit een halve afbeelding** (`testhulp.rs`, `start`): de afbeelding gaat eerst naar een bestand ernaast en krijgt dan zijn naam, zodat wie hem leest nooit een halve krijgt.
+- **Zelf tekenen** (`testhulp.rs`, `bewaar_beeld`): voor elk beeld roept de testhulp zelf `window.draw` aan, want bij een slapend scherm of een bedekt venster doet macOS dat niet.
+- **Nooit een halve afbeelding** (`testhulp.rs`, `bewaar_beeld`): de afbeelding gaat eerst naar een bestand ernaast en krijgt dan zijn naam, zodat wie hem leest nooit een halve krijgt.
 - **Een beeld tussen de stappen** (`testhulp.rs`, `start`): bij `sleep` tekent de testhulp na elke stap, want wat indrukken of bewegen verandert geldt pas dan. Bij `boom` tekent hij twee keer: de eerste keer maakt pas het volgende beeld de boom.
 - **Een toets is neer en op** (`testhulp.rs`, `druk`): een knop doet zijn werk pas bij het loslaten van Enter of spatie. Enter gaat als los `KeyDown`, want `dispatch_keystroke` maakt er ook tekst van in het veld en dat doet macOS niet.
 - **Toetsen via AppKit** (`testhulp.rs`, `toetscode`): de toets gaat rechtstreeks naar het eigen venster, dus niet naar andere apps. `inputContext` wordt eerst geactiveerd, zodat het ook werkt als een andere app vooraan staat.

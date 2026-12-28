@@ -17,9 +17,8 @@ fn start_iets(pad: &Path) -> bool {
         "py", "pyw", "qlgenerator", "safariextz", "saver", "scpt", "scptd", "service", "shortcut", "terminal", "tool",
         "url", "webloc", "wflow", "workflow", "xip",
     ];
-    let soort = pad.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     let Ok(meta) = std::fs::metadata(pad) else { return true };
-    SOORTEN.contains(&soort.as_str()) || (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    SOORTEN.contains(&super::ext(pad).as_str()) || (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(test)]

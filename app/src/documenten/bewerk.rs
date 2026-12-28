@@ -24,6 +24,10 @@ pub(super) enum Vraag {
 }
 
 impl Doc {
+    pub(super) fn bewerkt(&self) -> bool {
+        self.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan)
+    }
+
     pub(super) fn gewijzigd(&self, cx: &App) -> bool {
         self.bewerk.as_ref().is_some_and(|bewerk| Some(bewerk.editor.read(cx).value()) != self.tekst)
     }

@@ -172,16 +172,7 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
             });
             let _ = cx.update(|window, cx| {
                 let Some(path) = shot else { return };
-                window.draw(cx).clear(cx);
-                match window.render_to_image() {
-                    Ok(image) => {
-                        let tijdelijk = format!("{path}.tmp.png");
-                        if image.save(&tijdelijk).is_ok() {
-                            let _ = std::fs::rename(&tijdelijk, &path);
-                        }
-                    }
-                    Err(fout) => eprintln!("schermafdruk: {fout}"),
-                }
+                bewaar_beeld(&path, window, cx);
             });
             if gedaan.is_err() {
                 break;
@@ -189,6 +180,19 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
         }
     })
     .detach();
+}
+
+pub fn bewaar_beeld(pad: &str, window: &mut Window, cx: &mut App) {
+    window.draw(cx).clear(cx);
+    match window.render_to_image() {
+        Ok(beeld) => {
+            let tijdelijk = format!("{pad}.tmp.png");
+            if beeld.save(&tijdelijk).is_ok() {
+                let _ = std::fs::rename(&tijdelijk, pad);
+            }
+        }
+        Err(fout) => eprintln!("schermafdruk: {fout}"),
+    }
 }
 
 pub fn druk(toets: Keystroke, window: &mut Window, cx: &mut App) {

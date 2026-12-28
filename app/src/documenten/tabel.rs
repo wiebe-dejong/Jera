@@ -23,7 +23,7 @@ pub struct Blad {
 }
 
 pub fn lees(pad: &Path) -> Result<Vec<Blad>, String> {
-    let ext = pad.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = super::ext(pad);
     match ext.as_str() {
         "csv" | "tsv" => lees_csv(pad, &ext),
         _ => lees_werkboek(pad),
