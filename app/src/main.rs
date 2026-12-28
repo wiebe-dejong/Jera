@@ -113,7 +113,6 @@ fn main() {
         })
         .detach();
         let geopend = gpui_kit::open_window(venster_opties(cx), cx, |window, cx| {
-            window.on_window_should_close(cx, |_, cx| !documenten::houd_tegen(cx));
             let jera = cx.new(|cx| start_jera(mappen, luister, window, cx));
             cx.new(|cx| melden::Hoofd::new(jera, gestopt, window, cx))
         });

@@ -14,7 +14,6 @@ Bij de start kiest Jera zijn gegevensmap, kijkt of er al een Jera draait, laat d
 - **Het slot blijft vast** (`main.rs`, `main`, `_slot`): de variabele houdt het slot tot Jera stopt.
 - **Eerst de toetsen, dan het menu** (`main.rs`, `documenten::init`, `instellingen::init`): het menu toont de sneltoetsen, dus die moeten al bestaan.
 - **Letter laden** (`main.rs`, `laad_letters`, `add_fonts`): lukt het laden van JetBrains Mono niet, dan tekent macOS met een andere letter. Jera draait dan door en zet de fout in het logboek.
-- **Documenten bij het sluiten** (`main.rs`, `on_window_should_close`): ook als het hoofdvenster dichtgaat, vraagt Jera naar wat in Documenten niet bewaard is.
 - **Dock-icoon** (`main.rs`, `dock_icoon`): de `unsafe` is veilig omdat het `NSImage` geldig is en de aanroep op de main thread gebeurt (`MainThreadMarker`).
 
 ## Gevolgen
