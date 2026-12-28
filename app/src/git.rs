@@ -2,7 +2,7 @@ use std::{path::PathBuf, sync::Arc};
 
 mod acties;
 mod bericht;
-mod draai;
+pub(crate) mod draai;
 mod graaf;
 mod lezen;
 #[cfg(test)]

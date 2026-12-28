@@ -286,7 +286,7 @@ pub fn draai(mut cmd: Command, loop_: Loop) -> Result<Uit, Fout> {
     Ok(Uit { gelukt: status.is_none_or(|s| s.success()), code: status.and_then(|s| s.code()), uit, fout })
 }
 
-fn commando(map: &Path) -> Result<Command, Fout> {
+pub fn commando(map: &Path) -> Result<Command, Fout> {
     if programma::vind("git").is_none() {
         return Err(Fout::new(Soort::GeenGit, ""));
     }

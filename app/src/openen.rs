@@ -16,6 +16,7 @@ use gpui_kit::{
 
 use crate::bestandsicoon;
 use crate::crash::veilig;
+use crate::git::draai;
 use crate::logboek;
 use crate::opslag;
 use crate::programma;
@@ -505,8 +506,10 @@ fn maak_project(map: &Path) -> Result<(), String> {
         logboek::noteer("nieuw project", "zonder git gemaakt");
         return Ok(());
     }
-    voer_uit(programma::git().args(["init", "-q", "--"]).arg(map), "nieuw project").inspect_err(|_| {
+    draai::doe(map, &["init", "-q"]).map_err(|fout| {
         let _ = std::fs::remove_dir(map);
+        draai::noteer("nieuw project", &fout);
+        wat_misging(&fout.melding)
     })
 }
 
@@ -523,14 +526,14 @@ fn kloon_in(wat: &str, map: &Path, adres: bool) -> Result<(), String> {
         true => commando.args(["clone", "-q", "--", wat]).env("GIT_ALLOW_PROTOCOL", "https:ssh"),
         false => commando.args(["repo", "clone", wat]),
     };
-    voer_uit(met_grens(&mut commando).arg(map), "klonen")
+    voer_uit(met_grens(&mut commando).arg(map))
 }
 
 const STILSTAND: &str = "120";
 
 fn met_grens(commando: &mut Command) -> &mut Command {
     let eigen_ssh = std::env::var_os("GIT_SSH_COMMAND").is_some()
-        || programma::git().args(["config", "core.sshCommand"]).stdin(Stdio::null()).output().is_ok_and(|uit| uit.status.success());
+        || draai::zoek(&crate::thuis(), &["config", "core.sshCommand"]).is_ok_and(|ssh| ssh.is_some());
     if !eigen_ssh {
         commando.env("GIT_SSH_COMMAND", "ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4");
     }
@@ -543,17 +546,17 @@ fn met_grens(commando: &mut Command) -> &mut Command {
     ])
 }
 
-fn voer_uit(commando: &mut Command, onderdeel: &str) -> Result<(), String> {
+fn voer_uit(commando: &mut Command) -> Result<(), String> {
     let uit = commando.env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C").stdin(Stdio::null()).output();
     let uit = uit.map_err(|fout| {
-        logboek::noteer(onderdeel, &fout.to_string());
+        logboek::noteer("klonen", &fout.to_string());
         fout.to_string()
     })?;
     if uit.status.success() {
         return Ok(());
     }
     let tekst = String::from_utf8_lossy(&uit.stderr);
-    logboek::noteer(onderdeel, &tekst);
+    logboek::noteer("klonen", &tekst);
     Err(wat_misging(&tekst))
 }
 
@@ -663,8 +666,7 @@ fn repo_naam(repo: &str) -> &str {
 }
 
 fn origin(map: &Path) -> Option<String> {
-    let uit = programma::git().arg("-C").arg(map).args(["config", "--get", "remote.origin.url"]).output().ok()?;
-    Some(String::from_utf8_lossy(&uit.stdout).trim().to_string()).filter(|url| !url.is_empty())
+    draai::zoek(map, &["config", "--get", "remote.origin.url"]).ok()?.filter(|url| !url.is_empty())
 }
 
 fn github_naam(url: &str) -> Option<&str> {

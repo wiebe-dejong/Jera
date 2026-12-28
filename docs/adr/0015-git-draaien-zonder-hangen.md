@@ -18,6 +18,9 @@ Jera start `git`, `gh` en `claude` zonder terminal. Een vraag om een wachtwoord,
 - **Namen met `-z`** (`git/draai.rs`, `lees_rij`): `lees` haalt spaties en regeleinden rond het antwoord weg, maar een bestandsnaam mag met een spatie beginnen. Een lijst met `-z` gaat daarom door `lees_rij`.
 - **Een leesfout gaat door** (`git/acties.rs`, `git/lezen.rs`): een lege lijst zou anders tellen als "geen stash" of "geen merge bezig". Alleen waar niets van het antwoord afhangt vangt de aanroeper hem op: de eerdere berichten voor Claude, de tekst van een fout en of er een hook staat.
 - **Even wachten op een slot** (`git/draai.rs`, `doe_met`): houdt een ander `index.lock` vast, dan is meestal een sessie net met git bezig. Dat duurt vaak even, dus Jera probeert het tot vijf keer, met 400 ms ertussen.
+- **Klonen gaat er niet door** (`openen.rs`, `kloon_in`): er is nog geen map om git in te starten, `gh` start git zelf, en een grote repo mag langer duren dan een actie. Wat het klonen dan wel begrenst staat in ADR 0051.
+- **Een melding vraagt git zelf** (`melden.rs`, `vraag_git`): die leest alleen namen om ze weg te halen uit wat er verstuurd wordt.
+- **Naar de laptop zonder tijdslimiet** (`laptop.rs`, `git`): die gebruikt `commando` en `draai`, met het ssh-commando van `laptop.rs`. Waarom een kopie geen limiet heeft staat in ADR 0040.
 - **Hulp bij geen toegang** (`git/draai.rs`, `Fout::commando`): via ssh helpt een sleutel, via https een login. De melding bepaalt welk commando het paneel toont.
 - **Hooks niet in het logboek** (`git/draai.rs`, `noteer`): van een hook noteert Jera alleen dat hij mislukte, want hij kan code of een sleutel tonen.
 - **Geen repo of een echte fout** (`git/lezen.rs`, `hoofd`): alleen `not a git repository (or any` betekent dat er geen repo is. Een repo van een ander of een kale repo is een fout met een reden.
@@ -25,6 +28,6 @@ Jera start `git`, `gh` en `claude` zonder terminal. Een vraag om een wachtwoord,
 
 ## Gevolgen
 
-- Een nieuw git-commando gaat door `lees`, `lees_rij`, `zoek`, `vraag`, `doe` of `vraag_remote`, niet rechtstreeks door `Command`.
+- Een nieuw git-commando gaat door `lees`, `lees_rij`, `zoek`, `vraag`, `doe` of `vraag_remote`, niet rechtstreeks door `Command`. De uitzonderingen staan hierboven.
 - Wie de taal van git verandert, breekt het herkennen van fouten.
 - Verander de volgorde in `stop` niet: na `wait` kan het nummer van de groep van een ander zijn.

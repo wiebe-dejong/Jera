@@ -1,8 +1,7 @@
 use std::{
     collections::HashMap,
-    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::Mutex,
     time::Duration,
 };
@@ -10,6 +9,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::claude;
+use crate::git::draai::{self, ACTIE, Fout, Loop, Uit};
 use crate::opslag;
 use crate::programma;
 use crate::status::{Gelezen, Lezer, gelezen};
@@ -80,12 +80,16 @@ fn q(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-fn uitkomst(uit: std::process::Output) -> Result<String, String> {
-    if uit.status.success() {
-        return Ok(String::from_utf8_lossy(&uit.stdout).trim().to_string());
+const ONBEPERKT: Duration = Duration::MAX;
+const STILSTAND: &str = "--timeout=120";
+
+fn uitkomst(uit: Result<Uit, Fout>) -> Result<String, String> {
+    let uit = uit.map_err(|fout| fout.kort())?;
+    if uit.gelukt {
+        return Ok(String::from_utf8_lossy(&uit.uit).trim().to_string());
     }
-    let fout = String::from_utf8_lossy(&uit.stderr).trim().to_string();
-    Err(if fout.is_empty() { t("mislukt", "failed").into() } else { fout })
+    let fout = uit.fout.trim();
+    Err(if fout.is_empty() { t("mislukt", "failed") } else { fout }.into())
 }
 
 fn path() -> String {
@@ -94,7 +98,7 @@ fn path() -> String {
 }
 
 fn script(pc: Option<&str>, map: &Path, tekst: &str) -> Result<String, String> {
-    let mut commando = match pc {
+    let commando = match pc {
         Some(pc) => {
             let mut ssh = Command::new("/usr/bin/ssh");
             ssh.args(SSH).args([pc, "/bin/sh -s"]);
@@ -106,23 +110,20 @@ fn script(pc: Option<&str>, map: &Path, tekst: &str) -> Result<String, String> {
             sh
         }
     };
-    let mut kind =
-        commando.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    if let Some(mut invoer) = kind.stdin.take() {
-        let _ = invoer.write_all(tekst.as_bytes());
-    }
-    uitkomst(kind.wait_with_output().map_err(|e| e.to_string())?)
+    uitkomst(draai::draai(commando, Loop { invoer: Some(tekst.into()), ..Loop::tot(ONBEPERKT) }))
 }
 
 fn git(map: &Path, args: &[&str]) -> Result<String, String> {
-    let ssh = format!("ssh {}", SSH.join(" "));
-    let uit = programma::git().env("GIT_TERMINAL_PROMPT", "0").env("GIT_SSH_COMMAND", ssh).arg("-C").arg(map).args(args).output();
-    uitkomst(uit.map_err(|e| e.to_string())?)
+    let mut commando = draai::commando(map).map_err(|fout| fout.kort())?;
+    commando.env("GIT_SSH_COMMAND", format!("ssh {}", SSH.join(" "))).args(args);
+    let grens = if matches!(args.first(), Some(&("push" | "fetch"))) { ONBEPERKT } else { ACTIE };
+    uitkomst(draai::draai(commando, Loop::tot(grens)))
 }
 
 fn kopieer(extra: &[&str], van: &[String], naar: &str) -> Result<(), String> {
-    let uit = Command::new("/usr/bin/rsync").arg("-a").args(["-e", &format!("ssh {}", SSH.join(" "))]).args(extra).args(van).arg(naar).output();
-    uitkomst(uit.map_err(|e| e.to_string())?).map(drop)
+    let mut rsync = Command::new("/usr/bin/rsync");
+    rsync.args(["-a", STILSTAND, "-e", &format!("ssh {}", SSH.join(" "))]).args(extra).args(van).arg(naar);
+    uitkomst(draai::draai(rsync, Loop::tot(ONBEPERKT))).map(drop)
 }
 
 fn bestand() -> PathBuf {

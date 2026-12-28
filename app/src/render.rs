@@ -209,8 +209,7 @@ fn repo(adres: &str) -> Option<String> {
 }
 
 pub fn van_project(root: &Path, services: &[Service]) -> Vec<Service> {
-    let uit = crate::programma::git().arg("-C").arg(root).args(["remote", "-v"]).output();
-    let uit = uit.map(|uit| String::from_utf8_lossy(&uit.stdout).into_owned()).unwrap_or_default();
+    let uit = crate::git::draai::lees(root, &["remote", "-v"]).unwrap_or_default();
     let remotes: Vec<String> = uit.lines().filter_map(|regel| repo(regel.split_whitespace().nth(1)?)).collect();
     let mut van: Vec<Service> = services.iter().filter(|service| remotes.contains(&service.repo)).cloned().collect();
     van.sort_by(|a, b| a.naam.cmp(&b.naam));
