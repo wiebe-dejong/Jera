@@ -9,6 +9,7 @@ Het paneel leest elke 20 seconden opnieuw. In een grote repo gaat het om tiendui
 - **Eén keer lezen** (`git/graaf.rs`, `Graaf`): git leest de commits in één keer. Vragen zoals waar een branch aftakte kosten daarna geen nieuw proces. Een commit verandert nooit, dus later komt er alleen bij wat nieuw is.
 - **Opnieuw beginnen** (`git/graaf.rs`, `vul_aan`): bestaat een oud eindpunt niet meer, dan mislukt het aanvullen en leest de graaf alles opnieuw.
 - **Merge-base op tijd begrensd** (`git/graaf.rs`, `nieuwste`): wat onder een andere gedeelde commit staat valt af. Het zoeken stopt bij commits die ouder zijn dan de oudste kandidaat.
+- **Commits naast de wijzigingen** (`git/lezen.rs`, `Lezer::lees`): `git log` en `git status` zijn in een grote repo het traagst en hebben elkaar niet nodig, dus ze lopen tegelijk. In een repo met 20.000 commits duurt de eerste keer lezen zo ongeveer 280 ms in plaats van 335 ms (28 december 2026).
 - **Lijnen bewaren** (`git/lezen.rs`, `Lezer::lees`): wat aan de map hangt verandert steeds, de lijnen alleen als er een branch verschoof. De refs samen zijn de sleutel.
 - **Commits delen** (`git.rs`, `Branch`): `eigen`, `op_origin` en `oud` zijn een `Arc`, gedeeld met de `Lezer`, want in een grote repo zijn dit tienduizenden commits.
 - **Twee per commit** (`git/lezen/lijnen.rs`, `op_hoofdlijn`): per commit bewaart Jera de eerste twee branches op wiens hoofdlijn hij staat. Staan er al twee, dan staan er eronder ook al twee en kan het lopen stoppen.

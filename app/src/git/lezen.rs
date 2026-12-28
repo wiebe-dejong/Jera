@@ -110,7 +110,14 @@ impl Lezer {
             }
         }
 
-        let (worktrees, kop_h, op_branch) = lees_worktrees(map, &plek, &lokaal, self.vertrouwd)?;
+        let eindpunten: Vec<&str> = lokaal.iter().map(|(_, h)| h).chain(op_remote.values()).map(String::as_str).collect();
+        let vertrouwd = self.vertrouwd;
+        let (gelezen, bomen) = std::thread::scope(|s| {
+            let bomen = s.spawn(|| lees_worktrees(map, &plek, &lokaal, vertrouwd));
+            (self.graaf.vul_aan(map, &eindpunten), bomen.join().unwrap())
+        });
+        let (worktrees, kop_h, op_branch) = bomen?;
+        gelezen?;
         let tussen = tussenstand(&plek.git_map);
         let geparkeerd = self.lees_stash(map)?;
         let wees = geparkeerd.iter().filter(|(b, _)| !lokaal.iter().any(|(l, _)| l == *b)).map(|(b, n)| (b.clone(), *n)).collect();

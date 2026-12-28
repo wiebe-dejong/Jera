@@ -56,8 +56,6 @@ impl Lezer {
         hoofd: &str,
         diep: usize,
     ) -> Result<Vec<Branch>, Fout> {
-        let eindpunten: Vec<&str> = lokaal.iter().map(|(_, h)| h).chain(op_remote.values()).map(String::as_str).collect();
-        self.graaf.vul_aan(map, &eindpunten)?;
         let lijnen = op_volgorde(&self.graaf, lokaal, op_remote, hoofd);
         let op_hoofdlijn = op_hoofdlijn(&self.graaf, &lijnen);
         let mut rekenaar = Rekenaar { g: &self.graaf, lijnen, op_hoofdlijn, onder: Merk::default(), gezien: Merk::default() };
