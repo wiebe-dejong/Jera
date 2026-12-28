@@ -21,14 +21,12 @@ static PATH: RwLock<Option<String>> = RwLock::new(None);
 pub fn shell() -> &'static Path {
     static SHELL: OnceLock<PathBuf> = OnceLock::new();
     SHELL.get_or_init(|| {
-        let account = || {
-            unsafe {
-                let wie = libc::getpwuid(libc::getuid());
-                if wie.is_null() || (*wie).pw_shell.is_null() {
-                    return None;
-                }
-                Some(PathBuf::from(OsStr::from_bytes(CStr::from_ptr((*wie).pw_shell).to_bytes())))
+        let account = || unsafe {
+            let wie = libc::getpwuid(libc::getuid());
+            if wie.is_null() || (*wie).pw_shell.is_null() {
+                return None;
             }
+            Some(PathBuf::from(OsStr::from_bytes(CStr::from_ptr((*wie).pw_shell).to_bytes())))
         };
         std::env::var_os("SHELL")
             .map(PathBuf::from)
