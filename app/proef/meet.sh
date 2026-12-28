@@ -49,6 +49,14 @@ for naam in ["big-repo", "orbit-web", "harbor-api", "field-notes", "tide-app"]:
     tabs.append({"root": root, "gekozen": 2, "sessies": sessies})
 os.makedirs(f"{map_}/gegevens")
 json.dump({"actief": 0, "tabs": tabs}, open(f"{map_}/gegevens/sessies.json", "w"))
+with open(f"{map_}/klein.md", "w") as f:
+    f.write("# Klein\n")
+with open(f"{map_}/groot.md", "w") as f:
+    f.writelines(f"## Deel {i}\n\nEen alinea met **nadruk**, `code` en een [link](https://example.com/{i}).\n\n- een\n- twee\n\n" for i in range(5000))
+with open(f"{map_}/groot.json", "w") as f:
+    json.dump([{"id": i, "naam": f"rij {i}", "delen": [i, i + 1], "aan": i % 2 == 0} for i in range(25000)], f)
+with open(f"{map_}/groot.csv", "w") as f:
+    f.writelines(f"{i},naam {i},{i * 7},een stuk tekst\n" for i in range(100000))
 with open(f"{map_}/log", "w") as f:
     for i in range(10000):
         f.write(f"\x1b[2m12:{i // 60 % 60:02}:{i % 60:02}\x1b[0m \x1b[3{i % 6 + 1}m{['info', 'warn', 'build'][i % 3]}\x1b[0m src/part{i % 200}/file{i}.ts \x1b[1m{i * 7} ms\x1b[0m compiled with {i % 9} notes\n")
@@ -56,12 +64,18 @@ EINDE_PY
 
 schoon JERA_MEET="$map" "$bin" >"$map/uit" 2>"$map/fout" &
 pid=$!
-n=0
-while kill -0 "$pid" 2>/dev/null; do
-  n=$((n + 1))
-  [ $n -lt 180 ] || { echo "Na drie minuten nog niet klaar." >&2; exit 1; }
-  sleep 1
-done
+python3 - "$pid" "$map/uit" <<'EINDE_PY' || exit 1
+import select, sys, time
+kijk = select.kqueue()
+weg = select.kevent(int(sys.argv[1]), select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
+if not kijk.control([weg], 1, 240):
+    sys.exit("Na vier minuten nog niet klaar.")
+einde = time.time()
+regels = [regel.split() for regel in open(sys.argv[2])]
+begin = [float(regel[2]) for regel in regels if regel[:2] == ["meet", "sluiten_begin"]]
+if begin:
+    print("meet sluiten", (einde - begin[0]) * 1000, file=open(sys.argv[2], "a"))
+EINDE_PY
 grep '^meet:' "$map/fout" >&2
 if ! grep -q '^meet klaar' "$map/uit"; then
   cat "$map/uit" "$map/fout" >&2
@@ -79,6 +93,7 @@ geheugen_start | 400 | MB | geheugen na de start | twintig lege sessies
 rust_voor | 3 | % | rekentijd in rust, vooraan | een accu merkt meer
 rust_voor_gewekt | 100 | /s | wakker worden in rust, vooraan | vaker, en de processor slaapt niet meer
 rust_voor_beelden | 3 | /s | beelden in rust, vooraan | alleen de cursor knippert, twee keer per seconde
+bezig | 5 | % | rekentijd terwijl Claude bezig is | alleen het boogje draait
 rust_achter | 1.5 | % | rekentijd in rust, op de achtergrond | niemand kijkt
 rust_achter_gewekt | 50 | /s | wakker worden in rust, achtergrond | de helft van vooraan
 rust_achter_beelden | 1 | /s | beelden in rust, op de achtergrond | er verandert niets
@@ -96,6 +111,12 @@ stroom_stop | 500 | ms | Ctrl-C tot yes weg is | langer lijkt vastgelopen
 git_openen | 33 | ms | git-paneel openen | vier beelden
 git_lezen | 1000 | ms | git-paneel opnieuw lezen | 20.000 commits, 200 branches, 20.000 bestanden
 git_scrollen | 8.3 | ms | beeld bij scrollen in het git-paneel | een beeld
+map_openen | 16 | ms | map openen in Bestanden, 1.200 regels | twee beelden
+open_venster | 300 | ms | Documenten openen, klein bestand | een nieuw venster
+open_markdown | 300 | ms | markdown van 0,5 MB openen | langer voelt als wachten
+open_json | 300 | ms | json van 1,5 MB openen | langer voelt als wachten
+open_tabel | 500 | ms | csv van 100.000 rijen openen | langer voelt als wachten
+sluiten | 500 | ms | stoppen tot het proces weg is | twintig sessies stoppen mee
 """
 gemeten = dict(regel.split()[1:3] for regel in open(sys.argv[1]) if regel.startswith("meet "))
 boven = 0

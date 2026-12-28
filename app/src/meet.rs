@@ -173,6 +173,11 @@ impl Meting {
 
         self.belasting("rust_voor", cx).await;
 
+        self.stap("kies 0", cx);
+        self.typ(0, 0, "werk 13\r", cx);
+        slaap(Duration::from_secs(2), cx).await;
+        self.belasting("bezig", cx).await;
+
         self.stap("kies 2", cx);
         self.typ(0, 2, "cat > /dev/null\r", cx);
         let druk = [(0, 3), (1, 2), (2, 2), (3, 2), (4, 2)];
@@ -226,6 +231,32 @@ impl Meting {
         uit("git_scrollen", grens(duren, 0.95));
         self.stap("git", cx);
 
+        self.stap("bestanden", cx);
+        self.stap("klap src", cx);
+        teken(cx);
+        let duren = (0..10)
+            .map(|i| {
+                let begin = Instant::now();
+                self.stap(&format!("klap src/deel{i:03}"), cx);
+                teken(cx);
+                begin.elapsed()
+            })
+            .collect();
+        uit("map_openen", grens(duren, 0.95));
+        self.stap("sessies", cx);
+
+        for (naam, bestand) in [("venster", "klein.md"), ("markdown", "groot.md"), ("json", "groot.json"), ("tabel", "groot.csv")] {
+            let pad = self.map.join(bestand);
+            let begin = Instant::now();
+            let _ = cx.update(|_, cx| crate::documenten::open(&pad, cx));
+            while !cx.update(|_, cx| crate::documenten::meet_beeld(cx)).unwrap_or(true) && begin.elapsed() < Duration::from_secs(20) {
+                slaap(Duration::from_millis(1), cx).await;
+            }
+            uit(&format!("open_{naam}"), ms(begin.elapsed()));
+            slaap(Duration::from_millis(300), cx).await;
+        }
+        let _ = cx.update(|_, cx| crate::documenten::meet_sluit(cx));
+
         self.stap("tab 1", cx);
         self.stap("kies 3", cx);
         let (merk, pad) = self.merk("gevuld");
@@ -265,6 +296,7 @@ impl Meting {
         self.stap("achter", cx);
         self.belasting("rust_achter", cx).await;
         println!("meet klaar 1");
+        println!("meet sluiten_begin {}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(f64::NAN, |t| t.as_secs_f64()));
         let _ = cx.update(|_, cx| crate::venster::stop_echt(cx));
     }
 

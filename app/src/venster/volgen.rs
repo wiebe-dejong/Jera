@@ -105,7 +105,7 @@ impl Jera {
         let actief = self.tabs.get(self.actief).filter(|_| self.stand == Stand::Sessies);
         let sessies = || actief.into_iter().flat_map(|tab| &tab.sessies);
         #[cfg(feature = "schermafdruk")]
-        let filmt = crate::testhulp::filmt();
+        let filmt = crate::testhulp::filmt() || crate::meet::aan();
         #[cfg(not(feature = "schermafdruk"))]
         let filmt = false;
         (filmt || window.visibility() == WindowVisibility::Visible)

@@ -122,7 +122,7 @@ try:
                     titel(regel.strip()[:60])
                     stand("busy")
                     schrijf("\n\n\x1b[32m⏺\x1b[0m " + "Working on it…")
-                    time.sleep(1.5)
+                    time.sleep(float(regel.split()[1]) if regel.startswith("werk ") else 1.5)
                     schrijf("\n\x1b[32m⏺\x1b[0m Done.\n\n> ")
                     stand("idle")
                 regel = ""

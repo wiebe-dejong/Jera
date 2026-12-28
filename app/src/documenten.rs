@@ -104,7 +104,7 @@ pub fn open(pad: &Path, cx: &mut App) -> bool {
             }
         });
         if matches!(gelukt, Ok(true)) {
-            cx.activate(true);
+            crate::naar_voren(cx);
             return true;
         }
     }
@@ -128,13 +128,35 @@ pub fn open(pad: &Path, cx: &mut App) -> bool {
     match geopend {
         Ok((venster, docs)) => {
             cx.set_global(Venster(venster, docs.downgrade()));
-            cx.activate(true);
+            crate::naar_voren(cx);
             true
         }
         Err(fout) => {
             crate::logboek::noteer("documenten", &format!("venster: {fout}"));
             false
         }
+    }
+}
+
+#[cfg(feature = "schermafdruk")]
+pub fn meet_beeld(cx: &mut App) -> bool {
+    let Some(Venster(venster, docs)) = cx.try_global::<Venster>() else { return false };
+    let (venster, docs) = (*venster, docs.clone());
+    let beeld = venster.update(cx, |_, window, cx| {
+        let klaar = docs.read_with(cx, |docs, _| docs.tabs.get(docs.actief).is_some_and(|doc| !matches!(doc.inhoud, Inhoud::Laden)));
+        klaar.unwrap_or(false) && {
+            window.draw(cx).clear(cx);
+            true
+        }
+    });
+    beeld.unwrap_or(false)
+}
+
+#[cfg(feature = "schermafdruk")]
+pub fn meet_sluit(cx: &mut App) {
+    if let Some(Venster(venster, _)) = cx.try_global::<Venster>() {
+        let venster = *venster;
+        let _ = venster.update(cx, |_, window, _| window.remove_window());
     }
 }
 

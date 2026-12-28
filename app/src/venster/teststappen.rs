@@ -96,6 +96,11 @@ impl Jera {
                     let _: () = msg_send![venster, performClose: std::ptr::null_mut::<AnyObject>()];
                 }
             }).detach(),
+            _ if stap.starts_with("klap ") => {
+                if let Some(map) = self.tabs.get(self.actief).map(|tab| tab.root.join(&stap[5..])) {
+                    self.klik_boom(&map, cx);
+                }
+            }
             "uitbeeld" => self.gekozen_id().into_iter().for_each(|id| self.sluit_paneel(id, window, cx)),
             _ if stap.starts_with("ernaast ") => {
                 let id = stap[8..].parse().ok().and_then(|n: usize| Some(self.tabs.get(self.actief)?.sessies.get(n)?.id));
