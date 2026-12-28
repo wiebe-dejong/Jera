@@ -294,7 +294,7 @@ impl Jera {
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).filter(|s| s.laptop.is_none() && !s.onderweg) {
             let terminal = sessie.terminal.read(cx);
             let gesprek = match sessie.soort {
-                Soort::Claude => terminal.pid.and_then(|pid| gelezen.get(&pid)).map(|(_, _, id, _)| Some(id.clone())),
+                Soort::Claude => terminal.pid.and_then(|pid| gelezen.get(&pid)).map(|bestand| Some(bestand.gesprek.clone())),
                 Soort::Codex => codex.remove(&sessie.id),
                 Soort::Antigravity => antigravity::gesprek(&terminal.title).map(|id| Some(id.to_string())),
                 Soort::Gebo => terminal.gesprek().map(Some),
@@ -316,41 +316,24 @@ impl Jera {
             self.sessies().filter(|s| self.wacht_op_claude(s)).map(|s| s.id).collect();
         let standen = &self.laptop_standen;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
-            let terminal = sessie.terminal.read(cx);
-            let (pid, gemeld) = (terminal.pid, terminal.gemeld());
             if sessie.onderweg {
                 veranderd |= sessie.status != Status::Bezig;
                 sessie.status = Status::Bezig;
                 continue;
             }
-            let achtergrond = pid.and_then(|pid| gelezen.get(&pid)).is_some_and(|(_, _, _, shell)| *shell);
+            let terminal = sessie.terminal.read(cx);
+            let bestand = terminal.pid.and_then(|pid| gelezen.remove(&pid));
+            let achtergrond = bestand.as_ref().is_some_and(|bestand| bestand.shell);
             let loopt = if sessie.soort == Soort::Terminal { terminal.loopt() } else { achtergrond };
-            let (stand, mut agents) = match sessie.soort {
-                Soort::Claude if sessie.laptop.is_some() => match standen {
-                    Some(standen) => (sessie.laptop.as_ref().and_then(|weg| weg.stand_in(standen)), Vec::new()),
-                    None => continue,
-                },
-                Soort::Claude => match pid.and_then(|pid| gelezen.remove(&pid)) {
-                    Some((stand, agents, ..)) => (stand.or(gemeld).or(Some(Gelezen::Bezig)), agents),
-                    None => (gemeld, Vec::new()),
-                },
-                Soort::Codex => (gemeld.or_else(|| codex::stand(&terminal.title)), Vec::new()),
-                Soort::Antigravity | Soort::Gebo => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
-                Soort::Terminal => (Some(Gelezen::Klaar), Vec::new()),
+            let bestand = bestand.filter(|_| sessie.soort == Soort::Claude && sessie.laptop.is_none());
+            let stand = match (&sessie.laptop, standen) {
+                (None, _) => stand_bij(sessie.soort, bestand.as_ref().map(|bestand| bestand.stand), terminal.gemeld(), &terminal.title),
+                (Some(weg), Some(standen)) => weg.stand_in(standen),
+                (Some(_), None) => continue,
             };
-            let mut net_klaar = sessie.status == Status::NetKlaar;
-            if stand == Some(Gelezen::Klaar) {
-                sessie.opgestart = true;
-                net_klaar |= std::mem::take(&mut sessie.gewerkt) && open != Some(sessie.id);
-            }
-            let draait = pid.is_some() && !wachten_op_claude.contains(&sessie.id);
-            let status = status_bij(stand, net_klaar, draait, sessie.gestart.elapsed());
-            if sessie.opgestart && matches!(status, Status::Bezig | Status::Antwoord | Status::Toestemming) {
-                sessie.gewerkt = true;
-            }
-            if stand == Some(Gelezen::Klaar) {
-                agents.retain(|a| a.stand != agents::Stand::Bezig);
-            }
+            let agents = agents_bij(stand, bestand.map(|bestand| bestand.agents).unwrap_or_default());
+            let draait = terminal.pid.is_some() && !wachten_op_claude.contains(&sessie.id);
+            let status = sessie.volgende_status(stand, open == Some(sessie.id), draait);
             veranderd |= status != sessie.status || agents != sessie.agents || loopt != sessie.loopt;
             sessie.loopt = loopt;
             sessie.status = status;
@@ -359,6 +342,10 @@ impl Jera {
         if veranderd {
             cx.notify();
         }
+        self.volg_git(cx);
+    }
+
+    fn volg_git(&self, cx: &mut Context<Self>) {
         for tab in &self.tabs {
             let bezig = tab.sessies.iter().any(|s| s.status == Status::Bezig && s.laptop.is_none() && s.map.starts_with(&tab.root));
             tab.git.update(cx, |git, cx| git.zet_claude_bezig(bezig, cx));
@@ -371,6 +358,40 @@ impl Jera {
             });
         }
     }
+}
+
+impl Sessie {
+    fn volgende_status(&mut self, stand: Option<Gelezen>, bekeken: bool, draait: bool) -> Status {
+        let mut net_klaar = self.status == Status::NetKlaar;
+        if stand == Some(Gelezen::Klaar) {
+            self.opgestart = true;
+            net_klaar |= std::mem::take(&mut self.gewerkt) && !bekeken;
+        }
+        let status = status_bij(stand, net_klaar, draait, self.gestart.elapsed());
+        if self.opgestart && matches!(status, Status::Bezig | Status::Antwoord | Status::Toestemming) {
+            self.gewerkt = true;
+        }
+        status
+    }
+}
+
+fn stand_bij(soort: Soort, bestand: Option<Option<Gelezen>>, gemeld: Option<Gelezen>, titel: &str) -> Option<Gelezen> {
+    match soort {
+        Soort::Claude => match bestand {
+            Some(stand) => stand.or(gemeld).or(Some(Gelezen::Bezig)),
+            None => gemeld,
+        },
+        Soort::Codex => gemeld.or_else(|| codex::stand(titel)),
+        Soort::Antigravity | Soort::Gebo => gemeld.or(Some(Gelezen::Klaar)),
+        Soort::Terminal => Some(Gelezen::Klaar),
+    }
+}
+
+fn agents_bij(stand: Option<Gelezen>, mut agents: Vec<Agent>) -> Vec<Agent> {
+    if stand == Some(Gelezen::Klaar) {
+        agents.retain(|a| a.stand != agents::Stand::Bezig);
+    }
+    agents
 }
 
 fn status_bij(stand: Option<Gelezen>, net_klaar: bool, draait: bool, sinds_start: Duration) -> Status {
@@ -386,14 +407,20 @@ fn status_bij(stand: Option<Gelezen>, net_klaar: bool, draait: bool, sinds_start
     }
 }
 
-pub(super) type SessieGelezen = (Option<Gelezen>, Vec<Agent>, String, bool);
+pub(super) struct SessieGelezen {
+    stand: Option<Gelezen>,
+    agents: Vec<Agent>,
+    gesprek: String,
+    shell: bool,
+}
 
 pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, SessieGelezen> {
     let mut bestanden = lezer.lees();
     pids.into_iter()
         .filter_map(|pid| {
             let bestand = bestanden.remove(&pid)?;
-            Some((pid, (bestand.gelezen, agents::lees(&bestand.id, &bestand.cwd), bestand.id, bestand.shell)))
+            let agents = agents::lees(&bestand.id, &bestand.cwd);
+            Some((pid, SessieGelezen { stand: bestand.gelezen, agents, gesprek: bestand.id, shell: bestand.shell }))
         })
         .collect()
 }
@@ -401,6 +428,36 @@ pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[::core::prelude::v1::test]
+    fn stand_bij_elke_soort() {
+        let (bezig, klaar, vraagt) = (Some(Gelezen::Bezig), Some(Gelezen::Klaar), Some(Gelezen::Toestemming));
+        for (soort, bestand, gemeld, titel, verwacht) in [
+            (Soort::Claude, Some(klaar), bezig, "", klaar),
+            (Soort::Claude, Some(None), klaar, "", klaar),
+            (Soort::Claude, Some(None), None, "", bezig),
+            (Soort::Claude, None, klaar, "", klaar),
+            (Soort::Claude, None, None, "", None),
+            (Soort::Codex, None, klaar, "[ ! ] Action Required", klaar),
+            (Soort::Codex, None, None, "[ ! ] Action Required", vraagt),
+            (Soort::Codex, None, None, "", None),
+            (Soort::Antigravity, None, vraagt, "", vraagt),
+            (Soort::Antigravity, None, None, "", klaar),
+            (Soort::Gebo, None, None, "", klaar),
+            (Soort::Terminal, None, bezig, "", klaar),
+        ] {
+            assert_eq!(stand_bij(soort, bestand, gemeld, titel), verwacht, "{soort:?} {bestand:?} {gemeld:?} {titel}");
+        }
+    }
+
+    #[::core::prelude::v1::test]
+    fn alleen_een_idle_sessie_verliest_haar_bezige_agents() {
+        let agent = |stand| Agent { tekst: String::new(), opdracht: String::new(), kleur: None, stand, bezig_met: None };
+        let agents = [agents::Stand::Bezig, agents::Stand::Klaar, agents::Stand::Gestopt].map(agent).to_vec();
+        for (stand, blijft) in [(Some(Gelezen::Klaar), 1), (Some(Gelezen::Bezig), 0), (Some(Gelezen::Antwoord), 0), (None, 0)] {
+            assert_eq!(agents_bij(stand, agents.clone()), agents[blijft..], "{stand:?}");
+        }
+    }
 
     #[::core::prelude::v1::test]
     fn status_bij_elke_stand() {

@@ -58,7 +58,7 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 
 **Sessies**
 - `venster/soort.rs`: wat er in een sessie draait (Claude Code, een terminal, Codex, Antigravity of Gebo) en het startcommando per soort. `start_regels` in `venster/sessielijst.rs` toont ze in het menu, `vervang_sessie` in `venster.rs` wisselt een sessie waarin nog niets getypt is.
-- `status.rs` leest de status uit het sessiebestand van Claude Code, `osc7501.rs` wat een programma zelf meldt. Welke bron per soort voorgaat staat in `zet_status` in `venster/volgen.rs`, het id van het gesprek in `zet_gesprekken` daar.
+- `status.rs` leest de status uit het sessiebestand van Claude Code, `osc7501.rs` wat een programma zelf meldt. Welke bron per soort voorgaat staat in `stand_bij` in `venster/volgen.rs`, het id van het gesprek in `zet_gesprekken` daar.
 - `claude.rs`: waar Claude Code zijn bestanden bewaart, ook met `CLAUDE_CONFIG_DIR`. `codex.rs`, `antigravity.rs` en `gebo.rs` lezen de terminaltitel van die programma's. Gebo is een fork van OpenCode (https://github.com/wiebe-dejong/gebo).
 - `agents.rs` (subagents en teamleden), `oud.rs` (oude sessies), `artifacts.rs`, `buiten.rs` (sessies van buiten Jera en ze overnemen), `poorten.rs` (poorten en agent-browsers; elke terminal krijgt `JERA_SESSIE` mee) en `laptop.rs` (naar een tweede Mac en terug, met ssh, git, rsync en tmux).
 - `herstart.rs` leest en schrijft `sessies.json`.
