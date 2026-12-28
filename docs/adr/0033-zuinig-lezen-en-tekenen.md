@@ -17,6 +17,9 @@ Elke stap van het boogje van bezig tekent het hele venster opnieuw. Jera staat d
 - **Alleen de rijen die te zien zijn** (`venster/bestandsboom.rs`, `boom`): een map met duizenden bestanden kost dan niet meer dan een kleine. `lees_map` vraagt macOS alleen bij een symlink nog apart of het een map is.
 - **De titel van het venster** (`venster.rs`, `zet_venstertitel`): die gaat alleen naar macOS als hij anders is.
 
+- **Mappen lezen op de achtergrond** (`venster/bestandsboom.rs`, `Tab::ververs`): een map op een trage schijf houdt het venster anders op. Een map die ik open, staat meteen open; de oude regels blijven staan tot de nieuwe er zijn. Elke lezing leest alle open mappen, dus een nieuwe vervangt de vorige: een oud antwoord kan geen nieuw bestand meer wegpoetsen. Wat intussen dicht is, telt niet meer mee.
+- **De gekozen rij komt pas in beeld als ze er is** (`venster/toetsenbord.rs`, `toon_in_boom`): na plakken of hernoemen staat het bestand nog niet in de lijst. `toon` blijft daarom aan tot de rij gevonden is.
+
 ## Gevolgen
 
 - Geef een los onderdeel geen eigen animatie voor bezig: gebruik `draai`.

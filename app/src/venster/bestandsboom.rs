@@ -93,7 +93,7 @@ pub(super) enum Keuze {
 
 pub(super) const VERBORGEN: [&str; 2] = [".git", ".DS_Store"];
 
-pub(super) fn lees_map(map: &Path) -> Vec<Item> {
+fn lees_map(map: &Path) -> Vec<Item> {
     let mut items: Vec<Item> = std::fs::read_dir(map)
         .into_iter()
         .flatten()
@@ -107,6 +107,27 @@ pub(super) fn lees_map(map: &Path) -> Vec<Item> {
         .collect();
     items.sort_by_cached_key(|i| (!i.map, naam(&i.pad).to_lowercase()));
     items
+}
+
+impl Tab {
+    pub(super) fn ververs(&mut self, cx: &mut Context<Jera>) {
+        let root = self.root.clone();
+        let mappen: Vec<PathBuf> = self.open.keys().cloned().collect();
+        self.leest = Some(cx.spawn(async move |this: WeakEntity<Jera>, cx: &mut AsyncApp| {
+            let lees = move || mappen.into_iter().map(|map| (map.is_dir().then(|| lees_map(&map)), map)).collect::<Vec<_>>();
+            let gelezen = cx.background_executor().spawn(async move { crash::veilig(lees) }).await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) else { return };
+                for (items, map) in gelezen {
+                    match items {
+                        Some(items) => _ = tab.open.entry(map).and_modify(|oud| *oud = items),
+                        None => _ = tab.open.remove(&map),
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
 }
 
 fn kort_pad(map: &Path) -> String {
@@ -129,7 +150,8 @@ impl Jera {
         } else if tab.open.contains_key(pad) {
             tab.open.retain(|map, _| !map.starts_with(pad));
         } else {
-            tab.open.insert(pad.to_path_buf(), lees_map(pad));
+            tab.open.insert(pad.to_path_buf(), Vec::new());
+            tab.ververs(cx);
         }
         cx.notify();
     }
@@ -154,7 +176,8 @@ impl Jera {
         let map = if pad.is_dir() { pad.clone() } else { pad.parent().map(Path::to_path_buf).unwrap_or_default() };
         match keuze {
             Keuze::Nieuw(ext) => {
-                tab.open.entry(map.clone()).or_insert_with(|| lees_map(&map));
+                tab.open.entry(map.clone()).or_default();
+                tab.ververs(cx);
                 self.start_naam(Doel::Nieuw { map, ext }, ext.unwrap_or(""), 0..0, window, cx);
             }
             Keuze::Hernoem => {
@@ -184,9 +207,8 @@ impl Jera {
                     cx.background_executor().spawn(async move { crash::veilig(|| bewerk::prullenmand(&pad)) }).await;
                     let _ = this.update(cx, |this, cx| {
                         if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
-                            tab.ververs();
+                            tab.ververs(cx);
                         }
-                        cx.notify();
                     });
                 })
                 .detach();
@@ -198,8 +220,9 @@ impl Jera {
     pub(super) fn plak_in(&mut self, bronnen: Vec<PathBuf>, map: PathBuf, pad_kopieren: bool, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         for m in map.ancestors().take_while(|m| m.starts_with(&tab.root)) {
-            tab.open.entry(m.to_path_buf()).or_insert_with(|| lees_map(m));
+            tab.open.entry(m.to_path_buf()).or_default();
         }
+        tab.ververs(cx);
         tab.plakken.push(map.clone());
         let root = tab.root.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -220,7 +243,7 @@ impl Jera {
                     if pad_kopieren && !nieuw.is_empty() {
                         tab.bestand = nieuw.first().cloned();
                     }
-                    tab.ververs();
+                    tab.ververs(cx);
                     cx.notify();
                 }
             });
@@ -237,8 +260,8 @@ impl Jera {
         if let Some(rest) = tab.bestand.as_ref().and_then(|b| b.strip_prefix(bron).ok()) {
             tab.bestand = Some(nieuw.join(rest));
         }
-        tab.open.entry(map.clone()).or_insert_with(|| lees_map(&map));
-        tab.ververs();
+        tab.open.entry(map).or_default();
+        tab.ververs(cx);
         cx.notify();
     }
 

@@ -31,7 +31,7 @@ mod toetsenbord;
 mod volgen;
 
 pub(crate) use afsluiten::{stop, stop_echt};
-use bestandsboom::{BoomRegel, Gesleept, Item, Menu, lees_map};
+use bestandsboom::{BoomRegel, Gesleept, Item, Menu};
 #[cfg(feature = "schermafdruk")]
 use bestandsboom::{Keuze, Sub};
 use naamveld::{Doel, NaamVeld};
@@ -95,6 +95,7 @@ enum Rand {
 struct Sessie {
     id: usize,
     soort: Soort,
+    root: PathBuf,
     map: PathBuf,
     terminal: Entity<TerminalView>,
     status: Status,
@@ -119,6 +120,7 @@ struct Tab {
     naast_links: bool,
     deel: f32,
     open: HashMap<PathBuf, Vec<Item>>,
+    leest: Option<Task<()>>,
     bestand: Option<PathBuf>,
     oud: Vec<Oud>,
     oud_open: bool,
@@ -129,15 +131,8 @@ struct Tab {
 
 impl Tab {
     fn new(root: PathBuf, git: Entity<GitPaneel>) -> Self {
-        let open = HashMap::from([(root.clone(), lees_map(&root))]);
-        Self { root, sessies: Vec::new(), gekozen: 0, naast: None, naast_links: false, deel: 0.5, open, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new() }
-    }
-
-    fn ververs(&mut self) {
-        self.open.retain(|map, _| map.is_dir());
-        for (map, items) in &mut self.open {
-            *items = lees_map(map);
-        }
+        let open = HashMap::from([(root.clone(), Vec::new())]);
+        Self { root, sessies: Vec::new(), gekozen: 0, naast: None, naast_links: false, deel: 0.5, open, leest: None, bestand: None, oud: Vec::new(), oud_open: false, oud_dicht: HashSet::new(), git, plakken: Vec::new() }
     }
 }
 
@@ -304,11 +299,12 @@ impl Jera {
         self.volgende_id += 1;
         let terminal = Self::maak_terminal(id, map.clone(), commando, cx);
 
-        let index = self.tab_van(root, cx);
+        let index = self.tab_van(root.clone(), cx);
         let tab = &mut self.tabs[index];
         tab.sessies.push(Sessie {
             id,
             soort,
+            root,
             map,
             terminal,
             status: Status::Bezig,
@@ -342,7 +338,9 @@ impl Jera {
             git.ververs(cx);
             git
         });
-        self.tabs.push(Tab::new(root.clone(), git));
+        let mut tab = Tab::new(root.clone(), git);
+        tab.ververs(cx);
+        self.tabs.push(tab);
         self.laad_oud(root, cx);
         self.tabs.len() - 1
     }

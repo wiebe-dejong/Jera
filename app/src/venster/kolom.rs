@@ -12,7 +12,7 @@ pub(super) fn vraag_rij(sessie: &Sessie, project: bool, cx: &App) -> VraagRij {
     VraagRij {
         status: if sessie.loopt { Status::Bezig } else { sessie.status },
         titel: titel(sessie, cx),
-        project: project.then(|| naam(&repo_root(&sessie.map))),
+        project: project.then(|| naam(&sessie.root)),
     }
 }
 
@@ -20,7 +20,7 @@ impl Jera {
     pub(super) fn zet_stand(&mut self, stand: Stand, cx: &mut Context<Self>) {
         self.stand = stand;
         if let Some(tab) = self.tabs.get_mut(self.actief).filter(|_| stand == Stand::Bestanden) {
-            tab.ververs();
+            tab.ververs(cx);
         }
         cx.notify();
     }

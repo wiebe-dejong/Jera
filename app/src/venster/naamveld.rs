@@ -70,7 +70,7 @@ impl Jera {
                     };
                     tab.open = tab.open.drain().map(|(map, items)| (verhuis(map), items)).collect();
                     tab.bestand = tab.bestand.take().map(verhuis);
-                    tab.ververs();
+                    tab.ververs(cx);
                 }
             }
         }

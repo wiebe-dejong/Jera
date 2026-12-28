@@ -2,6 +2,11 @@ use super::*;
 
 impl Jera {
     #[cfg(feature = "schermafdruk")]
+    pub fn meet_boom(&self) -> usize {
+        self.tabs.get(self.actief).map_or(0, |tab| tab.open.values().map(Vec::len).sum())
+    }
+
+    #[cfg(feature = "schermafdruk")]
     pub fn test_stap(&mut self, stap: &str, window: &mut Window, cx: &mut Context<Self>) {
         match stap {
             "sessies" => self.stand = Stand::Sessies,

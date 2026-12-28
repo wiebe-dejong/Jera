@@ -194,11 +194,12 @@ impl Toetsen {
 
     pub(super) fn toon_in_boom(&self, regels: &[BoomRegel]) {
         let gekozen = match &*self.gekozen.borrow() {
-            Some(Rij::Boom(pad)) if self.toon.take() => Some(pad.clone()),
+            Some(Rij::Boom(pad)) if self.toon.get() => Some(pad.clone()),
             _ => None,
         };
         let Some(naar) = self.naar_in_boom.take().or(gekozen) else { return };
         if let Some(plek) = regels.iter().position(|regel| matches!(regel, BoomRegel::Item(item, _) if item.pad == naar)) {
+            self.toon.set(false);
             self.boom_rol.scroll_to_item(plek, ScrollStrategy::Nearest);
         }
     }
