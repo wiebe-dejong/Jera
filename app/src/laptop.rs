@@ -569,8 +569,7 @@ mod tests {
     }
 
     fn proef(naam: &str) -> Proef {
-        let map = std::env::temp_dir().join(format!("jera-laptop-{naam}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
+        let map = opslag::testmap(&format!("laptop-{naam}"));
         let (hier, laptop) = (map.join("hier"), map.join("laptop"));
         std::fs::create_dir_all(&hier).unwrap();
         script(

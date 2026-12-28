@@ -203,21 +203,22 @@ pub fn kapot() -> Vec<Kapot> {
 }
 
 #[cfg(test)]
+pub fn testmap(naam: &str) -> PathBuf {
+    let map = std::env::temp_dir().join(format!("jera-{naam}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&map);
+    std::fs::create_dir_all(&map).unwrap();
+    map
+}
+
+#[cfg(test)]
 mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
 
-    fn proefmap(naam: &str) -> PathBuf {
-        let map = std::env::temp_dir().join(format!("jera-opslag-{naam}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
-        std::fs::create_dir_all(&map).unwrap();
-        map
-    }
-
     #[test]
     fn schrijven_houdt_link_en_rechten() {
-        let map = proefmap("schrijf");
+        let map = testmap("opslag-schrijf");
         let (echt, link) = (map.join("echt.sh"), map.join("link.sh"));
         std::fs::write(&echt, "oud").unwrap();
         std::fs::set_permissions(&echt, std::fs::Permissions::from_mode(0o750)).unwrap();
@@ -232,7 +233,7 @@ mod tests {
 
     #[test]
     fn kapot_bestand_blijft_bewaard() {
-        let map = proefmap("kapot");
+        let map = testmap("opslag-kapot");
         let pad = map.join("laptop.json");
         assert_eq!(lees_json(&pad), Value::Null);
         std::fs::write(&pad, "{\"taal\": \"n").unwrap();
@@ -246,7 +247,7 @@ mod tests {
 
     #[test]
     fn instellingen_met_een_tikfout() {
-        let map = proefmap("hand");
+        let map = testmap("opslag-hand");
         let echt = map.join("dotfiles.json");
         let pad = map.join("instellingen.json");
         symlink(&echt, &pad).unwrap();
@@ -302,7 +303,7 @@ mod tests {
 
     #[test]
     fn sessies_komen_terug_uit_de_vorige_versie() {
-        let map = proefmap("vorige");
+        let map = testmap("opslag-vorige");
         let pad = map.join("sessies.json");
         let goed = r#"{"actief":0,"tabs":[{"root":"/a"}]}"#;
         std::fs::write(&pad, goed).unwrap();
@@ -319,7 +320,7 @@ mod tests {
 
     #[test]
     fn onleesbaar_bestand_wordt_niet_overschreven() {
-        let map = proefmap("dicht");
+        let map = testmap("opslag-dicht");
         let pad = map.join("recent.json");
         std::fs::write(&pad, "[\"a\"]").unwrap();
         let rechten = |bits| std::fs::set_permissions(&pad, std::fs::Permissions::from_mode(bits)).unwrap();

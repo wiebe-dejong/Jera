@@ -6,7 +6,7 @@ Een app uit Finder krijgt een kaal PATH, en gebruikers stellen programma's en sl
 
 ## Besluit
 
-- **PATH uit de shell, git van een echte plek** (`programma.rs`, `lees_path` en `git_pad`): Jera vraagt het PATH aan de eigen shell en start `/usr/bin/git` nooit.
+- **PATH uit de shell, git van een echte plek** (`programma.rs`, `lees_path` en `vind`): Jera vraagt het PATH aan de eigen shell en start `/usr/bin/git` nooit.
 - **De echte git van Apple** (`programma.rs`, `GIT_APPLE`): deze paden zijn de git van de Command Line Tools of van Xcode, niet het nepprogramma.
 - **Vaste plekken** (`programma.rs`, `VAST`): `/opt/homebrew/bin` en `/usr/local/bin` tellen zolang de shell nog niet antwoordde, en ook als haar PATH ze mist.
 - **PATH voor een kindproces** (`programma.rs`, `commando`): elk programma krijgt het PATH van de gebruiker mee, zodat ook wat het zelf start (hooks, helpers) gevonden wordt. Is het programma er niet, dan mislukt het starten.

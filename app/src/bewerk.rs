@@ -25,13 +25,17 @@ pub fn reden(fout: &io::Error) -> &'static str {
 }
 
 pub fn kopieer(pad: &Path) {
-    let uit = Command::new("/usr/bin/osascript").args(["-l", "JavaScript", "-e", KOPIEER]).arg(pad).output();
-    let fout = match uit {
-        Ok(uit) if uit.status.success() => return,
-        Ok(uit) => String::from_utf8_lossy(&uit.stderr).into_owned(),
-        Err(fout) => fout.to_string(),
-    };
-    mislukt(t("Kopiëren van", "Copying"), pad, t("lukt niet", "failed"), &fout);
+    if let Err(fout) = draai(Command::new("/usr/bin/osascript").args(["-l", "JavaScript", "-e", KOPIEER]).arg(pad)) {
+        mislukt(t("Kopiëren van", "Copying"), pad, t("lukt niet", "failed"), &fout);
+    }
+}
+
+fn draai(commando: &mut Command) -> Result<(), String> {
+    match commando.output() {
+        Ok(uit) if uit.status.success() => Ok(()),
+        Ok(uit) => Err(String::from_utf8_lossy(&uit.stderr).into_owned()),
+        Err(fout) => Err(fout.to_string()),
+    }
 }
 
 const KOPIEER: &str = r#"function run(argv) {
@@ -49,16 +53,12 @@ pub fn plak(bronnen: &[PathBuf], map: &Path) -> Vec<PathBuf> {
         }
         let Some(naam) = bron.file_name() else { continue };
         let doel = vrije_naam(map, &naam.to_string_lossy());
-        let fout = match Command::new("/bin/cp").arg("-Rp").arg("--").arg(bron).arg(&doel).output() {
-            Ok(uit) if uit.status.success() => {
-                nieuw.push(doel);
-                continue;
-            }
-            Ok(uit) => String::from_utf8_lossy(&uit.stderr).into_owned(),
-            Err(fout) => fout.to_string(),
-        };
-        let reden = if doel.exists() { t("niet alles gekopieerd", "not everything copied") } else { t("lukt niet", "failed") };
-        mislukt(t("Kopiëren van", "Copying"), bron, reden, &fout);
+        if let Err(fout) = draai(Command::new("/bin/cp").args(["-Rp", "--"]).arg(bron).arg(&doel)) {
+            let reden = if doel.exists() { t("niet alles gekopieerd", "not everything copied") } else { t("lukt niet", "failed") };
+            mislukt(t("Kopiëren van", "Copying"), bron, reden, &fout);
+            continue;
+        }
+        nieuw.push(doel);
     }
     nieuw
 }
@@ -154,8 +154,7 @@ mod tests {
 
     #[test]
     fn vreemde_namen_en_niets_overschrijven() {
-        let map = std::env::temp_dir().join(format!("jera-bewerk-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
+        let map = crate::opslag::testmap("bewerk");
         let (a, b) = (map.join("a"), map.join("b"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();

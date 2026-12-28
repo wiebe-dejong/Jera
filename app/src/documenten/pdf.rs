@@ -156,9 +156,7 @@ impl Pdf {
     fn vergeet(&mut self, index: usize) {
         while self.paginas.len() > BEWAAR {
             let Some(verst) = self.paginas.keys().copied().max_by_key(|p| p.abs_diff(index)) else { break };
-            if let Some(beeld) = self.paginas.remove(&verst) {
-                self.weg.push(beeld);
-            }
+            self.weg.extend(self.paginas.remove(&verst));
             self.bezig.remove(&verst);
         }
     }

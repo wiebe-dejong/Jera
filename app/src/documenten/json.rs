@@ -87,22 +87,17 @@ impl Json {
     }
 
     fn klap(&mut self, pad: String, open: bool, alles: bool, cx: &mut Context<Self>) {
-        if alles {
-            let mut takken = Vec::new();
-            if let Some(waarde) = self.waarde.pointer(&pad) {
-                verzamel(waarde, &pad, &mut takken);
+        let mut takken = Vec::new();
+        match self.waarde.pointer(&pad).filter(|_| alles) {
+            Some(waarde) => verzamel(waarde, &pad, &mut takken),
+            None => takken.push(pad),
+        }
+        for tak in takken {
+            if open {
+                self.open.insert(tak);
+            } else {
+                self.open.remove(&tak);
             }
-            for tak in takken {
-                if open {
-                    self.open.insert(tak);
-                } else {
-                    self.open.remove(&tak);
-                }
-            }
-        } else if open {
-            self.open.insert(pad);
-        } else {
-            self.open.remove(&pad);
         }
         self.bouw();
         cx.notify();

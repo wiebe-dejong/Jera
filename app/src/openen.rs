@@ -208,8 +208,7 @@ impl Openen {
     fn open_map(&mut self, map: PathBuf, cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let m = map.clone();
-            let mag = cx.background_executor().spawn(async move { veilig(|| toegang(&m)) }).await;
-            let mag = mag.unwrap_or_else(|| Err(mislukt()));
+            let mag = op_achtergrond(cx, move || toegang(&m)).await;
             let _ = this.update(cx, |this, cx| match mag {
                 Ok(()) => cx.emit(OpenenEvent::Gekozen(map)),
                 Err(fout) => {
@@ -239,8 +238,7 @@ impl Openen {
             let Some(ouder) = ouder.await else { return };
             let map = ouder.join(&naam);
             let m = map.clone();
-            let uitkomst = cx.background_executor().spawn(async move { veilig(|| maak_project(&m)) }).await;
-            let uitkomst = uitkomst.unwrap_or_else(|| Err(mislukt()));
+            let uitkomst = op_achtergrond(cx, move || maak_project(&m)).await;
             let _ = this.update(cx, |this, cx| match uitkomst {
                 Ok(()) => cx.emit(OpenenEvent::Gekozen(map)),
                 Err(fout) => {
@@ -265,8 +263,7 @@ impl Openen {
                 cx.notify();
             });
             let (w, m) = (wat.clone(), map.clone());
-            let uitkomst = cx.background_executor().spawn(async move { veilig(|| kloon_in(&w, &m, adres)) }).await;
-            let uitkomst = uitkomst.unwrap_or_else(|| Err(mislukt()));
+            let uitkomst = op_achtergrond(cx, move || kloon_in(&w, &m, adres)).await;
             let _ = this.update(cx, |this, cx| {
                 match uitkomst {
                     Ok(()) => {
@@ -299,55 +296,44 @@ impl Openen {
             Some(Some(fout)) => fout.clone(),
             None => gewoon,
         };
-        let (titel, onder) = match regel {
-            Regel::AndereMap => ("open".to_string(), None),
-            Regel::Github => ("clone repository".to_string(), None),
-            Regel::Map(map) => (naam(map), Some(onder(&map.display().to_string(), tilde(map)))),
-            Regel::Repo(repo) => (repo_naam(repo).to_string(), Some(onder(repo, repo.clone()))),
-            Regel::Adres(adres) => (adres.naam.clone(), Some(onder(&adres.url, logboek::schoon(&adres.url)))),
-        };
-        let icoon = match regel {
-            Regel::AndereMap => Some(bestandsicoon::map(false, th)),
-            Regel::Github => Some(bestandsicoon::git(th)),
-            Regel::Map(_) | Regel::Repo(_) | Regel::Adres(_) => None,
-        };
         let gekozen = index == self.gekozen;
-        let voor_lezer = |d: Stateful<Div>, naam: String| {
-            d.role(Role::ListBoxOption).aria_label(naam).aria_selected(gekozen).aria_position_in_set(index + 1).aria_size_of_set(aantal)
-        };
-        let actief = matches!(regel, Regel::Github) && self.stand == Stand::Github;
-        if let Some(icoon) = icoon {
-            return voor_lezer(div().id(("regel", index)), titel.clone())
-                .flex()
-                .items_center()
-                .gap(px(t::GAP))
-                .h(px(t::H_RIJ))
-                .pl(px(t::PAD - t::STREEP))
-                .pr(px(t::PAD))
-                .border_l(px(t::STREEP))
-                .border_color(transparent_black())
-                .when(gekozen || actief, |d| d.font_weight(FontWeight::BOLD))
-                .when(gekozen, |d| d.bg(rgb(th.sel)).border_color(rgb(th.accent)))
-                .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
-                .child(icoon)
-                .child(titel)
-                .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)))
-                .into_any_element();
-        }
-        voor_lezer(div().id(("regel", index)), onder.iter().fold(titel.clone(), |naam, onder| format!("{naam}, {onder}")))
+        let rij = div()
+            .id(("regel", index))
+            .role(Role::ListBoxOption)
+            .aria_selected(gekozen)
+            .aria_position_in_set(index + 1)
+            .aria_size_of_set(aantal)
             .flex()
-            .flex_col()
-            .justify_center()
-            .h(px(if onder.is_some() { H_REGEL } else { t::H_RIJ }))
             .pl(px(t::PAD - t::STREEP))
             .pr(px(t::PAD))
             .border_l(px(t::STREEP))
             .border_color(transparent_black())
             .when(gekozen, |d| d.bg(rgb(th.sel)).border_color(rgb(th.accent)))
             .when(!gekozen, |d| d.hover(|d| d.bg(rgb(th.sel))))
+            .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)));
+        let vast = |rij: Stateful<Div>, icoon: AnyElement, titel: &'static str, actief: bool| {
+            rij.aria_label(titel)
+                .items_center()
+                .gap(px(t::GAP))
+                .h(px(t::H_RIJ))
+                .when(gekozen || actief, |d| d.font_weight(FontWeight::BOLD))
+                .child(icoon)
+                .child(titel)
+                .into_any_element()
+        };
+        let (titel, onder) = match regel {
+            Regel::AndereMap => return vast(rij, bestandsicoon::map(false, th), "open", false),
+            Regel::Github => return vast(rij, bestandsicoon::git(th), "clone repository", self.stand == Stand::Github),
+            Regel::Map(map) => (naam(map), onder(&map.display().to_string(), tilde(map))),
+            Regel::Repo(repo) => (repo_naam(repo).to_string(), onder(repo, repo.clone())),
+            Regel::Adres(adres) => (adres.naam.clone(), onder(&adres.url, logboek::schoon(&adres.url))),
+        };
+        rij.aria_label(format!("{titel}, {onder}"))
+            .flex_col()
+            .justify_center()
+            .h(px(H_REGEL))
             .child(div().truncate().when(gekozen, |d| d.font_weight(FontWeight::BOLD)).child(titel))
-            .children(onder.map(|onder| div().truncate().text_size(px(11.0)).text_color(rgb(th.mute)).child(onder)))
-            .on_click(cx.listener(move |this, _, window, cx| this.kies(index, window, cx)))
+            .child(div().truncate().text_size(px(11.0)).text_color(rgb(th.mute)).child(onder))
             .into_any_element()
     }
 
@@ -477,6 +463,11 @@ fn mislukt() -> String {
     t("mislukt", "failed").into()
 }
 
+async fn op_achtergrond(cx: &AsyncApp, werk: impl FnOnce() -> Result<(), String> + Send + 'static) -> Result<(), String> {
+    let uitkomst = cx.background_executor().spawn(async move { veilig(werk) }).await;
+    uitkomst.unwrap_or_else(|| Err(mislukt()))
+}
+
 fn recent_pad() -> PathBuf {
     crate::gegevens().join("recent.json")
 }
@@ -527,17 +518,10 @@ fn kloon_in(wat: &str, map: &Path, adres: bool) -> Result<(), String> {
     if programma::vind("git").is_none() {
         return Err(t("git ontbreekt", "git is missing").into());
     }
-    let mut commando = match adres {
-        true => {
-            let mut git = programma::git();
-            git.args(["clone", "-q", "--", wat]).env("GIT_ALLOW_PROTOCOL", "https:ssh");
-            git
-        }
-        false => {
-            let mut gh = gh();
-            gh.args(["repo", "clone", wat]);
-            gh
-        }
+    let mut commando = if adres { programma::git() } else { gh() };
+    match adres {
+        true => commando.args(["clone", "-q", "--", wat]).env("GIT_ALLOW_PROTOCOL", "https:ssh"),
+        false => commando.args(["repo", "clone", wat]),
     };
     voer_uit(met_grens(&mut commando).arg(map), "klonen")
 }
@@ -598,7 +582,7 @@ fn wat_misging(tekst: &str) -> String {
     } else {
         let laatste = tekst.lines().map(str::trim).rfind(|regel| !regel.is_empty()).unwrap_or_default();
         let laatste = laatste.trim_start_matches("fatal: ").trim_start_matches("error: ");
-        return if laatste.is_empty() { t("mislukt", "failed").into() } else { logboek::schoon(laatste) };
+        return if laatste.is_empty() { mislukt() } else { logboek::schoon(laatste) };
     };
     zin.into()
 }
@@ -850,9 +834,7 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn klonen_en_maken_zeggen_wat_er_misging() {
-        let map = std::env::temp_dir().join(format!("jera-openen-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&map);
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("openen");
         maak_project(&map.join("nieuw")).unwrap();
         assert!(map.join("nieuw/.git").is_dir());
         assert_eq!(maak_project(&map.join("nieuw")).unwrap_err(), "bestaat al");

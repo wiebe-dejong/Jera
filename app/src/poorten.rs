@@ -145,26 +145,115 @@ impl Omgeving {
     }
 }
 
-fn herkomst(
-    pid: u32,
-    ouders: &HashMap<u32, u32>,
-    stam: &HashMap<u32, String>,
-    omgeving: &HashMap<u32, Omgeving>,
-    commandos: &HashMap<u32, String>,
-    sessies: &HashMap<String, (u32, String)>,
-) -> Option<String> {
-    for p in boven(pid, ouders) {
-        if commandos.get(&p).is_some_and(|c| is_app(c)) {
-            return None;
+#[derive(Default)]
+struct Boom {
+    ouders: HashMap<u32, u32>,
+    stam: HashMap<u32, String>,
+    sessies: HashMap<String, (u32, String)>,
+    mappen: HashMap<String, PathBuf>,
+    omgeving: HashMap<u32, Omgeving>,
+    commandos: HashMap<u32, String>,
+}
+
+impl Boom {
+    fn neem_claude_op(&mut self) -> HashSet<u32> {
+        for json in claude::sessies() {
+            let Some(pid) = json["pid"].as_u64().map(|pid| pid as u32) else { continue };
+            let (Some(ouder), Some(id)) = (self.ouders.get(&pid), json["sessionId"].as_str()) else { continue };
+            self.stam.insert(pid, id.to_string());
+            if let Some(cwd) = json["cwd"].as_str() {
+                self.mappen.insert(id.to_string(), PathBuf::from(cwd));
+            }
+            self.sessies.insert(id.to_string(), (*ouder, json["name"].as_str().unwrap_or_default().to_string()));
         }
-        if let Some(id) = stam.get(&p) {
-            return Some(id.clone());
-        }
-        if let Some(omgeving) = omgeving.get(&p) {
-            return omgeving.sessie(sessies, ouders);
+        self.stam.keys().copied().collect()
+    }
+
+    fn neem_terminals_op(&mut self, terminals: &[Terminal]) {
+        for terminal in terminals {
+            self.stam.insert(terminal.shell, terminal.kenmerk.clone());
+            for id in std::iter::once(&terminal.kenmerk).chain(&terminal.gesprek) {
+                self.sessies.insert(id.clone(), (terminal.shell, String::new()));
+                self.mappen.insert(id.clone(), terminal.map.clone());
+            }
         }
     }
-    None
+
+    fn lees_argumenten(&mut self, pids: impl Iterator<Item = u32>) {
+        let rij: HashSet<u32> = pids.flat_map(|pid| boven(pid, &self.ouders)).collect();
+        for pid in rij {
+            let Some(argumenten) = argumenten(pid) else { continue };
+            self.commandos.insert(pid, argumenten.commando);
+            if let Some(omgeving) = argumenten.omgeving {
+                self.omgeving.insert(pid, omgeving);
+            }
+        }
+    }
+
+    fn herkomst(&self, pid: u32) -> Option<String> {
+        for p in boven(pid, &self.ouders) {
+            if self.commandos.get(&p).is_some_and(|c| is_app(c)) {
+                return None;
+            }
+            if let Some(id) = self.stam.get(&p) {
+                return Some(id.clone());
+            }
+            if let Some(omgeving) = self.omgeving.get(&p) {
+                return omgeving.sessie(&self.sessies, &self.ouders);
+            }
+        }
+        None
+    }
+
+    fn draait_uit(&self, pid: u32, mappen: &[&str]) -> bool {
+        boven(pid, &self.ouders).take(2).any(|p| self.commandos.get(&p).is_some_and(|c| mappen.iter().any(|map| c.starts_with(map))))
+    }
+
+    fn zonder_mac(&self, luistert: Vec<(u32, u16)>, docker: &Containers) -> Vec<(u32, u16)> {
+        let apps = crate::thuis().join("Applications/");
+        let mac = ["/Applications/", "/System/", "/usr/libexec/", "/usr/sbin/", &apps.to_string_lossy()];
+        let telt = |(pid, nummer): &(u32, u16)| {
+            docker.contains_key(nummer) || self.herkomst(*pid).is_some() || !self.draait_uit(*pid, &mac)
+        };
+        luistert.into_iter().filter(telt).collect()
+    }
+
+    fn poort(&self, pid: u32, nummer: u16, docker: &Containers) -> Option<Poort> {
+        let proces = Proces::van(pid)?;
+        Some(match docker.get(&nummer) {
+            Some((naam, map)) => {
+                Poort { nummer, proces, commando: naam.clone(), map: map.clone(), sessie: None, container: Some(naam.clone()) }
+            }
+            None => Poort {
+                nummer,
+                proces,
+                commando: self.commandos.get(&pid).map(|c| kort(c)).unwrap_or_default(),
+                map: werkmap(pid).unwrap_or_default(),
+                sessie: self.herkomst(pid),
+                container: None,
+            },
+        })
+    }
+
+    fn zoek_mappen<'a>(&mut self, sessies: impl Iterator<Item = &'a String>) {
+        let mut gelezen = slot(&MAPPEN);
+        for id in sessies {
+            if self.mappen.contains_key(id) {
+                continue;
+            }
+            let map = match gelezen.iter().find(|(i, _)| i == id) {
+                Some((_, map)) => map.clone(),
+                None => {
+                    let map = map_in(id).or_else(|| claude::map_van(id));
+                    gelezen.push((id.clone(), map.clone()));
+                    map
+                }
+            };
+            if let Some(map) = map {
+                self.mappen.insert(id.clone(), map);
+            }
+        }
+    }
 }
 
 fn is_app(commando: &str) -> bool {
@@ -182,37 +271,9 @@ fn zonder_werkers(luistert: Vec<(u32, u16)>, ouders: &HashMap<u32, u32>) -> Vec<
     luistert.into_iter().filter(|(pid, nummer)| !boven(*pid, ouders).skip(1).any(|p| alle.contains(&(p, *nummer)))).collect()
 }
 
-pub fn lees(terminals: &[Terminal]) -> Stand {
-    let processen = processen();
-    let ouders: HashMap<u32, u32> = processen.iter().map(|p| (p.pid, p.ouder)).collect();
-    let mut stam = HashMap::new();
-    let mut sessiemappen = HashMap::new();
-    let mut sessies: HashMap<String, (u32, String)> = claude::sessies()
-        .into_iter()
-        .filter_map(|json| {
-            let pid = json["pid"].as_u64()? as u32;
-            let ouder = *ouders.get(&pid)?;
-            let id = json["sessionId"].as_str()?.to_string();
-            stam.insert(pid, id.clone());
-            if let Some(cwd) = json["cwd"].as_str() {
-                sessiemappen.insert(id.clone(), PathBuf::from(cwd));
-            }
-            Some((id, (ouder, json["name"].as_str().unwrap_or_default().to_string())))
-        })
-        .collect();
-    let claude_pids: HashSet<u32> = stam.keys().copied().collect();
-    for terminal in terminals {
-        stam.insert(terminal.shell, terminal.kenmerk.clone());
-        for id in std::iter::once(&terminal.kenmerk).chain(&terminal.gesprek) {
-            sessies.insert(id.clone(), (terminal.shell, String::new()));
-            sessiemappen.insert(id.clone(), terminal.map.clone());
-        }
-    }
-
-    let browsers: Vec<(String, Proces)> = std::fs::read_dir(browsermap())
-        .into_iter()
-        .flatten()
-        .flatten()
+fn lees_browsers() -> Vec<(String, Proces)> {
+    let bestanden = std::fs::read_dir(browsermap()).into_iter().flatten().flatten();
+    let mut browsers: Vec<_> = bestanden
         .filter_map(|bestand| {
             let pad = bestand.path();
             if pad.extension()? != "pid" {
@@ -223,82 +284,33 @@ pub fn lees(terminals: &[Terminal]) -> Stand {
             Some((pad.file_stem()?.to_string_lossy().into_owned(), proces))
         })
         .collect();
+    browsers.sort_by(|a, b| a.0.cmp(&b.0));
+    browsers
+}
+
+pub fn lees(terminals: &[Terminal]) -> Stand {
+    let processen = processen();
+    let mut boom = Boom { ouders: processen.iter().map(|p| (p.pid, p.ouder)).collect(), ..Boom::default() };
+    let claude_pids = boom.neem_claude_op();
+    boom.neem_terminals_op(terminals);
+
+    let browsers = lees_browsers();
     let browser_pids: HashSet<u32> = browsers.iter().map(|(_, proces)| proces.pid).collect();
+    let mut luistert = luisteraars(&processen);
+    luistert.retain(|(pid, _)| !claude_pids.contains(pid) && !boven(*pid, &boom.ouders).any(|p| browser_pids.contains(&p)));
+    boom.lees_argumenten(luistert.iter().map(|(pid, _)| *pid).chain(browser_pids));
 
-    let luistert: Vec<(u32, u16)> = luisteraars(&processen)
-        .into_iter()
-        .filter(|(pid, _)| !claude_pids.contains(pid))
-        .filter(|(pid, _)| !boven(*pid, &ouders).any(|p| browser_pids.contains(&p)))
-        .collect();
+    luistert.retain(|(pid, _)| !boom.commandos.get(pid).is_some_and(|c| is_programma(c)));
+    let luistert = zonder_werkers(luistert, &boom.ouders);
+    let docker = containers(luistert.iter().copied().filter(|(pid, _)| boom.draait_uit(*pid, &[DOCKER_APP])).collect());
+    let luistert = boom.zonder_mac(luistert, &docker);
 
-    let mut rij: Vec<u32> = luistert.iter().map(|(pid, _)| *pid).chain(browser_pids.iter().copied()).collect();
-    rij.extend(rij.clone().iter().flat_map(|pid| boven(*pid, &ouders).skip(1)));
-    rij.sort();
-    rij.dedup();
-    let (mut omgeving, mut commandos) = (HashMap::new(), HashMap::new());
-    for pid in rij {
-        let Some(argumenten) = argumenten(pid) else { continue };
-        commandos.insert(pid, argumenten.commando);
-        if let Some(uit) = argumenten.omgeving {
-            omgeving.insert(pid, uit);
-        }
-    }
-    let van = |pid: u32| herkomst(pid, &ouders, &stam, &omgeving, &commandos, &sessies);
-
-    let luistert: Vec<(u32, u16)> =
-        luistert.into_iter().filter(|(pid, _)| !commandos.get(pid).is_some_and(|c| is_programma(c))).collect();
-    let luistert = zonder_werkers(luistert, &ouders);
-
-    let apps = crate::thuis().join("Applications/");
-    let mac = ["/Applications/", "/System/", "/usr/libexec/", "/usr/sbin/", &apps.to_string_lossy()].map(String::from);
-    let draait_uit = |pid: u32, mappen: &[String]| {
-        boven(pid, &ouders).take(2).any(|p| commandos.get(&p).is_some_and(|c| mappen.iter().any(|m| c.starts_with(m.as_str()))))
-    };
-    let van_docker: Vec<(u32, u16)> = luistert.iter().copied().filter(|(pid, _)| draait_uit(*pid, &[DOCKER_APP.to_string()])).collect();
-    let docker = containers(van_docker);
-    let luistert: Vec<(u32, u16)> =
-        luistert.into_iter().filter(|(pid, nummer)| docker.contains_key(nummer) || van(*pid).is_some() || !draait_uit(*pid, &mac)).collect();
-
-    let mut poorten: Vec<Poort> = luistert
-        .into_iter()
-        .filter_map(|(pid, nummer)| {
-            let proces = Proces::van(pid)?;
-            Some(match docker.get(&nummer) {
-                Some((naam, map)) => {
-                    Poort { nummer, proces, commando: naam.clone(), map: map.clone(), sessie: None, container: Some(naam.clone()) }
-                }
-                None => Poort {
-                    nummer,
-                    proces,
-                    commando: commandos.get(&pid).map(|c| kort(c)).unwrap_or_default(),
-                    map: werkmap(pid).unwrap_or_default(),
-                    sessie: van(pid),
-                    container: None,
-                },
-            })
-        })
-        .collect();
+    let mut poorten: Vec<Poort> = luistert.into_iter().filter_map(|(pid, nummer)| boom.poort(pid, nummer, &docker)).collect();
     poorten.sort_by_key(|p| p.nummer);
-    let mut browsers: Vec<Browser> =
-        browsers.into_iter().map(|(naam, proces)| Browser { naam, proces, sessie: van(proces.pid) }).collect();
-    browsers.sort_by(|a, b| a.naam.cmp(&b.naam));
-
-    let mut gelezen = slot(&MAPPEN);
-    let wezen = poorten.iter().map(|p| &p.sessie).chain(browsers.iter().map(|b| &b.sessie)).flatten();
-    for id in wezen.filter(|id| !sessiemappen.contains_key(*id)).cloned().collect::<Vec<_>>() {
-        let map = match gelezen.iter().find(|(i, _)| *i == id) {
-            Some((_, map)) => map.clone(),
-            None => {
-                let map = map_in(&id).or_else(|| claude::map_van(&id));
-                gelezen.push((id.clone(), map.clone()));
-                map
-            }
-        };
-        if let Some(map) = map {
-            sessiemappen.insert(id, map);
-        }
-    }
-    Stand { poorten, browsers, sessies, mappen: sessiemappen }
+    let browsers: Vec<Browser> =
+        browsers.into_iter().map(|(naam, proces)| Browser { naam, proces, sessie: boom.herkomst(proces.pid) }).collect();
+    boom.zoek_mappen(poorten.iter().map(|p| &p.sessie).chain(browsers.iter().map(|b| &b.sessie)).flatten());
+    Stand { poorten, browsers, sessies: boom.sessies, mappen: boom.mappen }
 }
 
 const DOCKER_APP: &str = "/Applications/Docker.app/";
@@ -346,10 +358,8 @@ fn containers(poorten: Vec<(u32, u16)>) -> Containers {
 
 fn docker() -> Containers {
     let opmaak = "{{.Names}}\t{{.Label \"com.docker.compose.project.working_dir\"}}\t{{.Ports}}";
-    let mut commando = docker_programma();
-    commando.args(["ps", "--format", opmaak]);
     let mut uit = Containers::new();
-    let regels = uitvoer(commando, DOCKER_WACHT).unwrap_or_default();
+    let regels = uitvoer(docker_programma().args(["ps", "--format", opmaak]), DOCKER_WACHT).unwrap_or_default();
     for regel in regels.lines() {
         let mut delen = regel.split('\t');
         let (Some(naam), Some(map), Some(poorten)) = (delen.next(), delen.next(), delen.next()) else { continue };
@@ -468,29 +478,23 @@ fn werkmap(pid: u32) -> Option<PathBuf> {
 pub fn kort(commando: &str) -> String {
     const TOLKEN: [&str; 8] = ["node", "python", "python3", "Python", "bun", "deno", "ruby", "uv"];
     let mut delen: Vec<&str> = commando.split_whitespace().collect();
+    let naam = |d: &str| Path::new(d).file_name().map_or_else(|| d.to_string(), |n| n.to_string_lossy().into_owned());
     let tolk = |d: &str| {
-        let naam = Path::new(d).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let naam = naam(d);
         TOLKEN.iter().any(|t| naam == *t || naam.starts_with(&format!("{t}3.")) || naam.starts_with(&format!("{t}@")))
     };
     if delen.len() > 1 && tolk(delen[0]) {
         delen.remove(0);
-        if delen.first() == Some(&"-m") || delen.first() == Some(&"run") {
+        if matches!(delen[0], "-m" | "run") {
             delen.remove(0);
         }
     }
-    delen
-        .iter()
-        .enumerate()
-        .map(|(i, d)| match i {
-            0 => Path::new(d).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| d.to_string()),
-            _ => d.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let Some((programma, rest)) = delen.split_first() else { return String::new() };
+    [&[naam(programma).as_str()], rest].concat().join(" ")
 }
 
-fn uitvoer(mut commando: Command, wacht: Duration) -> Option<String> {
-    proces::uitvoer(&mut commando, wacht).ok().filter(|(status, _)| status.success()).map(|(_, tekst)| tekst)
+fn uitvoer(commando: &mut Command, wacht: Duration) -> Option<String> {
+    proces::uitvoer(commando, wacht).ok().filter(|(status, _)| status.success()).map(|(_, tekst)| tekst)
 }
 
 pub fn stop(proces: Proces, hard: bool) -> io::Result<()> {
@@ -505,9 +509,7 @@ pub fn stop(proces: Proces, hard: bool) -> io::Result<()> {
 }
 
 pub fn stop_container(naam: &str) -> bool {
-    let mut commando = docker_programma();
-    commando.args(["stop", naam]);
-    uitvoer(commando, Duration::from_secs(30)).is_some()
+    uitvoer(docker_programma().args(["stop", naam]), Duration::from_secs(30)).is_some()
 }
 
 pub fn open(nummer: u16) {
@@ -526,10 +528,7 @@ fn agent_browser(naam: &str) -> Option<Command> {
 }
 
 pub fn sluit(browser: &Browser) {
-    let gesloten = agent_browser(&browser.naam).and_then(|mut commando| {
-        commando.arg("close");
-        uitvoer(commando, BROWSER_WACHT)
-    });
+    let gesloten = agent_browser(&browser.naam).and_then(|mut commando| uitvoer(commando.arg("close"), BROWSER_WACHT));
     if gesloten.is_none() {
         if let Err(fout) = stop(browser.proces, false) {
             logboek::noteer("poorten", &format!("agent-browser sluiten: {fout}"));
@@ -541,9 +540,7 @@ const B_PLAATJE: u32 = 720;
 
 pub fn plaatje(naam: &str) -> Option<image::RgbaImage> {
     let pad = std::env::temp_dir().join(format!("jera-plaatje-{naam}.png"));
-    let mut commando = agent_browser(naam)?;
-    commando.arg("screenshot").arg(&pad);
-    let bytes = uitvoer(commando, BROWSER_WACHT).and_then(|_| std::fs::read(&pad).ok());
+    let bytes = uitvoer(agent_browser(naam)?.arg("screenshot").arg(&pad), BROWSER_WACHT).and_then(|_| std::fs::read(&pad).ok());
     let _ = std::fs::remove_file(&pad);
     let beeld = image::load_from_memory_with_format(&bytes?, image::ImageFormat::Png).ok()?;
     let beeld = match beeld.width() > B_PLAATJE {
@@ -574,26 +571,18 @@ mod tests {
     const ANDERE: u32 = 70;
     const WEG: u32 = 71;
 
-    struct Proef {
-        ouders: HashMap<u32, u32>,
-        stam: HashMap<u32, String>,
-        sessies: HashMap<String, (u32, String)>,
-        omgeving: HashMap<u32, Omgeving>,
-        commandos: HashMap<u32, String>,
-    }
-
-    fn proef() -> Proef {
+    fn proef() -> Boom {
         let sessie = |id: &str, shell| (id.to_string(), (shell, String::new()));
-        Proef {
+        Boom {
             ouders: HashMap::from([(50, 1), (ANDERE, 1), (100, 50), (101, 100), (200, 50), (201, 200)]),
             stam: HashMap::from([(100, "k1".into()), (200, "k2".into()), (201, "claude-2".into())]),
             sessies: HashMap::from([sessie("k1", 100), sessie("codex-1", 100), sessie("k2", 200), sessie("claude-2", 200)]),
-            omgeving: HashMap::new(),
             commandos: HashMap::from([(50, "/Applications/Jera.app/Contents/MacOS/Jera".into())]),
+            ..Boom::default()
         }
     }
 
-    impl Proef {
+    impl Boom {
         fn met(mut self, pid: u32, ouder: u32, variabelen: &str) -> Self {
             self.ouders.insert(pid, ouder);
             if let Some(omgeving) = Omgeving::uit(format!("PATH=/bin {variabelen} HOME=/x").split(' ')) {
@@ -601,55 +590,51 @@ mod tests {
             }
             self
         }
-
-        fn van(&self, pid: u32) -> Option<String> {
-            herkomst(pid, &self.ouders, &self.stam, &self.omgeving, &self.commandos, &self.sessies)
-        }
     }
 
     #[test]
     fn losgekomen_proces_houdt_zijn_sessie() {
         for gesprek in ["CODEX_SESSION_ID=x", "OPENCODE_SESSION_ID=x", "ANTIGRAVITY_CONVERSATION_ID=x", "CLAUDE_CODE_SESSION_ID=x", ""] {
-            assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE=k1 {gesprek}")).van(300).as_deref(), Some("k1"), "{gesprek}");
+            assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE=k1 {gesprek}")).herkomst(300).as_deref(), Some("k1"), "{gesprek}");
         }
     }
 
     #[test]
     fn twee_sessies_in_dezelfde_map() {
         let p = proef().met(300, 1, "JERA_SESSIE=k1").met(301, 1, "JERA_SESSIE=k2 CLAUDE_CODE_SESSION_ID=claude-2");
-        assert_eq!((p.van(300).as_deref(), p.van(301).as_deref()), (Some("k1"), Some("k2")));
+        assert_eq!((p.herkomst(300).as_deref(), p.herkomst(301).as_deref()), (Some("k1"), Some("k2")));
     }
 
     #[test]
     fn gewiste_omgeving_telt_de_ouder() {
         let p = proef().met(300, 1, "JERA_SESSIE=k1").met(301, 300, "");
-        assert_eq!(p.van(301).as_deref(), Some("k1"));
-        assert_eq!(proef().met(300, 101, "").van(300).as_deref(), Some("k1"));
-        assert_eq!(proef().met(300, 201, "").van(300).as_deref(), Some("claude-2"));
-        assert_eq!(proef().met(300, 1, "").van(300), None);
+        assert_eq!(p.herkomst(301).as_deref(), Some("k1"));
+        assert_eq!(proef().met(300, 101, "").herkomst(300).as_deref(), Some("k1"));
+        assert_eq!(proef().met(300, 201, "").herkomst(300).as_deref(), Some("claude-2"));
+        assert_eq!(proef().met(300, 1, "").herkomst(300), None);
     }
 
     #[test]
     fn na_een_herstart_van_jera() {
-        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x CLAUDE_CODE_SESSION_ID=claude-2")).van(300).as_deref(), Some("claude-2"));
-        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x CODEX_SESSION_ID=codex-1")).van(300).as_deref(), Some("codex-1"));
-        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x")).van(300), Some(format!("{WEG}-0:/x")));
-        assert_eq!(proef().met(300, 1, "CLAUDE_CODE_SESSION_ID=oud").van(300).as_deref(), Some("oud"));
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x CLAUDE_CODE_SESSION_ID=claude-2")).herkomst(300).as_deref(), Some("claude-2"));
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x CODEX_SESSION_ID=codex-1")).herkomst(300).as_deref(), Some("codex-1"));
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={WEG}-0:/x")).herkomst(300), Some(format!("{WEG}-0:/x")));
+        assert_eq!(proef().met(300, 1, "CLAUDE_CODE_SESSION_ID=oud").herkomst(300).as_deref(), Some("oud"));
     }
 
     #[test]
     fn van_buiten_deze_jera_is_niet_gestopt() {
-        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={ANDERE}-0:/x CLAUDE_CODE_SESSION_ID=oud")).van(300), None);
-        assert_eq!(proef().met(300, 1, "CODEX_SESSION_ID=elders").van(300), None);
+        assert_eq!(proef().met(300, 1, &format!("JERA_SESSIE={ANDERE}-0:/x CLAUDE_CODE_SESSION_ID=oud")).herkomst(300), None);
+        assert_eq!(proef().met(300, 1, "CODEX_SESSION_ID=elders").herkomst(300), None);
     }
 
     #[test]
     fn app_is_geen_server_van_een_sessie_python_wel() {
         let mut p = proef().met(300, 1, "JERA_SESSIE=k1");
         p.commandos.insert(300, "/Applications/Raycast.app/Contents/MacOS/Raycast".into());
-        assert_eq!(p.van(300), None);
+        assert_eq!(p.herkomst(300), None);
         p.commandos.insert(300, "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python -m http.server".into());
-        assert_eq!(p.van(300).as_deref(), Some("k1"));
+        assert_eq!(p.herkomst(300).as_deref(), Some("k1"));
     }
 
     #[test]
@@ -722,13 +707,13 @@ mod tests {
         let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let nummer = server.local_addr().unwrap().port();
         assert!(luisteraars(&processen()).contains(&(ik, nummer)));
-        let mut lsof = Command::new("/usr/sbin/lsof");
-        lsof.args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p", &ik.to_string()]);
-        assert!(uitvoer(lsof, Duration::from_secs(20)).unwrap().contains(&format!(":{nummer}\n")));
+        let vraag = |programma: &str, args: &[&str]| {
+            uitvoer(Command::new(programma).args(args).args(["-p", &ik.to_string()]), Duration::from_secs(20)).unwrap()
+        };
+        let lsof = vraag("/usr/sbin/lsof", &["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn"]);
+        assert!(lsof.contains(&format!(":{nummer}\n")));
 
-        let mut ps = Command::new("/bin/ps");
-        ps.args(["-ww", "-o", "ppid=,command=", "-p", &ik.to_string()]);
-        let ps = uitvoer(ps, Duration::from_secs(20)).unwrap();
+        let ps = vraag("/bin/ps", &["-ww", "-o", "ppid=,command="]);
         let (vader, commando) = ps.trim().split_once(' ').unwrap();
         let ouder = |pid| pidinfo::<KortInfo>(pid, PROC_PIDT_SHORTBSDINFO).map(|info| info.ouder);
         assert_eq!(ouder(ik), vader.parse().ok());
@@ -751,12 +736,10 @@ mod tests {
 
     #[test]
     fn programma_dat_niet_antwoordt_houdt_niets_op() {
-        let mut traag = Command::new("/bin/sleep");
-        traag.arg("30");
         let begin = Instant::now();
-        assert_eq!(uitvoer(traag, Duration::from_millis(200)), None);
+        assert_eq!(uitvoer(Command::new("/bin/sleep").arg("30"), Duration::from_millis(200)), None);
         assert!(begin.elapsed() < Duration::from_secs(5));
-        assert_eq!(uitvoer(Command::new("/niet/gevonden"), Duration::from_secs(1)), None);
+        assert_eq!(uitvoer(&mut Command::new("/niet/gevonden"), Duration::from_secs(1)), None);
     }
 
     #[test]

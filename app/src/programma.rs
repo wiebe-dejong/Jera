@@ -21,14 +21,12 @@ static PATH: RwLock<Option<String>> = RwLock::new(None);
 pub fn shell() -> &'static Path {
     static SHELL: OnceLock<PathBuf> = OnceLock::new();
     SHELL.get_or_init(|| {
-        let account = || {
-            unsafe {
-                let wie = libc::getpwuid(libc::getuid());
-                if wie.is_null() || (*wie).pw_shell.is_null() {
-                    return None;
-                }
-                Some(PathBuf::from(OsStr::from_bytes(CStr::from_ptr((*wie).pw_shell).to_bytes())))
+        let account = || unsafe {
+            let wie = libc::getpwuid(libc::getuid());
+            if wie.is_null() || (*wie).pw_shell.is_null() {
+                return None;
             }
+            Some(PathBuf::from(OsStr::from_bytes(CStr::from_ptr((*wie).pw_shell).to_bytes())))
         };
         std::env::var_os("SHELL")
             .map(PathBuf::from)
@@ -114,22 +112,16 @@ pub fn vind(naam: &str) -> Option<PathBuf> {
     if naam == "git" && crate::thuis().join(".proef/zonder-git").exists() {
         return None;
     }
-    if naam == "git" {
-        return git_pad();
-    }
     let eigen = match naam {
+        "git" => GIT_APPLE.map(PathBuf::from).to_vec(),
         "claude" => vec![crate::thuis().join(".local/bin/claude"), crate::thuis().join(".claude/local/claude")],
         _ => Vec::new(),
     };
-    path().split(':').map(|map| Path::new(map).join(naam)).chain(eigen).find(|pad| uitvoerbaar(pad))
-}
-
-fn git_pad() -> Option<PathBuf> {
     path()
         .split(':')
-        .filter(|map| *map != "/usr/bin")
-        .map(|map| Path::new(map).join("git"))
-        .chain(GIT_APPLE.map(PathBuf::from))
+        .filter(|map| naam != "git" || *map != "/usr/bin")
+        .map(|map| Path::new(map).join(naam))
+        .chain(eigen)
         .find(|pad| uitvoerbaar(pad))
 }
 
@@ -157,8 +149,7 @@ mod tests {
 
     #[test]
     fn path_ondanks_een_achtergrondtaak() {
-        let map = std::env::temp_dir().join(format!("jera-path-{}", std::process::id()));
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("path");
         let shell = map.join("shell");
         std::fs::write(&shell, "#!/bin/sh\nsleep 60 &\nexport PATH=/x/eigen:/usr/bin\neval \"$2\"\n").unwrap();
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();

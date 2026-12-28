@@ -9,6 +9,7 @@ use std::{
 
 use gpui_kit::*;
 
+use crate::instellingen::keuze as regel;
 use crate::opslag::slot;
 use crate::status::Status;
 use crate::taal::t;
@@ -51,22 +52,15 @@ pub fn init(menu: fn(&mut App), cx: &mut App) {
 }
 
 pub fn menu() -> MenuItem {
-    let regel = |naam: &str, action: Box<dyn Action>, checked| MenuItem::Action {
-        name: naam.to_string().into(),
-        action,
-        os_action: None,
-        checked,
-        disabled: false,
-    };
     let nu = keuze();
     let mut regels = vec![
-        regel(t("Uit", "Off"), Box::new(MeldingenUit), nu == Keuze::Uit),
-        regel(t("Als een sessie wacht", "When a session waits"), Box::new(MeldingenWachten), nu == Keuze::Wachten),
-        regel(t("Ook als een sessie klaar is", "Also when a session finishes"), Box::new(MeldingenOokKlaar), nu == Keuze::OokKlaar),
+        regel(t("Uit", "Off"), MeldingenUit, nu == Keuze::Uit),
+        regel(t("Als een sessie wacht", "When a session waits"), MeldingenWachten, nu == Keuze::Wachten),
+        regel(t("Ook als een sessie klaar is", "Also when a session finishes"), MeldingenOokKlaar, nu == Keuze::OokKlaar),
     ];
     if geblokkeerd() && nu != Keuze::Uit {
         regels.push(MenuItem::separator());
-        regels.push(regel(t("macOS blokkeert meldingen…", "macOS blocks notifications…"), Box::new(MeldingenToestaan), false));
+        regels.push(regel(t("macOS blokkeert meldingen…", "macOS blocks notifications…"), MeldingenToestaan, false));
     }
     MenuItem::submenu(Menu::new(t("Meldingen", "Notifications")).items(regels))
 }

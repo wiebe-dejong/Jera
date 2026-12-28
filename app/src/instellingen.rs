@@ -179,7 +179,7 @@ fn kies_taal(engels: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn keuze(naam: &str, action: impl Action, checked: bool) -> MenuItem {
+pub fn keuze(naam: &str, action: impl Action, checked: bool) -> MenuItem {
     MenuItem::Action { name: naam.to_string().into(), action: Box::new(action), os_action: None, checked, disabled: false }
 }
 

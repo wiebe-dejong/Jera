@@ -138,8 +138,7 @@ mod tests {
              insert into session_v2 values ('goed', '/x/mijn map', 'Titel', 5000, null, null), ('sub', '/x', 'Titel', 5000, 'goed', null),
              ('weg', '/x', 'Titel', 5000, null, 1), ('naamloos', '/x', null, 5000, null, null);",
         ];
-        let map = std::env::temp_dir().join(format!("jera-oud-{}", std::process::id()));
-        std::fs::create_dir_all(&map).unwrap();
+        let map = crate::opslag::testmap("oud");
         for ((soort, _, vraag), tabel) in DATABASES.into_iter().zip(tabellen) {
             let db = map.join(format!("{soort:?}.db"));
             assert!(std::process::Command::new("/usr/bin/sqlite3").arg(&db).arg(format!("pragma journal_mode = wal; {tabel}")).status().unwrap().success());

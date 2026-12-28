@@ -23,7 +23,7 @@ pub struct Blad {
 }
 
 pub fn lees(pad: &Path) -> Result<Vec<Blad>, String> {
-    let ext = pad.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let ext = super::ext(pad);
     match ext.as_str() {
         "csv" | "tsv" => lees_csv(pad, &ext),
         _ => lees_werkboek(pad),
@@ -42,11 +42,8 @@ fn lees_csv(pad: &Path, ext: &str) -> Result<Vec<Blad>, String> {
     };
     let mut lezer =
         csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(scheiding).from_reader(tekst.as_bytes());
-    let mut rijen: Vec<Vec<SharedString>> = Vec::new();
-    for rij in lezer.records() {
-        let rij = rij.map_err(|f| fout(&f.to_string()))?;
-        rijen.push(rij.iter().map(cel).collect());
-    }
+    let rijen: Result<Vec<Vec<SharedString>>, _> = lezer.records().map(|rij| Ok(rij?.iter().map(cel).collect())).collect();
+    let mut rijen = rijen.map_err(|f: csv::Error| fout(&f.to_string()))?;
     let kop = (!rijen.is_empty()).then(|| rijen.remove(0));
     Ok(vec![Blad { naam: String::new(), kop, rijen, begin: (0, 0) }])
 }
@@ -161,7 +158,6 @@ impl Gemeten {
         let nummers = breedte((blad.begin.0 + blad.rijen.len()).to_string().len().max(2));
         Self { blad, kop, breedtes, rechts, nummers }
     }
-
 }
 
 fn breedtes(gemeten: &Gemeten, eigen: &HashMap<(String, usize), f32>) -> Vec<f32> {

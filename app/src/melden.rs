@@ -100,37 +100,29 @@ impl Hoofd {
 
     fn regel(&self, index: usize, melding: &Melding, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let kleur = if matches!(melding, Melding::Gestopt(_)) { th.warn } else { th.bad };
-        let (tekst, naast) = match melding {
-            Melding::Gestopt(_) => (t("Jera stopte onverwacht", "Jera quit unexpectedly").to_string(), None),
-            Melding::Kapot(kapot) => (
-                format!("{} {}", kapot.naam, t("is niet te lezen", "can't be read")),
-                kapot.vorige_terug.then(|| t("vorige versie teruggezet", "previous version restored")),
-            ),
-            Melding::Fout(tekst) => (tekst.clone(), None),
-        };
         let knop = |id: &'static str, woord: &'static str| knop(th, (id, index), woord);
-        let geheel = [Some(tekst.as_str()), naast].into_iter().flatten().collect::<Vec<_>>().join(", ");
-        let knoppen: Vec<AnyElement> = match melding {
-            Melding::Gestopt(gestopt) => {
-                let verslag = gestopt.verslag.clone();
+        let (tekst, naast, knoppen) = match melding {
+            Melding::Gestopt(Gestopt { verslag }) => {
                 let rapport = verslag.is_none().then(|| {
                     knop("rapport", t("Rapport van macOS", "macOS report"))
                         .on_click(|_, _, cx| cx.reveal_path(&crash::rapport_van_macos()))
-                        .into_any_element()
                 });
+                let verslag = verslag.clone();
                 let melden = knop("melden", t("Melden", "Report")).on_click(move |_, _, cx| {
                     let verslag = verslag.clone();
                     cx.defer(move |cx| open(verslag, cx));
                 });
-                rapport.into_iter().chain([melden.into_any_element()]).collect()
+                (t("Jera stopte onverwacht", "Jera quit unexpectedly").to_string(), None, rapport.into_iter().chain([melden]).collect())
             }
             Melding::Kapot(kapot) => {
                 let pad = kapot.pad.clone();
                 let toon = knop("toon", t("Toon in Finder", "Show in Finder")).on_click(move |_, _, cx| cx.reveal_path(&pad));
-                vec![toon.into_any_element()]
+                let naast = kapot.vorige_terug.then(|| t("vorige versie teruggezet", "previous version restored"));
+                (format!("{} {}", kapot.naam, t("is niet te lezen", "can't be read")), naast, vec![toon])
             }
-            Melding::Fout(_) => Vec::new(),
+            Melding::Fout(tekst) => (tekst.clone(), None, Vec::new()),
         };
+        let geheel = [Some(tekst.as_str()), naast].into_iter().flatten().collect::<Vec<_>>().join(", ");
         div()
             .id(("melding", index))
             .role(Role::Alert)
@@ -417,15 +409,9 @@ fn maak_tekst(verslag: Option<String>) -> String {
 
 fn versies() -> String {
     let namen = ["claude", "git", "gh", "codex", "agy", "gebo"];
-    let vragen: Vec<_> = namen.map(|naam| (naam, std::thread::spawn(move || versie(naam)))).into_iter().collect();
-    vragen
-        .into_iter()
-        .map(|(naam, vraag)| match vraag.join() {
-            Ok(Some(versie)) => format!("{naam} {versie}"),
-            _ => format!("{naam} -"),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+    let vragen = namen.map(|naam| (naam, std::thread::spawn(move || versie(naam))));
+    let versies = vragen.map(|(naam, vraag)| format!("{naam} {}", vraag.join().ok().flatten().unwrap_or_else(|| "-".into())));
+    versies.join(", ")
 }
 
 fn versie(naam: &str) -> Option<String> {
@@ -577,16 +563,7 @@ pub fn schiet<T: 'static>(naam: &str, window: &mut Window, cx: &mut Context<T>) 
             if this.update(cx, |_, _| ()).is_err() {
                 break;
             }
-            let gedaan = cx.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                if let Ok(beeld) = window.render_to_image() {
-                    let tijdelijk = format!("{pad}.tmp.png");
-                    if beeld.save(&tijdelijk).is_ok() {
-                        let _ = std::fs::rename(&tijdelijk, &pad);
-                    }
-                }
-            });
-            if gedaan.is_err() {
+            if cx.update(|window, cx| crate::testhulp::bewaar_beeld(&pad, window, cx)).is_err() {
                 break;
             }
         }
