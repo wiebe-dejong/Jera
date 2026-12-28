@@ -13,7 +13,7 @@ De graaf toont per branch één lijn, op tijd. `SPEC.md` en `docs/design-system/
 - **Breedte van een teken** (`gitpaneel.rs`, `TEKEN`): een teken in JetBrains Mono is 0,6 px breed per px lettergrootte. De plek en breedte van namen en knoppen rekenen hiermee.
 - **Smalste paneel** (`gitpaneel.rs`, `SMALST`): 230 px, want smaller passen de knoppen van de commit view niet meer.
 - **Klikken naast een punt** (`gitpaneel.rs`, `doel_op`): een klik pakt het dichtstbijzijnde punt binnen 30 px opzij en 20 px boven of onder. Punten op een lijn liggen dichter bij elkaar, dus langs een lijn zit geen gat. Een knop telt alleen als de muis erin staat.
-- **Klik op geparkeerd werk** (`gitpaneel/tekening.rs`, `teken_branch`): staat er alleen geparkeerd werk, dan opent het bolletje het menu en niet de commit view, want er is eerst een checkout nodig.
+- **Klik op geparkeerd werk** (`gitpaneel/tekening.rs`, `Tak::kop`): staat er alleen geparkeerd werk, dan opent het bolletje het menu en niet de commit view, want er is eerst een checkout nodig.
 - **Eén richting scrollen** (`gitpaneel.rs`, `graaf`): alleen de grootste richting telt, anders schuift de graaf opzij terwijl ik naar beneden scrol.
 
 ## Gevolgen

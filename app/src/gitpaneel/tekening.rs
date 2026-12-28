@@ -311,140 +311,190 @@ fn teken_tijd(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, wd: f32, rand: 
     tijden
 }
 
+struct Tak<'a> {
+    i: usize,
+    ind: &'a Indeling,
+    beeld: &'a Beeld,
+    th: &'a Thema,
+    b: &'a Branch,
+    xi: f32,
+    yt: f32,
+    k: u32,
+    bg: Hsla,
+}
+
 fn teken_branch(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, i: usize, th: &Thema) -> Naam {
-    let (repo, hh, v) = (&ind.repo, beeld.hh, &ind.l[i]);
     let b = ind.branch(i);
-    let (onder, boven, doelen) = (&mut tek.onder, &mut tek.boven, &mut tek.doelen);
-    let bg = kleur(th.bg, 1.0);
-    let y_rij = |q: usize| ind.ys[q] - beeld.schuif;
-    let y = |h: &str| y_rij(ind.rij[h]);
-    let (xi, yt, k, door) = (x(i), y(&b.h), lk(th, i), v.door);
-    let bodem = (ind.bodem - beeld.schuif).max(hh);
+    let yt = ind.ys[ind.rij[&b.h]] - beeld.schuif;
+    let tak = Tak { i, ind, beeld, th, b, xi: x(i), yt, k: lk(th, i), bg: kleur(th.bg, 1.0) };
     let hoogste = match &b.origin {
-        Some(o) if o.behind > 0 => y(&o.h),
+        Some(o) if o.behind > 0 => tak.y(&o.h),
         _ => yt,
     };
-    let uit_basis = b.basis.is_some() && b.eigen.first().is_some_and(|c| c.h == b.h && c.van == b.basis);
-    if hoogste > hh - 6.0 {
-        onder.push(lijn(vec![(xi, hh), (xi, hh - 18.0)], LIJN, kleur(k, 1.0), None));
-        boven.push(Vorm::Hol { x: xi, y: hh - 18.0, z: KOP * 0.9, rand: KOP_LIJN, kleur: kleur(k, 1.0), vul: if b.hier { kleur(k, 1.0) } else { bg } });
-        doelen.push(doel(i, hh - 18.0, 9.0, Klik::Branch(b.naam.clone())));
-        return Naam { i, xi, tot: hh - 18.0 - KOP, oud: Some(geleden(b.ts, repo.nu)), leeg: leeg(b) };
-    }
-    let soort = if b.alleen_origin {
-        "origin"
-    } else if b.origin.is_none() {
-        "lokaal"
+    let (tot, oud) = if hoogste > beeld.hh - 6.0 {
+        (tak.stomp(tek), Some(geleden(b.ts, ind.repo.nu)))
     } else {
-        "vol"
+        tak.lijnen(tek);
+        tak.items(tek);
+        (tak.kop(tek), None)
     };
-    let voet = if door { bodem } else { b.mb.as_ref().map_or(bodem, |mb| y(&mb.h)) };
-    let yp = match &b.origin {
-        Some(o) if soort == "vol" && o.ahead > 0 && o.behind == 0 => y(&o.h),
-        _ => yt,
-    };
-    if let Some(m) = b.merged_into.as_ref().filter(|m| ind.rij.contains_key(m.h.as_str())) {
-        let tot = y(&m.h) + BOCHT;
-        if tot < yt {
-            onder.push(lijn(vec![(xi, yt), (xi, tot)], LIJN, kleur(k, 1.0), None));
-        }
+    Naam { i, xi: tak.xi, tot, oud, leeg: leeg(b) }
+}
+
+impl Tak<'_> {
+    fn y_rij(&self, q: usize) -> f32 {
+        self.ind.ys[q] - self.beeld.schuif
     }
-    if voet > yp {
-        baan(onder, vec![(xi, voet), (xi, yp)], k, soort);
+
+    fn y(&self, h: &str) -> f32 {
+        self.y_rij(self.ind.rij[h])
     }
-    if yp > yt {
-        baan(onder, vec![(xi, yp), (xi, yt)], k, "lokaal");
-        boven.push(Vorm::Wolk { x: xi, y: yp, kleur: kleur(k, 1.0), vul: bg });
+
+    fn vol(&self) -> Hsla {
+        kleur(self.k, 1.0)
     }
-    if let Some(&j) = b.basis.as_deref().and_then(|n| ind.lane.get(n)) {
-        let xj = x(j);
-        let basis = ind.branch(j);
-        let dikke_merge = b.merged_into.as_ref().filter(|m| ind.rij.contains_key(m.h.as_str()) && basis.h == m.h);
-        if let Some(m) = dikke_merge {
-            pijl(onder, xi, xj, y(&m.h), k);
+
+    fn uit_basis(&self) -> bool {
+        let b = self.b;
+        b.basis.is_some() && b.eigen.first().is_some_and(|c| c.h == b.h && c.van == b.basis)
+    }
+
+    fn stomp(&self, tek: &mut Tekening) -> f32 {
+        let (hh, xi, b) = (self.beeld.hh, self.xi, self.b);
+        tek.onder.push(lijn(vec![(xi, hh), (xi, hh - 18.0)], LIJN, self.vol(), None));
+        tek.boven.push(Vorm::Hol { x: xi, y: hh - 18.0, z: KOP * 0.9, rand: KOP_LIJN, kleur: self.vol(), vul: if b.hier { self.vol() } else { self.bg } });
+        tek.doelen.push(doel(self.i, hh - 18.0, 9.0, Klik::Branch(b.naam.clone())));
+        hh - 18.0 - KOP
+    }
+
+    fn lijnen(&self, tek: &mut Tekening) {
+        let (ind, b, xi, yt, k) = (self.ind, self.b, self.xi, self.yt, self.k);
+        let (onder, boven) = (&mut tek.onder, &mut tek.boven);
+        let soort = if b.alleen_origin {
+            "origin"
+        } else if b.origin.is_none() {
+            "lokaal"
+        } else {
+            "vol"
+        };
+        let door = ind.l[self.i].door;
+        let bodem = (ind.bodem - self.beeld.schuif).max(self.beeld.hh);
+        let voet = if door { bodem } else { b.mb.as_ref().map_or(bodem, |mb| self.y(&mb.h)) };
+        let yp = match &b.origin {
+            Some(o) if soort == "vol" && o.ahead > 0 && o.behind == 0 => self.y(&o.h),
+            _ => yt,
+        };
+        let merge = b.merged_into.as_ref().filter(|m| ind.rij.contains_key(m.h.as_str()));
+        if let Some(m) = merge {
+            let tot = self.y(&m.h) + BOCHT;
+            if tot < yt {
+                onder.push(lijn(vec![(xi, yt), (xi, tot)], LIJN, self.vol(), None));
+            }
         }
-        if uit_basis {
-            pijl(onder, xj, xi, yt, lk(th, j));
+        if voet > yp {
+            baan(onder, vec![(xi, voet), (xi, yp)], k, soort);
         }
-        if !door {
-            if let Some(mb) = &b.mb {
-                let ym = y(&mb.h);
+        if yp > yt {
+            baan(onder, vec![(xi, yp), (xi, yt)], k, "lokaal");
+            boven.push(Vorm::Wolk { x: xi, y: yp, kleur: self.vol(), vul: self.bg });
+        }
+        if let Some(&j) = b.basis.as_deref().and_then(|n| ind.lane.get(n)) {
+            let xj = x(j);
+            if let Some(m) = merge.filter(|m| ind.branch(j).h == m.h) {
+                pijl(onder, xi, xj, self.y(&m.h), k);
+            }
+            if self.uit_basis() {
+                pijl(onder, xj, xi, yt, lk(self.th, j));
+            }
+            if let Some(mb) = b.mb.as_ref().filter(|_| !door) {
+                let ym = self.y(&mb.h);
                 let d = if xi > xj { 1.0 } else { -1.0 };
                 baan(onder, vec![(xj, ym), (xi + d * LIJN / 2.0, ym)], k, soort);
             }
         }
+        if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0) {
+            let yo = self.y(&o.h);
+            baan(onder, vec![(xi, yt), (xi, yo)], k, "origin");
+            boven.push(Vorm::Wolk { x: xi, y: yo, kleur: self.vol(), vul: self.bg });
+        }
     }
-    if let Some(o) = b.origin.as_ref().filter(|o| o.behind > 0) {
-        let yo = y(&o.h);
-        baan(onder, vec![(xi, yt), (xi, yo)], k, "origin");
-        boven.push(Vorm::Wolk { x: xi, y: yo, kleur: kleur(k, 1.0), vul: bg });
-    }
-    let achter = b.origin.as_ref().is_some_and(|o| o.behind > 0);
-    let alfa = |yy: f32, vaag: bool| if b.alleen_origin || vaag || (achter && yy < yt - 0.5) { VAAG } else { 1.0 };
-    let bolletje = |boven: &mut Vec<Vorm>, yy: f32, vaag: bool| boven.push(Vorm::Bol { x: xi, y: yy, r: PUNT, kleur: kleur(k, alfa(yy, vaag)) });
 
-    let zet = |onder: &mut Vec<Vorm>, boven: &mut Vec<Vorm>, doelen: &mut Vec<Doel>, item: &Item, yy: f32| match item {
-        Item::Groep { n, key, vaag } => {
-            bolletje(boven, yy, *vaag);
-            boven.push(tekst(xi + PUNT + 6.0, yy - 9.0, n.to_string(), t::KLEIN, true, kleur(k, 1.0), false));
-            doelen.push(doel(i, yy, 11.0, Klik::Groep(key.clone())));
+    fn items(&self, tek: &mut Tekening) {
+        let (ind, v, schuif, hh) = (self.ind, &self.ind.l[self.i], self.beeld.schuif, self.beeld.hh);
+        let te_zien = -10.0..=hh + 10.0;
+        let rijen = ind.in_beeld(schuif - 10.0, schuif + hh + 10.0);
+        let vast = v.vast.partition_point(|(q, _)| *q < rijen.start)..v.vast.partition_point(|(q, _)| *q < rijen.end);
+        for (q, item) in &v.vast[vast] {
+            if te_zien.contains(&self.y_rij(*q)) {
+                self.item(tek, item, self.y_rij(*q));
+            }
         }
-        Item::Los { vaag, key, bron, .. } => {
-            match *bron {
-                Some(bron) => {
-                    pijl(onder, x(bron), xi, yy, lk(th, bron));
-                    boven.push(Vorm::Ruit { x: xi, y: yy, r: RUIT, kleur: kleur(lk(th, bron), alfa(yy, *vaag)) });
+        for (&q, items) in v.vakken.range(rijen) {
+            let onderkant = self.y_rij(q) - ind.straal_op_rij(v, q);
+            let bovenkant = self.y_rij((q + 1).min(ind.ys.len() - 1)) + ind.straal_op_rij(v, q + 1);
+            let dik = items.iter().map(|o| 2.0 * straal(o)).sum::<f32>();
+            let tussen = (onderkant - bovenkant - dik) / (items.len() + 1) as f32;
+            let mut yy = onderkant;
+            for o in items {
+                let r = straal(o);
+                yy -= tussen + r;
+                if te_zien.contains(&yy) {
+                    self.item(tek, o, yy);
                 }
-                None => bolletje(boven, yy, *vaag),
-            }
-            if let Some(key) = key {
-                doelen.push(doel(i, yy, 6.0, Klik::Groep(key.clone())));
+                yy -= r;
             }
         }
-    };
-    let te_zien = -10.0..=hh + 10.0;
-    let rijen = ind.in_beeld(beeld.schuif - 10.0, beeld.schuif + hh + 10.0);
-    let vast = v.vast.partition_point(|(q, _)| *q < rijen.start)..v.vast.partition_point(|(q, _)| *q < rijen.end);
-    for (q, item) in &v.vast[vast] {
-        if te_zien.contains(&y_rij(*q)) {
-            zet(onder, boven, doelen, item, y_rij(*q));
-        }
     }
-    for (&q, items) in v.vakken.range(rijen) {
-        let onderkant = y_rij(q) - ind.straal_op_rij(v, q);
-        let bovenkant = y_rij((q + 1).min(ind.ys.len() - 1)) + ind.straal_op_rij(v, q + 1);
-        let dik = items.iter().map(|o| 2.0 * straal(o)).sum::<f32>();
-        let tussen = (onderkant - bovenkant - dik) / (items.len() + 1) as f32;
-        let mut yy = onderkant;
-        for o in items {
-            let r = straal(o);
-            yy -= tussen + r;
-            if te_zien.contains(&yy) {
-                zet(onder, boven, doelen, o, yy);
+
+    fn item(&self, tek: &mut Tekening, item: &Item, yy: f32) {
+        let (b, xi) = (self.b, self.xi);
+        let achter = b.origin.as_ref().is_some_and(|o| o.behind > 0) && yy < self.yt - 0.5;
+        let alfa = |vaag: bool| if b.alleen_origin || vaag || achter { VAAG } else { 1.0 };
+        let bolletje = |vaag: bool| Vorm::Bol { x: xi, y: yy, r: PUNT, kleur: kleur(self.k, alfa(vaag)) };
+        match item {
+            Item::Groep { n, key, vaag } => {
+                tek.boven.push(bolletje(*vaag));
+                tek.boven.push(tekst(xi + PUNT + 6.0, yy - 9.0, n.to_string(), t::KLEIN, true, self.vol(), false));
+                tek.doelen.push(doel(self.i, yy, 11.0, Klik::Groep(key.clone())));
             }
-            yy -= r;
+            Item::Los { vaag, key, bron, .. } => {
+                match *bron {
+                    Some(bron) => {
+                        pijl(&mut tek.onder, x(bron), xi, yy, lk(self.th, bron));
+                        tek.boven.push(Vorm::Ruit { x: xi, y: yy, r: RUIT, kleur: kleur(lk(self.th, bron), alfa(*vaag)) });
+                    }
+                    None => tek.boven.push(bolletje(*vaag)),
+                }
+                if let Some(key) = key {
+                    tek.doelen.push(doel(self.i, yy, 6.0, Klik::Groep(key.clone())));
+                }
+            }
         }
     }
-    let rk = KOP;
-    let ka = if b.alleen_origin { VAAG } else { 1.0 };
-    boven.push(Vorm::Hol { x: xi, y: yt, z: rk * 0.9, rand: KOP_LIJN, kleur: kleur(k, ka), vul: if b.hier { kleur(k, 1.0) } else { bg } });
-    doelen.push(doel(i, yt, 9.0, Klik::Branch(b.naam.clone())));
-    let erin = (0..ind.l.len()).map(|o| ind.branch(o)).position(|o| o.basis.as_ref() == Some(&b.naam) && o.merged_into.as_ref().is_some_and(|m| m.h == b.h));
-    let basis = b.basis.as_deref().filter(|_| uit_basis).and_then(|n| ind.lane.get(n)).copied();
-    if let Some(bron) = erin.or(basis) {
-        boven.push(Vorm::Ruit { x: xi, y: yt, r: RUIT, kleur: kleur(lk(th, bron), 1.0) });
-    }
-    let open = b.wijzigingen + b.geparkeerd;
-    if open > 0 {
+
+    fn kop(&self, tek: &mut Tekening) -> f32 {
+        let (ind, b, xi, yt) = (self.ind, self.b, self.xi, self.yt);
+        let (onder, boven, doelen) = (&mut tek.onder, &mut tek.boven, &mut tek.doelen);
+        let ka = if b.alleen_origin { VAAG } else { 1.0 };
+        boven.push(Vorm::Hol { x: xi, y: yt, z: KOP * 0.9, rand: KOP_LIJN, kleur: kleur(self.k, ka), vul: if b.hier { self.vol() } else { self.bg } });
+        doelen.push(doel(self.i, yt, 9.0, Klik::Branch(b.naam.clone())));
+        let erin = (0..ind.l.len()).map(|o| ind.branch(o)).position(|o| o.basis.as_ref() == Some(&b.naam) && o.merged_into.as_ref().is_some_and(|m| m.h == b.h));
+        let basis = b.basis.as_deref().filter(|_| self.uit_basis()).and_then(|n| ind.lane.get(n)).copied();
+        if let Some(bron) = erin.or(basis) {
+            boven.push(Vorm::Ruit { x: xi, y: yt, r: RUIT, kleur: kleur(lk(self.th, bron), 1.0) });
+        }
+        let open = b.wijzigingen + b.geparkeerd;
+        if open == 0 {
+            return yt - KOP - 1.0;
+        }
         let yw = yt - RHMIN;
-        onder.push(lijn(vec![(xi, yt - rk), (xi, yw)], LIJN, kleur(k, 1.0), Some([1.5, 3.0])));
-        boven.push(Vorm::Ring { x: xi, y: yw, r: PUNT + 0.5, kleur: kleur(k, 1.0), vul: bg });
-        boven.push(tekst(xi + PUNT + 6.0, yw - 9.0, open.to_string(), t::KLEIN, true, kleur(k, 1.0), false));
+        onder.push(lijn(vec![(xi, yt - KOP), (xi, yw)], LIJN, self.vol(), Some([1.5, 3.0])));
+        boven.push(Vorm::Ring { x: xi, y: yw, r: PUNT + 0.5, kleur: self.vol(), vul: self.bg });
+        boven.push(tekst(xi + PUNT + 6.0, yw - 9.0, open.to_string(), t::KLEIN, true, self.vol(), false));
         let klik = if b.wijzigingen > 0 { Klik::Commit(b.naam.clone()) } else { Klik::Branch(b.naam.clone()) };
-        doelen.push(doel(i, yw, 9.0, klik));
-        return Naam { i, xi, tot: yw - PUNT - 2.0, oud: None, leeg: leeg(b) };
+        doelen.push(doel(self.i, yw, 9.0, klik));
+        yw - PUNT - 2.0
     }
-    Naam { i, xi, tot: yt - rk - 1.0, oud: None, leeg: leeg(b) }
 }
 
 fn teken_namen(tek: &mut Tekening, ind: &Indeling, beeld: &Beeld, namen: Vec<Naam>, th: &Thema) {
