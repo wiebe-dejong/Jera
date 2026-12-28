@@ -1,13 +1,3 @@
-//! Een Claude-sessie naar een andere computer brengen, hier de laptop, en weer terughalen, over ssh.
-//! Alleen als `laptop` in `instellingen.json` zijn naam in ssh is. Het gesprek en
-//! de code gaan mee, ook wat niet gecommit is. Niet mee gaat wat git negeert, en geen `.env`.
-//!
-//! Op de laptop heeft elk project een vaste werkmap (`werkmap` hieronder): Claude Code vraagt per map
-//! of ik haar vertrouw, en zo is dat één keer per project. De sessie draait daar in de tmux-server
-//! die er al is; een server die over ssh start, kan niet bij de login van Claude.
-//! Zolang een sessie weg is, staat ze in `laptop.json` en heet haar gesprek hier `.jsonl.laptop`,
-//! zodat ik haar niet op twee plekken voortzet.
-
 use std::{
     collections::HashMap,
     io::Write,
@@ -24,48 +14,37 @@ use crate::programma;
 use crate::status::{Gelezen, Lezer, gelezen};
 use crate::taal::t;
 
-/// Een sessie op de laptop.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Weg {
-    /// Het gesprek, en de map onder `~/.claude/projects` waar het hier staat.
     pub id: String,
     project: PathBuf,
-    /// De map van de sessie, de hoofdmap van haar tab en de map van haar worktree.
     pub map: PathBuf,
     pub root: PathBuf,
     top: PathBuf,
     pub titel: String,
-    /// De branch (leeg: geen), de commit en de foto van de werkmap toen ze wegging.
     branch: String,
     basis: String,
     foto: String,
-    /// De werkmap op de laptop.
     daar: String,
 }
 
 const SSH: [&str; 8] =
     ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
 
-/// Een plek op de laptop uit `instellingen.json`, met wat het is als die er niet in staat.
 fn plek(sleutel: &str, anders: &str) -> String {
     let json = opslag::lees_json(&crate::gegevens().join("instellingen.json"));
     json[sleutel].as_str().filter(|pad| !pad.is_empty()).unwrap_or(anders).to_string()
 }
 
-/// `T`: tmux op de laptop. Een commando over ssh kent het PATH van daar niet, dus met zijn hele pad:
-/// `laptop_tmux`.
 fn tmux() -> String {
     format!("T={}\n", q(&plek("laptop_tmux", "/opt/homebrew/bin/tmux")))
 }
 
-/// Stopt als er geen tmux draait: een server die over ssh start, kan niet bij de login van Claude.
 fn eis_tmux() -> String {
     let fout = t("Op de remote draait geen tmux.", "tmux is not running on the remote.");
     format!("$T ls >/dev/null 2>&1 || {{ echo {} >&2; exit 1; }}", q(fout))
 }
 
-/// `b`: waar de werkmappen op de laptop staan. Dat is `laptop_map`, vanaf de thuismap daar. Staat die
-/// niet in de instellingen, dan is het de map van eerdere versies als die er al is, en anders `STANDAARD`.
 fn werkmap() -> String {
     const EERDER: &str = "PycharmProjects/naar-laptop";
     const STANDAARD: &str = "jera-remote";
@@ -75,15 +54,12 @@ fn werkmap() -> String {
     }
 }
 
-/// Noteert een fout waar verder niets aan te doen is.
 fn noteer<T>(wat: &str, uit: Result<T, impl std::fmt::Display>) {
     if let Err(fout) = uit {
         crate::logboek::noteer("laptop", &format!("{wat}: {fout}"));
     }
 }
 
-/// `foto`: legt de werkmap vast als commit op HEAD, zonder de werkmap, de index of een branch te
-/// veranderen. Zonder `.env`, en zonder de worktrees die Claude in de map zet.
 const FOTO: &str = r#"
 foto() {
   g=$(git rev-parse --absolute-git-dir) || return 1
@@ -99,7 +75,6 @@ foto() {
 }
 "#;
 
-/// Tekst als één woord voor de shell.
 fn q(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
@@ -112,14 +87,11 @@ fn uitkomst(uit: std::process::Output) -> Result<String, String> {
     Err(if fout.is_empty() { t("mislukt", "failed").into() } else { fout })
 }
 
-/// Het PATH voor een script hier, met de map van git vooraan: `/usr/bin/git` kan het nepprogramma van
-/// macOS zijn, zie `programma.rs`.
 fn path() -> String {
     let git = programma::vind("git").and_then(|git| Some(git.parent()?.display().to_string()));
     git.into_iter().chain([programma::path()]).collect::<Vec<_>>().join(":")
 }
 
-/// Draait een script op `pc`, of hier in `map`.
 fn script(pc: Option<&str>, map: &Path, tekst: &str) -> Result<String, String> {
     let mut commando = match pc {
         Some(pc) => {
@@ -147,7 +119,6 @@ fn git(map: &Path, args: &[&str]) -> Result<String, String> {
     uitkomst(uit.map_err(|e| e.to_string())?)
 }
 
-/// Kopieert met rsync. `pc:` voor een pad is de laptop.
 fn kopieer(extra: &[&str], van: &[String], naar: &str) -> Result<(), String> {
     let uit = Command::new("/usr/bin/rsync").arg("-a").args(["-e", &format!("ssh {}", SSH.join(" "))]).args(extra).args(van).arg(naar).output();
     uitkomst(uit.map_err(|e| e.to_string())?).map(drop)
@@ -157,7 +128,6 @@ fn bestand() -> PathBuf {
     crate::gegevens().join("laptop.json")
 }
 
-/// De sessies die nu op de laptop staan.
 pub fn weg() -> Vec<Weg> {
     let json = opslag::lees_json(&bestand());
     let tekst = |w: &Value, sleutel: &str| w[sleutel].as_str().unwrap_or_default().to_string();
@@ -190,7 +160,6 @@ fn bewaar(alle: &[Weg]) -> Result<(), String> {
     opslag::schrijf(&bestand(), Value::from(json).to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
-/// Wacht tot proces `pid` weg is.
 fn wacht_op_einde(pid: u32) -> Result<(), String> {
     for _ in 0..100 {
         if claude::proces(pid).is_none() {
@@ -201,19 +170,16 @@ fn wacht_op_einde(pid: u32) -> Result<(), String> {
     Err(t("Claude stopt niet.", "Claude does not stop.").into())
 }
 
-/// Een sessie die klaarstaat om te gaan, met het proces van Claude.
 pub struct Klaar {
     pub weg: Weg,
     claude: u32,
 }
 
 impl Weg {
-    /// De naam van de werkmap, en van de sessie in tmux en in de Claude-app.
     fn naam(&self) -> String {
         format!("jera-{}", self.daar.rsplit('/').next().unwrap_or_default())
     }
 
-    /// De map van de sessie op de laptop.
     fn map_daar(&self) -> String {
         match self.map.strip_prefix(&self.top) {
             Ok(rel) if !rel.as_os_str().is_empty() => format!("{}/{}", self.daar, rel.display()),
@@ -221,7 +187,6 @@ impl Weg {
         }
     }
 
-    /// De map van haar gesprekken op de laptop, vanaf de thuismap daar.
     fn project_daar(&self) -> String {
         format!(".claude/projects/{}", claude::projectcode(Path::new(&self.map_daar())))
     }
@@ -234,7 +199,6 @@ impl Weg {
         self.project.join(format!("{}.jsonl.laptop", self.id))
     }
 
-    /// Start de sessie in tmux als ze daar niet draait.
     fn start(&self, claude: &str) -> String {
         let (naam, map) = (q(&self.naam()), q(&self.map_daar()));
         let claude = q(&format!("claude {claude}"));
@@ -248,15 +212,12 @@ $T has-session -t {exact} 2>/dev/null || {{ $T new-session -d -s {naam} -x 120 -
         )
     }
 
-    /// Het commando voor de terminal hier: kijkt mee op de laptop en koppelt opnieuw als de lijn
-    /// wegvalt. Draait de sessie daar niet meer, dan gaat ze verder waar ze was.
     pub fn kijk_mee(&self, pc: &str) -> String {
         let naam = self.naam();
         let daar = format!("{}$T attach -t {}", self.start(&format!("--continue --remote-control {}", q(&naam))), q(&format!("={naam}")));
         format!("trap '' INT; while :; do ssh -t {} {} {}; sleep 3; done", SSH.join(" "), q(pc), q(&format!("/bin/sh -c {}", q(&daar))))
     }
 
-    /// Het eerste bericht op de laptop.
     pub fn vraag_daar(&self, bezig: bool) -> String {
         let (hier, daar) = (self.top.display(), &self.daar);
         let waar = match crate::taal::engels() {
@@ -266,20 +227,17 @@ $T has-session -t {exact} 2>/dev/null || {{ $T new-session -d -s {naam} -x 120 -
         format!("{waar} {}", verder(bezig))
     }
 
-    /// Maakt de werkmap op de laptop vrij voor een volgende sessie.
     fn geef_vrij(&self, pc: &str) {
         noteer("werkmap vrijgeven", script(Some(pc), Path::new("/"), &format!("rm -f {}/.git/jera-bezig", q(&self.daar))));
     }
 }
 
 impl Klaar {
-    /// De sessie gaat toch niet.
     pub fn laat_hier(&self, pc: &str) {
         self.weg.geef_vrij(pc);
     }
 }
 
-/// Wat Claude te horen krijgt op de plek waar hij verdergaat.
 fn verder(bezig: bool) -> &'static str {
     match bezig {
         true => t("Ga verder met waar je mee bezig was.", "Continue what you were working on."),
@@ -287,8 +245,6 @@ fn verder(bezig: bool) -> &'static str {
     }
 }
 
-/// Zet de code tot en met de laatste commit alvast op de laptop. De sessie draait hier nog door;
-/// `shell` is het pid van haar shell.
 pub fn voorbereid(pc: &str, shell: u32, map: &Path, root: &Path, titel: String) -> Result<Klaar, String> {
     let gesprek = || -> Option<(String, u32, PathBuf)> {
         let id = Lezer::default().lees().remove(&shell)?.id;
@@ -306,7 +262,6 @@ pub fn voorbereid(pc: &str, shell: u32, map: &Path, root: &Path, titel: String) 
 
     let map = map.canonicalize().map_err(|e| e.to_string())?;
     let naam: String = crate::venster::naam(root).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-    // Een werkmap die bezet is of van een ander project met dezelfde naam, krijgt een nummer erachter.
     let daar = script(
         Some(pc),
         &top,
@@ -338,7 +293,6 @@ mkdir -p \"$b/$n\" && cd \"$b/$n\" && {{ [ -d .git ] || git init -q; }} && print
     }
 }
 
-/// Brengt de sessie weg. Ze is hier net gestopt. Lukt het niet, dan staat alles hier zoals het was.
 pub fn breng(pc: &str, klaar: Klaar, vraag: &str) -> Result<Weg, String> {
     let mut weg = klaar.weg;
     let uit = wacht_op_einde(klaar.claude).and_then(|_| zet_over(pc, &mut weg, vraag));
@@ -376,8 +330,6 @@ fn zet_over(pc: &str, weg: &mut Weg, vraag: &str) -> Result<(), String> {
     script(Some(pc), &weg.top, &weg.start(&claude)).map(drop)
 }
 
-/// Zet de werkmap op de laptop gelijk met hier: dezelfde branch en commit, met het werk dat niet
-/// gecommit was als wijzigingen. Wat er van de vorige keer stond is al teruggehaald.
 fn klaarzetten(weg: &Weg, origin: &str) -> String {
     let branch = if weg.branch.is_empty() { "laptop-werk" } else { &weg.branch };
     let schoon = "git clean -fdq -e .env -e '.env.*'";
@@ -402,14 +354,12 @@ git remote remove origin 2>/dev/null || true
     )
 }
 
-/// Een sessie die terug is: haar gesprek, en de branch met haar werk als dat niet in de map zelf kon.
 pub struct Terug {
     pub id: String,
     pub branch: Option<String>,
 }
 
 impl Terug {
-    /// Waarmee Claude hier verdergaat: het gesprek en het eerste bericht.
     pub fn start(&self, weg: &Weg, bezig: bool) -> String {
         let hier = weg.top.display();
         let engels = crate::taal::engels();
@@ -423,12 +373,10 @@ impl Terug {
                 false => format!(" Hier is intussen iets veranderd, dus je werk van de andere computer staat in de branch {branch} en niet in de map. Voeg het niet samen zonder het te vragen."),
             };
         }
-        // Met werk in een aparte branch beslis ik eerst wat ermee gebeurt.
         format!("--resume {} {}", q(&self.id), q(&format!("{vraag} {}", verder(bezig && self.branch.is_none()))))
     }
 }
 
-/// Stopt de sessie op de laptop en haalt haar gesprek en code terug.
 pub fn haal(pc: &str, weg: &Weg) -> Result<Terug, String> {
     if !weg.map.is_dir() {
         return Err(format!("{} {}", weg.map.display(), t("is er niet meer.", "no longer exists.")));
@@ -474,16 +422,13 @@ f=$(foto) && git update-ref refs/jera/terug $f && echo $f && git rev-parse HEAD 
     Ok(Terug { id: id.into(), branch })
 }
 
-/// Wat Claude op de laptop onthield: nieuwe en nieuwere bestanden, en hun regels in `MEMORY.md`.
 fn haal_geheugen(van: &str, map: &Path) {
     let tijdelijk = map.join(".laptop");
     let klaar = std::fs::create_dir_all(&tijdelijk)
         .map_err(|e| e.to_string())
-        // Zonder geheugen daar mislukt dit ook.
         .and_then(|_| kopieer(&[], &[van.to_string()], &format!("{}/", tijdelijk.display())))
         .and_then(|_| kopieer(&["--update", "--exclude=/MEMORY.md"], &[format!("{}/", tijdelijk.display())], &format!("{}/", map.display())));
     if klaar.is_ok() {
-        // Een bestand dat er wel is maar niet te lezen valt, blijft zoals het is.
         let hier = match std::fs::read_to_string(map.join("MEMORY.md")) {
             Ok(tekst) => tekst,
             Err(fout) if fout.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -493,7 +438,6 @@ fn haal_geheugen(van: &str, map: &Path) {
                 return;
             }
         };
-        // Een regel hoort bij een bestand: staat dat er hier al in, dan blijft de regel van hier.
         let doel = |regel: &str| regel.split_once("](").and_then(|(_, r)| r.split_once(')')).map(|(d, _)| format!("]({d})"));
         let nieuw: Vec<String> = std::fs::read_to_string(tijdelijk.join("MEMORY.md")).unwrap_or_default()
             .lines()
@@ -509,22 +453,17 @@ fn haal_geheugen(van: &str, map: &Path) {
     let _ = std::fs::remove_dir_all(tijdelijk);
 }
 
-/// Zet het werk van de laptop in de map. Is hier intussen iets veranderd, dan komt het in een eigen
-/// branch en blijft de map zoals ze is; die branch komt terug. De branches van de laptop staan al
-/// onder `refs/jera/<naam>/heads`.
 fn verwerk(weg: &Weg, foto: &str, kop: &str, branch: &str) -> Result<Option<String>, String> {
     let top = &weg.top;
     let g = |args: &[&str]| git(top, args);
     let hash = |naam: &str| g(&["rev-parse", "-q", "--verify", &format!("refs/heads/{naam}")]).ok();
     let boom = |commit: &str| g(&["rev-parse", &format!("{commit}^{{tree}}")]);
     let vooruit = |van: &str, naar: &str| g(&["merge-base", "--is-ancestor", van, naar]).is_ok();
-    // Een vrije naam onder laptop/.
     let vrij = |naam: &str| {
         (1..).map(|i| if i == 1 { format!("laptop/{naam}") } else { format!("laptop/{naam}-{i}") }).find(|n| hash(n).is_none()).unwrap_or_default()
     };
 
     let hier = script(None, top, &format!("{FOTO}foto"))?;
-    // Een nieuw bestand van de laptop dat hier al staat, ook als git het hier negeert.
     let botst = g(&["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", &weg.foto, foto])?
         .split('\0')
         .any(|pad| !pad.is_empty() && top.join(pad).symlink_metadata().is_ok());
@@ -536,7 +475,6 @@ fn verwerk(weg: &Weg, foto: &str, kop: &str, branch: &str) -> Result<Option<Stri
     let in_map = gelijk
         && !branch.is_empty()
         && (zelfde || hash(branch).is_none())
-        // Van de foto toen naar de foto nu: git raakt alleen aan wat op de laptop veranderde.
         && script(
             None,
             top,
@@ -566,7 +504,6 @@ git read-tree --reset {van} && {{ git update-index -q --refresh; git read-tree -
         None
     };
 
-    // De andere branches die daar gemaakt of verder gegaan zijn.
     let refs = format!("refs/jera/{}/heads/", weg.naam());
     for regel in g(&["for-each-ref", "--format=%(objectname) %(refname)", &refs])?.lines() {
         let Some((commit, naam)) = regel.split_once(' ').and_then(|(c, r)| Some((c, r.strip_prefix(&refs)?))) else { continue };
@@ -586,7 +523,6 @@ git read-tree --reset {van} && {{ git update-index -q --refresh; git read-tree -
     Ok(eigen)
 }
 
-/// De stand van de sessies op de laptop, op de naam van hun tmux-sessie. `None`: niet bereikbaar.
 pub fn stand(pc: &str) -> Option<HashMap<String, Gelezen>> {
     let uit = script(
         Some(pc),
@@ -614,7 +550,6 @@ mod tests {
         _map: PathBuf,
     }
 
-    /// Een repo met een wijziging, een nieuw bestand en een .env, en de werkmap op de "laptop".
     fn proef(naam: &str) -> Proef {
         let map = std::env::temp_dir().join(format!("jera-laptop-{naam}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&map);
@@ -678,7 +613,6 @@ echo a2 > a; echo nieuw > nieuw; rm weg; echo geheim > .env; mkdir uit sub; echo
         let p = proef("heen");
         assert_eq!(git(&p.laptop, &["status", "--porcelain"]).unwrap(), "M a\n D weg\n?? nieuw");
         assert!(!p.laptop.join(".env").exists() && !p.laptop.join("sub").exists() && !p.laptop.join("uit").exists());
-        // Hier is er niets veranderd, ook niet wat klaarstond voor de commit.
         assert_eq!(p.hier("git status --porcelain"), "M  a\n D weg\n?? nieuw\n?? sub/");
     }
 

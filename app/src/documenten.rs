@@ -1,7 +1,3 @@
-//! Het venster Documenten: markdown, tabellen (csv en xlsx), json, afbeeldingen en pdf, elk in een
-//! tab. Er is hoogstens één zo'n venster. Verandert een bestand op schijf, dan leest het venster
-//! het opnieuw. Markdown en json kan ik ook bewerken; een .env opent meteen om te bewerken.
-
 mod bewerk;
 mod json;
 mod markdown;
@@ -32,14 +28,10 @@ use bewerk::{Bewerk, Vraag};
 
 actions!(documenten, [SluitTab, VorigeTab, VolgendeTab, Bewaar, Wissel]);
 
-/// Zo vaak kijkt het venster of een open bestand op schijf veranderde.
 const KIJK_ELKE: Duration = Duration::from_millis(500);
-/// Een groter bestand opent alleen-lezen: de editor en de opmaak van markdown worden daar traag van.
 const MAX_BEWERK: u64 = 2 << 20;
-/// Een groter bestand leest Jera niet in. Een pdf wel: die leest macOS per pagina.
 const MAX_LEES: u64 = 64 << 20;
 
-/// Wat het venster kan tonen.
 #[derive(Clone, Copy, PartialEq)]
 enum Soort {
     Markdown,
@@ -47,7 +39,6 @@ enum Soort {
     Json,
     Beeld,
     Pdf,
-    /// Een .env, .env.local enzovoort: tekst die alleen in de editor staat.
     Tekst,
 }
 
@@ -66,17 +57,14 @@ fn soort(pad: &Path) -> Option<Soort> {
     })
 }
 
-/// Of Jera dit bestand zelf toont.
 pub fn kan(pad: &Path) -> bool {
     soort(pad).is_some() && !pad.is_dir()
 }
 
-/// Of Jera dit bestand ook bewerkt; dan hoeft het niet naar een andere app.
 pub fn bewerkt(pad: &Path) -> bool {
     kan(pad) && soort(pad).is_some_and(bewerkbaar)
 }
 
-/// Het open venster Documenten.
 struct Venster(AnyWindowHandle, WeakEntity<Documenten>);
 
 impl Global for Venster {}
@@ -91,16 +79,12 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-/// Heeft een tab in Documenten wijzigingen die niet bewaard zijn, dan toont het venster die tab
-/// met de vraag of ik wil bewaren, en is het antwoord waar: nog niet stoppen.
 pub fn houd_tegen(cx: &mut App) -> bool {
     let Some(Venster(venster, docs)) = cx.try_global::<Venster>() else { return false };
     let (venster, docs) = (*venster, docs.clone());
     venster.update(cx, |_, window, cx| docs.update(cx, |docs, cx| docs.houd_tegen(window, cx)).unwrap_or(false)).unwrap_or(false)
 }
 
-/// Opent `pad` in het venster Documenten, in de tab waarin het al staat of in een nieuwe.
-/// Onwaar als Jera dit bestand niet zelf toont.
 pub fn open(pad: &Path, cx: &mut App) -> bool {
     if !kan(pad) {
         return false;
@@ -154,15 +138,11 @@ pub struct Documenten {
     tabs: Vec<Doc>,
     actief: usize,
     volgende_id: usize,
-    /// De inhoud onder de tabs.
     focus: FocusHandle,
     vraag: Option<Vraag>,
-    /// De rij tabs.
     tab_focus: FocusHandle,
-    /// De inhoud kreeg de focus zonder Tab: dan staat er geen rand omheen.
     stil: bool,
     tabs_rol: ScrollHandle,
-    /// De plek van de actieve tab waarvoor de tabs geschoven zijn, zie `tab_in_beeld`.
     tab_plek: Option<Bounds<Pixels>>,
 }
 
@@ -170,15 +150,10 @@ struct Doc {
     id: usize,
     pad: PathBuf,
     soort: Soort,
-    /// Wanneer het bestand veranderde en hoe groot het was, bij het laatste lezen.
     gewijzigd: Option<(SystemTime, u64)>,
     inhoud: Inhoud,
-    /// De tekst op schijf, van markdown, json en tekst. Leeg zolang die niet gelezen is, en als het
-    /// bestand alleen te lezen is: dan is er niets te bewerken.
     tekst: Option<SharedString>,
-    /// Waarom ik het bestand niet kan bewerken.
     alleen_lezen: Option<SharedString>,
-    /// Bestaat zodra ik markdown of json voor het eerst bewerk.
     bewerk: Option<Bewerk>,
 }
 
@@ -193,7 +168,6 @@ enum Inhoud {
     Regels(Arc<Vec<SharedString>>, UniformListScrollHandle),
 }
 
-/// Wat een achtergrondtaak uit een bestand las.
 enum Gelezen {
     Fout(String),
     Markdown(String),
@@ -201,11 +175,9 @@ enum Gelezen {
     Tabel(Vec<tabel::Blad>),
     Json(serde_json::Value),
     Pdf(Vec<(f32, f32)>),
-    /// Alleen te lezen, met de reden.
     Regels(Vec<SharedString>, SharedString),
 }
 
-/// `lees_bestand`, en een staat als het bestand de lezer laat struikelen.
 fn lees(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
     let (gelezen, tekst) = crate::crash::veilig(|| lees_bestand(pad, soort))
         .unwrap_or_else(|| (Gelezen::Fout(t("Kan dit bestand niet lezen.", "Cannot read this file.").into()), None));
@@ -219,7 +191,6 @@ fn grootte(bytes: u64) -> String {
     format!("{} MB", bytes.div_ceil(1 << 20))
 }
 
-/// Tekst om te bewerken, of alleen om te lezen als het geen UTF-8 is of te groot.
 fn uit_bytes(soort: Soort, bytes: Vec<u8>) -> (Gelezen, Option<SharedString>) {
     let groot = bytes.len() as u64 > MAX_BEWERK;
     match String::from_utf8(bytes) {
@@ -232,7 +203,6 @@ fn uit_bytes(soort: Soort, bytes: Vec<u8>) -> (Gelezen, Option<SharedString>) {
     }
 }
 
-/// Wat in het bestand staat, en van markdown, json en tekst die ik kan bewerken ook de tekst.
 fn lees_bestand(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
     if let Ok(lang) = std::fs::metadata(pad).map(|m| m.len()) {
         if lang > MAX_LEES && soort != Soort::Pdf {
@@ -265,7 +235,6 @@ fn lees_bestand(pad: &Path, soort: Soort) -> (Gelezen, Option<SharedString>) {
     (gelezen, None)
 }
 
-/// Markdown of json uit zijn tekst.
 fn uit_tekst(soort: Soort, tekst: &str) -> Gelezen {
     match soort {
         Soort::Json => match serde_json::from_str(tekst) {
@@ -311,7 +280,6 @@ impl Documenten {
         Self { tabs: Vec::new(), actief: 0, volgende_id: 0, focus, vraag: None, tab_focus: cx.focus_handle(), stil: true, tabs_rol: ScrollHandle::new(), tab_plek: None }
     }
 
-    /// Toont `pad`: de tab waarin het al staat, of een nieuwe achteraan.
     fn toon(&mut self, pad: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.naar_inhoud(window, cx);
         if let Some(index) = self.tabs.iter().position(|doc| doc.pad == pad) {
@@ -328,7 +296,6 @@ impl Documenten {
         cx.notify();
     }
 
-    /// Leest elk bestand opnieuw dat sinds de vorige keer veranderde.
     fn kijk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut opnieuw = Vec::new();
         for doc in &mut self.tabs {
@@ -353,8 +320,6 @@ impl Documenten {
         .detach();
     }
 
-    /// Zet wat gelezen is in de tab. Heb ik wijzigingen die niet bewaard zijn, dan blijft de tab
-    /// zoals hij is; anders krijgt ook de editor de nieuwe tekst.
     fn zet(&mut self, id: usize, gelezen: Gelezen, tekst: Option<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.tabs.iter().position(|doc| doc.id == id) else { return };
         let doc = &mut self.tabs[index];
@@ -369,7 +334,6 @@ impl Documenten {
         };
         match (&tekst, &mut doc.bewerk) {
             (Some(tekst), Some(bewerk)) => bewerk.neem_over(tekst.clone(), window, cx),
-            // Weg, onleesbaar of niet meer te bewerken: dan ook geen editor met de oude tekst.
             (None, Some(_)) => {
                 doc.bewerk = None;
                 if index == self.actief {
@@ -380,14 +344,12 @@ impl Documenten {
         }
         let doc = &mut self.tabs[index];
         doc.tekst = tekst;
-        // Een .env heeft alleen de editor.
         if doc.soort == Soort::Tekst && doc.tekst.is_some() && doc.bewerk.is_none() {
             self.begin(index, window, cx);
         }
         self.vul(id, gelezen, cx);
     }
 
-    /// Toont wat gelezen is. Een tabel, json of pdf houdt waar ik was.
     fn vul(&mut self, id: usize, gelezen: Gelezen, cx: &mut Context<Self>) {
         let Some(doc) = self.tabs.iter_mut().find(|doc| doc.id == id) else { return };
         let pad = doc.pad.clone();
@@ -420,12 +382,10 @@ impl Documenten {
         cx.notify();
     }
 
-    /// Sluit de tab, of vraagt eerst of ik wil bewaren.
     fn sluit(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.tabs.get(index) else { return };
         if doc.gewijzigd(cx) {
             let id = doc.id;
-            // Eerst de tab: de dialoog geeft de focus straks terug aan wat hem dan heeft.
             self.kies(index, window, cx);
             self.vraag = Some(Vraag::Sluiten(id));
             cx.notify();
@@ -454,7 +414,6 @@ impl Documenten {
 
     fn kies(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.actief = index;
-        // Wat in de vorige tab de focus had is uit beeld.
         match self.tabs.get(index).and_then(|doc| doc.bewerk.as_ref()).filter(|bewerk| bewerk.aan) {
             Some(bewerk) => bewerk.focus(window, cx),
             None => self.naar_inhoud(window, cx),
@@ -468,13 +427,10 @@ impl Documenten {
         dialoog::geef_focus(&self.focus, window, cx);
     }
 
-    /// Schuift de actieve tab in beeld als hij van plek veranderde. Waar hij staat is pas na het
-    /// tekenen bekend.
     fn tab_in_beeld(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dit = cx.weak_entity();
         window.defer(cx, move |_, cx| {
             let _ = dit.update(cx, |this, cx| {
-                // Een lijn en een tab wisselen elkaar af.
                 let item = 2 * this.actief + 1;
                 let plek = this.tabs_rol.bounds_for_item(item).map(|tab| Bounds { origin: tab.origin, size: size(tab.size.width, this.tabs_rol.bounds().size.width) });
                 if plek.is_some() && this.tab_plek != plek {
@@ -486,18 +442,15 @@ impl Documenten {
         });
     }
 
-    /// Een toets in de inhoud: kiezen in json, en anders schuiven.
     fn toets(&mut self, toets: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(doc) = self.tabs.get(self.actief) else { return false };
         if doc.bewerk.as_ref().is_some_and(|bewerk| bewerk.aan) {
-            // Uit de editor, want daar springt Tab in. Vanaf de tab komt Tab bij de knoppen.
             let eruit = toets.key == "escape" && !self.tab_focus.is_focused(window);
             if eruit {
                 window.focus(&self.tab_focus, cx);
             }
             return eruit;
         }
-        // Op een tab of een knop doen die een klik.
         if matches!(toets.key.as_str(), "space" | "enter") && !self.focus.is_focused(window) {
             return false;
         }
@@ -527,7 +480,6 @@ impl Documenten {
         let tabs = self.tabs.iter().enumerate().map(|(index, doc)| {
             let naam = naam(&doc.pad);
             let gewijzigd = doc.gewijzigd(cx);
-            // Twee tabs met dezelfde naam: de map erachter zegt welke het is.
             let dubbel = self.tabs.iter().filter(|ander| crate::venster::naam(&ander.pad) == naam).count() > 1;
             let map = doc.pad.parent().map(crate::venster::naam).filter(|_| dubbel);
             let groep = SharedString::from(format!("doc-{index}"));
@@ -542,7 +494,6 @@ impl Documenten {
                 .child(bestandsicoon::bestand(&doc.pad, th))
                 .child(div().min_w_0().truncate().child(naam))
                 .children(map.map(|map| div().text_color(rgb(th.mute)).font_weight(FontWeight::NORMAL).child(map)))
-                // Niet bewaard: een stip, die onder de muis het kruis wordt.
                 .when(gewijzigd, |d| {
                     d.child(
                         div()
@@ -578,8 +529,6 @@ impl Documenten {
         });
         let doc = self.tabs.get(self.actief);
         let pad = doc.map(|doc| doc.pad.clone());
-        // Markdown en json bewerk ik hier; de rest kan naar de app die macOS ervoor heeft. Tekst staat
-        // altijd in de editor.
         let rechts = match doc {
             Some(doc) if doc.soort == Soort::Tekst && doc.tekst.is_some() => None,
             Some(doc) if doc.tekst.is_some() => {
@@ -606,7 +555,6 @@ impl Documenten {
                     })),
             ),
         };
-        // Alleen als er iets te bewaren is.
         let opslaan = doc.filter(|doc| doc.gewijzigd(cx)).map(|_| {
             tab_vak(th, false)
                 .id("opslaan")
@@ -673,9 +621,6 @@ fn bewerkbaar(soort: Soort) -> bool {
     matches!(soort, Soort::Markdown | Soort::Json | Soort::Tekst)
 }
 
-/// JERA_DOC_SHOT=pad bewaart elke seconde dit venster als afbeelding. JERA_DOC_TAB=n kiest na
-/// drie seconden tab n, JERA_DOC_SCROLL=y scrolt daarna zoveel punten omlaag. JERA_DOC_TYP=tekst
-/// zet dan de tab op bewerken en typt de tekst, JERA_DOC_BEWAAR bewaart na zes seconden.
 #[cfg(feature = "schermafdruk")]
 fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
     let Ok(pad) = std::env::var("JERA_DOC_SHOT") else { return };
@@ -683,7 +628,6 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
     let scroll: Option<f32> = std::env::var("JERA_DOC_SCROLL").ok().and_then(|n| n.parse().ok());
     let typ = std::env::var("JERA_DOC_TYP");
     let bewaar = std::env::var("JERA_DOC_BEWAAR").is_ok();
-    // Een toets per seconde, vanaf de vijfde.
     let toetsen = std::env::var("JERA_DOC_TOETS").unwrap_or_default();
     let mut toetsen: Vec<Keystroke> = toetsen.split('|').rev().filter_map(|toets| Keystroke::parse(Box::leak(toets.into())).ok()).collect();
     cx.spawn_in(window, async move |this, cx| {
@@ -718,7 +662,6 @@ fn schermafdruk(window: &mut Window, cx: &mut Context<Documenten>) {
             if gedaan.is_err() {
                 break;
             }
-            // Zelf tekenen: slaapt het scherm of is het venster bedekt, dan doet macOS dat niet.
             let _ = cx.update(|window, cx| {
                 window.draw(cx).clear(cx);
                 if let Ok(beeld) = window.render_to_image() {
@@ -741,7 +684,6 @@ fn gewijzigd(pad: &Path) -> Option<(SystemTime, u64)> {
     Some((m.modified().ok()?, m.len()))
 }
 
-/// Eén korte regel midden in het venster, voor een fout of een leeg bestand.
 fn regel(th: &Thema, tekst: SharedString) -> AnyElement {
     div()
         .id("melding")
@@ -758,7 +700,6 @@ fn regel(th: &Thema, tekst: SharedString) -> AnyElement {
         .into_any_element()
 }
 
-/// Een sneltoets, die niets doet zolang er een vraag openstaat.
 fn zonder_vraag<A: Action>(
     cx: &mut Context<Documenten>,
     doe: impl Fn(&mut Documenten, &A, &mut Window, &mut Context<Documenten>) + 'static,
@@ -809,7 +750,6 @@ impl Render for Documenten {
             .min_h_0()
             .relative()
             .children(inhoud)
-            // Over de inhoud heen, want een tabel en een pdf hebben een eigen vlak.
             .when(!bewerkt && !self.stil && zichtbaar(&self.focus, window), |d| d.child(ring(div().absolute().inset_0(), th)));
         div()
             .key_context("Documenten")
@@ -850,12 +790,10 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn alleen_lezen_als_bewaren_schade_doet() {
-        // Latin-1, met een byte die geen UTF-8 is.
         let (gelezen, tekst) = uit_bytes(Soort::Markdown, b"caf\xe9".to_vec());
         assert!(matches!(gelezen, Gelezen::Regels(..)) && tekst.is_none());
         let (gelezen, tekst) = uit_bytes(Soort::Json, vec![b'1'; MAX_BEWERK as usize + 1]);
         assert!(matches!(gelezen, Gelezen::Regels(..)) && tekst.is_none());
-        // Kapotte json is wel te bewerken, anders is ze hier niet te maken.
         let (gelezen, tekst) = uit_bytes(Soort::Json, b"{\r\n".to_vec());
         assert!(matches!(gelezen, Gelezen::Fout(_)));
         assert_eq!(tekst.as_deref(), Some("{\r\n"));

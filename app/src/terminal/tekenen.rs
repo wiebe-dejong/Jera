@@ -1,6 +1,3 @@
-//! Tekent het raster van de terminal. Eerst leest `lees` onder het slot wat er te tekenen is, daarna
-//! tekent `teken` zonder slot, zodat het programma intussen door kan.
-
 use alacritty_terminal::{
     event::EventListener,
     grid::Dimensions,
@@ -13,24 +10,19 @@ use gpui_kit::*;
 use super::tekens::{self, Punt, Vorm};
 use crate::thema::{self, Thema};
 
-/// Tekst met dezelfde opmaak, die in één keer getekend wordt.
 struct Tekst {
     row: i32,
     col: usize,
     cells: usize,
-    /// De eerste cel na een los teken, met de cellen van wat er bij hem getekend wordt.
     eind: usize,
     text: String,
     color: Rgba,
     bold: bool,
     italic: bool,
-    /// Eén teken dat zijn plek zelf krijgt: twee cellen breed, of uit meer dan één code.
     los: bool,
-    /// Rechts ervan is een lege cel, waar het teken in mag uitlopen.
     ruim: bool,
 }
 
-/// Een rij cellen met dezelfde grond, of met dezelfde lijn eronder of erdoor.
 #[derive(Debug, PartialEq)]
 struct Strook<T> {
     row: i32,
@@ -49,17 +41,14 @@ enum Streep {
     Door,
 }
 
-/// Wat er in beeld staat, los van de terminal.
 pub struct Beeld {
     gronden: Vec<Strook<Rgba>>,
     eigen: Vec<(i32, usize, char, Rgba)>,
     teksten: Vec<Tekst>,
     strepen: Vec<Strook<(Streep, Rgba)>>,
-    /// De vorm van de cursor, zijn plek en hoeveel cellen hij breed is. Leeg als hij niet in beeld staat.
     cursor: Option<(CursorShape, i32, usize, usize)>,
 }
 
-/// Voegt een cel toe aan de laatste strook als die ervoor ligt en hetzelfde is.
 fn voeg_toe<T: PartialEq>(stroken: &mut Vec<Strook<T>>, row: i32, col: usize, cells: usize, wat: T) {
     match stroken.last_mut() {
         Some(last) if last.row == row && last.col + last.cells == col && last.wat == wat => last.cells += cells,
@@ -67,12 +56,10 @@ fn voeg_toe<T: PartialEq>(stroken: &mut Vec<Strook<T>>, row: i32, col: usize, ce
     }
 }
 
-/// Leest wat er in beeld staat. Onder `link` komt een lijn.
 pub fn lees<T: EventListener>(term: &Term<T>, thema: &Thema, link: Option<(CellPoint, CellPoint)>) -> Beeld {
     let content = term.renderable_content();
     let offset = content.display_offset as i32;
     let mut beeld = Beeld { gronden: Vec::new(), eigen: Vec::new(), teksten: Vec::new(), strepen: Vec::new(), cursor: None };
-    // Dezelfde lijnen op één rij kunnen door elkaar lopen; per soort zijn ze wel op volgorde.
     let (mut onder, mut door) = (Vec::new(), Vec::new());
     for indexed in content.display_iter {
         let cell = indexed.cell;
@@ -122,7 +109,6 @@ pub fn lees<T: EventListener>(term: &Term<T>, thema: &Thema, link: Option<(CellP
             beeld.eigen.push((row, col, cell.c, fg));
             continue;
         }
-        // Een huidskleur, of wat na een verbinder komt, hoort bij de emoji ervoor en wordt er één beeld mee.
         if let Some(last) = beeld.teksten.last_mut().filter(|last| wide && last.los && last.row == row && last.eind == col) {
             if last.text.ends_with('\u{200d}') || matches!(cell.c, '\u{1f3fb}'..='\u{1f3ff}') {
                 last.text.push(cell.c);
@@ -178,7 +164,6 @@ fn onderstreping(flags: Flags) -> Option<Streep> {
     .find_map(|(vlag, streep)| flags.contains(vlag).then_some(streep))
 }
 
-/// De maat van een cel bij een lettergrootte, en waar de letter in de cel op staat.
 #[derive(Clone, Copy)]
 pub struct Letter {
     grootte: Pixels,
@@ -187,7 +172,6 @@ pub struct Letter {
     grondlijn: Pixels,
 }
 
-/// De breedte van een cel volgt uit de letter, de hoogte uit de regelhoogte.
 pub fn letter(grootte: f32, window: &Window) -> Letter {
     let grootte = px(grootte);
     let maat = window.text_system().shape_line("M".into(), grootte, &[text_run(1, rgb(0), false, false)], None);
@@ -210,7 +194,6 @@ fn text_run(len: usize, color: Rgba, bold: bool, italic: bool) -> TextRun {
     }
 }
 
-/// Rekent cellen om naar het scherm. De randen liggen op hele pixels van het scherm.
 struct Raster {
     origin: Point<Pixels>,
     letter: Letter,
@@ -218,7 +201,6 @@ struct Raster {
 }
 
 impl Raster {
-    /// De linkerrand van kolom `col`, in pixels van het scherm.
     fn x(&self, col: usize) -> i32 {
         (f32::from(self.origin.x + self.letter.cell_w * col as f32) * self.schaal).round() as i32
     }
@@ -227,7 +209,6 @@ impl Raster {
         (f32::from(self.origin.y + self.letter.cell_h * row as f32) * self.schaal).round() as i32
     }
 
-    /// Een vlak in pixels van het scherm.
     fn vlak(&self, x0: i32, y0: i32, x1: i32, y1: i32) -> Bounds<Pixels> {
         let p = |n: i32| px(n as f32 / self.schaal);
         Bounds::from_corners(point(p(x0), p(y0)), point(p(x1), p(y1)))
@@ -237,26 +218,20 @@ impl Raster {
         self.vlak(self.x(col), self.y(row), self.x(col + cells), self.y(row + 1))
     }
 
-    /// De dikte van een dunne lijn in pixels van het scherm.
     fn dun(&self) -> i32 {
         ((f32::from(self.letter.grootte) * self.schaal * 0.08).round() as i32).max(1)
     }
 }
 
-/// Tekst die een invoermethode nog aan het maken is, op de plek van de cursor.
 pub struct InWording<'a>(pub &'a str);
 
-/// Hoe de cursor eruitziet.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Cursor {
     Weg,
-    /// In de vorm die het programma vraagt.
     Vol,
-    /// Zonder focus.
     Open,
 }
 
-/// Tekent `beeld` met de linkerbovenhoek op `origin`. Geeft de plek van de cursor.
 #[allow(clippy::too_many_arguments)]
 pub fn teken(
     beeld: Beeld,
@@ -276,7 +251,6 @@ pub fn teken(
     for &(row, col, c, kleur) in &beeld.eigen {
         teken_eigen(&raster, row, col, c, kleur, window);
     }
-    // Een lijn eronder ligt onder de letter, een lijn erdoor erop.
     for strook in beeld.strepen.iter().filter(|s| s.wat.0 != Streep::Door) {
         teken_streep(&raster, strook, window);
     }
@@ -285,7 +259,6 @@ pub fn teken(
         let run = [text_run(tekst.text.len(), tekst.color, tekst.bold, tekst.italic)];
         let tekst_in = SharedString::from(tekst.text);
         if !tekst.los {
-            // Elk teken krijgt precies één cel, ook als het uit een ander lettertype komt.
             let line = window.text_system().shape_line(tekst_in, letter.grootte, &run, Some(letter.cell_w));
             let _ = line.paint(plek, letter.cell_h, TextAlign::Left, None, window, cx);
             continue;
@@ -294,7 +267,6 @@ pub fn teken(
         let ruimte = if tekst.ruim { vak + letter.cell_w } else { vak };
         let mut line = window.text_system().shape_line(tekst_in.clone(), letter.grootte, &run, None);
         if line.width > ruimte * 1.01 {
-            // Een emoji is breder dan zijn cellen; kleiner past hij.
             let past = letter.grootte * (ruimte / line.width);
             line = window.text_system().shape_line(tekst_in, past, &run, None);
         }
@@ -326,7 +298,6 @@ pub fn teken(
     Some(vak)
 }
 
-/// De tekst die nog in wording is, met een lijn eronder. Past hij niet, dan schuift hij naar links.
 fn teken_in_wording(
     tekst: &str,
     plek: Point<Pixels>,
@@ -360,7 +331,6 @@ fn teken_eigen(raster: &Raster, row: i32, col: usize, c: char, kleur: Rgba, wind
             Vorm::Lijn(dik, punten) => (PathBuilder::stroke(px(dik / raster.schaal)), punten),
         };
         if let Some(pad) = pad(bouwer, &punten, plek) {
-            // Een schuine lijn steekt met zijn hoeken buiten de cel; die horen er niet bij.
             let vak = raster.vlak(x0, y0, x0 + w, y0 + h);
             window.with_content_mask(Some(ContentMask { bounds: vak }), |window| window.paint_path(pad, kleur));
         }
@@ -368,7 +338,6 @@ fn teken_eigen(raster: &Raster, row: i32, col: usize, c: char, kleur: Rgba, wind
 }
 
 fn pad(mut bouwer: PathBuilder, punten: &[Punt], plek: impl Fn(f32, f32) -> Point<Pixels>) -> Option<Path<Pixels>> {
-    // Zo ver staan de stuurpunten van een kwart ellips.
     const KWART: f32 = 0.5523;
     let mut vorige = None;
     for punt in punten {
@@ -399,7 +368,6 @@ fn teken_streep(raster: &Raster, strook: &Strook<(Streep, Rgba)>, window: &mut W
     let (boven, onder) = (raster.y(strook.row), raster.y(strook.row + 1));
     let dun = raster.dun();
     let grond = boven + (f32::from(raster.letter.grondlijn) * raster.schaal).round() as i32;
-    // Net onder de letters, en altijd binnen de regel.
     let y = (grond + dun).min(onder - dun * 3);
     let mut vlak = |x0: i32, y: i32, x1: i32| window.paint_quad(fill(raster.vlak(x0, y, x1, y + dun), kleur));
     match streep {
@@ -422,7 +390,6 @@ fn teken_streep(raster: &Raster, strook: &Strook<(Streep, Rgba)>, window: &mut W
             window.paint_underline(point(p(x0), p(y)), p(x1 - x0), &stijl);
         }
         Streep::Door => {
-            // Door het midden van de kleine letters.
             let omhoog = f32::from(raster.letter.grootte) * raster.schaal * 0.275;
             vlak(x0, grond - omhoog.round() as i32 - dun / 2, x1);
         }
@@ -443,8 +410,6 @@ fn to_rgba(rgb: Rgb) -> Rgba {
     Rgba { r: rgb.r as f32 / 255.0, g: rgb.g as f32 / 255.0, b: rgb.b as f32 / 255.0, a: 1.0 }
 }
 
-/// De kleur bij een index als het programma die niet zelf heeft gezet.
-/// 0-15 ANSI, 16-231 kleurkubus, 232-255 grijs, daarna de benoemde kleuren.
 pub fn default_rgb(index: usize, thema: &Thema) -> Rgb {
     let hex = match index {
         0..=15 => thema.ansi[index],
@@ -475,7 +440,6 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn samengestelde_tekens() {
-        // e met een los accent, een emoji met een variant, en een gezin met verbinders.
         let b = beeld("ae\u{301}b ❤\u{fe0f} 👨\u{200d}👩");
         let teksten: Vec<_> = b.teksten.iter().map(|t| (t.col, t.cells, t.text.as_str(), t.los)).collect();
         assert_eq!(
@@ -498,7 +462,6 @@ mod tests {
         let ink = rgb(thema::DONKER.ink);
         let b = beeld("\x1b[4ma b\x1b[4:3;58;2;255;0;0mc\x1b[0;9md\x1b[4:2me\x1b[0;4:4mf\x1b[4:5mg");
         let strook = |col, cells, streep, kleur| Strook { row: 0, col, cells, wat: (streep, kleur) };
-        // De spatie tussen a en b heeft ook een lijn.
         assert_eq!(
             b.strepen,
             [
@@ -526,7 +489,6 @@ mod tests {
         assert_eq!(beeld("ab\x1b[4 q").cursor, Some((CursorShape::Underline, 0, 2, 1)));
         assert_eq!(beeld("ab\x1b[?25l").cursor, None);
         assert_eq!(beeld("漢\r").cursor, Some((CursorShape::Block, 0, 0, 2)));
-        // Teruggescrold valt de cursor onder het beeld.
         let mut t = term(&"x\r\n".repeat(20), 20);
         t.scroll_display(alacritty_terminal::grid::Scroll::Delta(3));
         assert_eq!(lees(&t, &thema::DONKER, None).cursor, None);

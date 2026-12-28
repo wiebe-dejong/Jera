@@ -1,6 +1,3 @@
-//! Wat Jera onthoudt voor na een herstart: de tabs met hun sessies, in `sessies.json` in de
-//! gegevensmap. Hoe een sessie haar gesprek terugkrijgt staat in `commando` van `Soort`.
-
 use std::{
     io,
     path::{Path, PathBuf},
@@ -11,7 +8,6 @@ use serde_json::{Value, json};
 use crate::opslag;
 use crate::venster::{Soort, is_id};
 
-/// De tabs, en op welke plek de actieve staat.
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Bewaard {
     pub actief: usize,
@@ -26,14 +22,10 @@ pub struct Tab {
     pub naast: Option<Naast>,
 }
 
-/// De tweede terminal, naast die van de gekozen sessie.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Naast {
-    /// Welke sessie van de tab.
     pub sessie: usize,
-    /// Ze staat links van de gekozen sessie.
     pub links: bool,
-    /// Het deel van de breedte voor de linker terminal.
     pub deel: f32,
 }
 
@@ -41,13 +33,10 @@ pub struct Naast {
 pub struct Sessie {
     pub map: PathBuf,
     pub soort: Soort,
-    /// Het id van haar gesprek. Leeg zolang ze er geen heeft.
     pub gesprek: Option<String>,
-    /// De naam die ik haar gaf.
     pub naam: Option<String>,
 }
 
-/// Hoe een soort in het bestand heet.
 const SOORTEN: [(&str, Soort); 5] = [
     ("claude", Soort::Claude),
     ("terminal", Soort::Terminal),
@@ -83,8 +72,6 @@ pub fn bewaar(pad: &Path, bewaard: &Bewaard) -> io::Result<()> {
     opslag::schrijf(pad, json!({ "actief": bewaard.actief, "tabs": tabs }).to_string().as_bytes())
 }
 
-/// Leest de tabs terug. Een map die er niet meer is, valt weg, en ook een sessie die niet te lezen
-/// is. Zonder bestand is er niets; een kapot bestand gaat apart.
 pub fn lees(pad: &Path) -> Bewaard {
     let json = opslag::lees_json(pad);
     let (tabs, actief) = over(&json["tabs"], &json["actief"], |tab| {
@@ -92,7 +79,6 @@ pub fn lees(pad: &Path) -> Bewaard {
         let (sessies, gekozen) = over(&tab["sessies"], &tab["gekozen"], |s| {
             let tekst = |sleutel: &str| s[sleutel].as_str().map(String::from);
             let soort = SOORTEN.iter().find(|(woord, _)| s["soort"] == **woord)?.1;
-            // Het id gaat mee in een commando voor de shell.
             let gesprek = tekst("gesprek").filter(|id| is_id(id));
             Some(Sessie { map: map(&s["map"])?, soort, gesprek, naam: tekst("naam") })
         });
@@ -101,7 +87,6 @@ pub fn lees(pad: &Path) -> Bewaard {
     Bewaard { actief, tabs }
 }
 
-/// De tweede terminal. Valt een van de twee sessies weg, dan is er geen tweede meer.
 fn naast(tab: &Value, gekozen: usize) -> Option<Naast> {
     let json = &tab["naast"];
     let plek = json["sessie"].as_u64()? as usize;
@@ -115,7 +100,6 @@ fn naast(tab: &Value, gekozen: usize) -> Option<Naast> {
     (sessie != gekozen).then(|| Naast { sessie, links: json["links"] == true, deel })
 }
 
-/// Wat er van een lijst te lezen is, en waar het gekozen onderdeel daarin nu staat.
 fn over<T>(lijst: &Value, gekozen: &Value, lees: impl Fn(&Value) -> Option<T>) -> (Vec<T>, usize) {
     let gekozen = gekozen.as_u64().unwrap_or_default() as usize;
     let mut plek = 0;
@@ -138,7 +122,6 @@ fn map(json: &Value) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// Een lege map voor deze test, met daarin de mappen `a` en `b`.
     fn proefmap(naam: &str) -> PathBuf {
         let map = std::env::temp_dir().join(format!("jera-herstart-{naam}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&map);
@@ -165,7 +148,6 @@ mod tests {
                 Tab { root: map.join("a"), gekozen: 3, sessies, naast: Some(Naast { sessie: 1, links: true, deel: 0.25 }) },
             ],
         };
-        // De gegevensmap bestaat de eerste keer nog niet.
         let pad = map.join("gegevens/sessies.json");
         bewaar(&pad, &bewaard).unwrap();
         bewaar(&pad, &bewaard).unwrap();
@@ -182,7 +164,6 @@ mod tests {
         let claude = |map: &PathBuf| sessie(map.clone(), Soort::Claude, None);
         let tabs = vec![
             Tab { root: weg.clone(), gekozen: 0, sessies: vec![claude(&weg)], naast: None },
-            // De gekozen sessie blijft gekozen als er een voor haar wegvalt.
             Tab { root: a.clone(), gekozen: 2, sessies: vec![claude(&a), claude(&weg), claude(&b)], naast: None },
             Tab { root: b.clone(), gekozen: 0, sessies: vec![claude(&weg)], naast: None },
         ];
@@ -195,7 +176,6 @@ mod tests {
         std::fs::remove_dir_all(map).unwrap();
     }
 
-    /// Een oud bestand kent `naast` niet, en de tweede terminal schuift mee als er een sessie wegvalt.
     #[test]
     fn tweede_terminal() {
         let map = proefmap("naast");
@@ -227,7 +207,6 @@ mod tests {
             std::fs::write(&pad, tekst).unwrap();
             assert_eq!(lees(&pad), Bewaard::default(), "{tekst}");
         }
-        // Wat wel te lezen is, blijft. Een id dat de shell iets zou laten doen, telt niet.
         let a = map.join("a");
         let regel = |soort: &str, id: &str| json!({ "map": a, "soort": soort, "gesprek": id });
         let sessies = [regel("onbekend", "x"), regel("claude", "x; rm -rf /"), regel("claude", "--last"), regel("codex", "01a2")];

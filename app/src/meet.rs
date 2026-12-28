@@ -1,10 +1,3 @@
-//! De metingen van `proef/meet.sh`, achter `--features schermafdruk`: Jera meet zichzelf in een
-//! proefomgeving, print per meting `meet <naam> <getal>` en stopt.
-//!
-//! Slaapt het scherm of ligt het venster achter een ander, dan laat macOS niets tekenen. Dan tekent
-//! deze meting zelf zodra er iets verandert, hoogstens 120 keer per seconde. Wat ze meet is dus het
-//! werk van Jera; het laatste stuk, van de videokaart naar het scherm, zit er niet in.
-
 use std::{
     path::PathBuf,
     sync::{
@@ -21,17 +14,12 @@ use crate::opslag::slot;
 use crate::terminal::TerminalView;
 use crate::venster::Jera;
 
-/// De tijd tussen twee beelden op een scherm van 120 Hz.
 const BEELD: Duration = Duration::from_micros(8333);
 
 static VOORAAN: AtomicBool = AtomicBool::new(false);
-/// Wanneer de terminal het laatst getekend is, en waar de cursor toen stond.
 static GETEKEND: Mutex<Option<(Instant, Bounds<Pixels>)>> = Mutex::new(None);
-/// Hoeveel beelden er getekend zijn.
 static BEELDEN: AtomicUsize = AtomicUsize::new(0);
-/// Hoe lang elk beeld kostte dat de meting zelf tekende omdat er iets veranderde.
 static DUREN: Mutex<Vec<Duration>> = Mutex::new(Vec::new());
-/// Hoe lang elke keer lezen van een git-repo duurde.
 static GIT: Mutex<Vec<Duration>> = Mutex::new(Vec::new());
 static TAB: AtomicUsize = AtomicUsize::new(0);
 
@@ -39,7 +27,6 @@ pub fn aan() -> bool {
     std::env::var_os("JERA_MEET").is_some()
 }
 
-/// Of de meting doet alsof Jera vooraan staat, zonder iemand uit zijn werk te halen.
 pub fn vooraan() -> bool {
     VOORAAN.load(Ordering::Relaxed)
 }
@@ -63,7 +50,6 @@ fn ms(duur: Duration) -> f64 {
     duur.as_secs_f64() * 1000.0
 }
 
-/// De waarde waar `deel` van de metingen onder blijft.
 fn grens(mut duren: Vec<Duration>, deel: f64) -> f64 {
     duren.sort();
     let plek = ((duren.len() as f64 * deel) as usize).min(duren.len().saturating_sub(1));
@@ -71,7 +57,6 @@ fn grens(mut duren: Vec<Duration>, deel: f64) -> f64 {
 }
 
 fn verbruik() -> libc::rusage_info_v4 {
-    // Veilig: macOS vult een struct van deze soort.
     unsafe {
         let mut info: libc::rusage_info_v4 = std::mem::zeroed();
         libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, (&raw mut info).cast());
@@ -79,17 +64,14 @@ fn verbruik() -> libc::rusage_info_v4 {
     }
 }
 
-/// Het geheugen van Jera zoals Activiteitenweergave het telt, in MB.
 fn geheugen() -> f64 {
     verbruik().ri_phys_footprint as f64 / 1e6
 }
 
-/// De rekentijd van Jera en van de programma's die ze startte en die klaar zijn.
 fn rekentijd() -> Duration {
     [libc::RUSAGE_SELF, libc::RUSAGE_CHILDREN]
         .into_iter()
         .map(|wie| {
-            // Veilig: macOS vult een struct van alleen getallen.
             let r = unsafe {
                 let mut r: libc::rusage = std::mem::zeroed();
                 libc::getrusage(wie, &mut r);
@@ -100,10 +82,8 @@ fn rekentijd() -> Duration {
         .sum()
 }
 
-/// Houdt macOS ervan af Jera te vertragen, zoals bij een app waarin iemand werkt.
 pub fn wakker(aan: Option<Retained<AnyObject>>) -> Option<Retained<AnyObject>> {
     use objc2_foundation::NSString;
-    // Veilig: `NSProcessInfo` kent beide aanroepen, en `aan` komt uit de eerste.
     unsafe {
         let info: Retained<AnyObject> = msg_send![objc2::class!(NSProcessInfo), processInfo];
         if let Some(aan) = aan {
@@ -115,7 +95,6 @@ pub fn wakker(aan: Option<Retained<AnyObject>>) -> Option<Retained<AnyObject>> {
     }
 }
 
-/// Tekent het venster en geeft hoe lang dat duurde.
 fn teken(cx: &mut AsyncWindowContext) -> Duration {
     cx.update(|window, cx| {
         let begin = Instant::now();
@@ -144,7 +123,6 @@ async fn wacht_op(naam: &str, tot: Duration, cx: &AsyncWindowContext, mut klaar:
 struct Meting {
     jera: WeakEntity<Jera>,
     map: PathBuf,
-    /// Per tab de terminals van de sessies.
     terminals: Vec<Vec<Entity<TerminalView>>>,
     wakker: Option<Retained<AnyObject>>,
 }
@@ -162,13 +140,11 @@ impl Meting {
         let _ = cx.update(|_, cx| self.terminals[tab][sessie].read(cx).write(bytes));
     }
 
-    /// Een regel voor de shell die een bestand maakt als hij aan de beurt is; zo is te zien dat het vorige klaar is.
     fn merk(&self, naam: &str) -> (String, PathBuf) {
         let pad = self.map.join(naam);
         (format!("touch '{}'\r", pad.display()), pad)
     }
 
-    /// Een toets, tot het beeld waarin de cursor verschoven is.
     async fn toets(&self, cx: &mut AsyncWindowContext) -> Duration {
         let voor = slot(&GETEKEND).map(|(_, plek)| plek);
         let begin = Instant::now();
@@ -190,7 +166,6 @@ impl Meting {
     }
 
     async fn draai(mut self, cx: &mut AsyncWindowContext) {
-        // Alle shells zijn op, en de eerste keer lezen is klaar.
         slaap(Duration::from_secs(6), cx).await;
         wacht_op("git", Duration::from_secs(30), cx, || slot(&GIT).len() >= self.terminals.len()).await;
         uit("git_eerste_keer", slot(&GIT).iter().max().copied().map_or(f64::NAN, ms));
@@ -198,7 +173,6 @@ impl Meting {
 
         self.belasting("rust_voor", cx).await;
 
-        // Typen terwijl vijf andere sessies uitvoer geven.
         self.stap("kies 2", cx);
         self.typ(0, 2, "cat > /dev/null\r", cx);
         let druk = [(0, 3), (1, 2), (2, 2), (3, 2), (4, 2)];
@@ -221,7 +195,6 @@ impl Meting {
             self.typ(tab, sessie, "\x03", cx);
         }
 
-        // Wisselen: van de klik tot het beeld getekend is.
         slaap(Duration::from_secs(1), cx).await;
         for (naam, aantal) in [("kies", self.terminals[0].len()), ("tab", self.terminals.len())] {
             let mut duren = Vec::new();
@@ -235,7 +208,6 @@ impl Meting {
             uit(&format!("wissel_{naam}"), grens(duren, 0.95));
         }
 
-        // Het git-paneel in de grote repo.
         self.stap("tab 0", cx);
         teken(cx);
         let gelezen = slot(&GIT).len();
@@ -254,7 +226,6 @@ impl Meting {
         uit("git_scrollen", grens(duren, 0.95));
         self.stap("git", cx);
 
-        // Scrollen door 10.000 regels met kleuren.
         self.stap("tab 1", cx);
         self.stap("kies 3", cx);
         let (merk, pad) = self.merk("gevuld");
@@ -269,14 +240,12 @@ impl Meting {
         }
         uit("scrollen", grens(duren, 0.95));
 
-        // 100 MB uitvoer.
         let (merk, pad) = self.merk("klaar");
         self.typ(1, 3, &format!("yes 'een regel uit een log van een build' | head -c 100000000\r{merk}"), cx);
         uit("uitvoer_100mb", ms(wacht_op("100 MB", Duration::from_secs(60), cx, || pad.exists()).await));
         slaap(Duration::from_secs(1), cx).await;
         uit("geheugen_100mb", geheugen());
 
-        // Een stroom die niet ophoudt.
         self.typ(1, 3, "yes\r", cx);
         slaap(Duration::from_millis(500), cx).await;
         slot(&DUREN).clear();
@@ -284,7 +253,6 @@ impl Meting {
         let begin = Instant::now();
         slaap(Duration::from_secs(3), cx).await;
         uit("stroom_beelden", (BEELDEN.load(Ordering::Relaxed) - beelden) as f64 / begin.elapsed().as_secs_f64());
-        // Tekent GPUI zelf, dan is er alleen een aantal: een keer zelf tekenen geeft de duur.
         slot(&DUREN).push(teken(cx));
         uit("stroom", grens(std::mem::take(&mut *slot(&DUREN)), 0.95));
         let (merk, pad) = self.merk("gestopt");
@@ -292,7 +260,6 @@ impl Meting {
         self.typ(1, 3, &merk, cx);
         uit("stroom_stop", ms(wacht_op("Ctrl-C", Duration::from_secs(10), cx, || pad.exists()).await));
 
-        // Als laatste: op de achtergrond remt macOS Jera, en dat werkt even door.
         wakker(self.wakker.take());
         VOORAAN.store(false, Ordering::Relaxed);
         self.stap("achter", cx);
@@ -312,7 +279,6 @@ impl Meting {
     }
 }
 
-/// Begint te meten als `JERA_MEET` een map noemt.
 pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
     let Some(map) = std::env::var_os("JERA_MEET").map(PathBuf::from) else { return };
     let begonnen = crate::claude::proces(std::process::id()).map(|p| Duration::new(p.start.0, p.start.1 as u32 * 1000));
@@ -324,7 +290,6 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
     let jera = cx.weak_entity();
     cx.spawn_in(window, async move |_, cx| {
         while wekker.recv_async().await.is_ok() {
-            // Is het venster te zien, dan tekent GPUI zelf, op de klok van het scherm.
             if cx.update(|window, _| window.is_visible()).unwrap_or(false) {
                 let toen = BEELDEN.load(Ordering::Relaxed);
                 slaap(BEELD * 4, cx).await;
@@ -353,8 +318,6 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 let terminal = meting.jera.update(cx, |jera, _| jera.gekozen_terminal().cloned()).ok().flatten();
                 let Some(terminal) = terminal else { continue };
                 let vuil = vuil.clone();
-                // GPUI tekent het venster opnieuw als een terminal verandert die het bij het vorige beeld
-                // las: die van de tab in beeld.
                 let _ = cx.update(|_, cx| {
                     cx.observe(&terminal, move |_, _| if TAB.load(Ordering::Relaxed) == tab { let _ = vuil.try_send(()); }).detach()
                 });

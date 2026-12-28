@@ -1,7 +1,3 @@
-//! De services van een project bij Render, met hun laatste deploy. Jera leest alleen, met de API van
-//! Render (https://api-docs.render.com/reference/list-services en `/list-deploys`, gelezen 2026-12-25).
-//! De sleutel van de gebruiker staat in de sleutelhanger van macOS, nooit in een bestand of het logboek.
-
 use std::{
     io::Write,
     path::Path,
@@ -13,21 +9,15 @@ use serde_json::Value;
 
 use crate::taal::t;
 
-/// Het adres van de API.
 pub const ADRES: &str = "https://api.render.com/v1";
-/// Waar iemand een sleutel maakt.
 pub const SLEUTELS: &str = "https://dashboard.render.com/u/settings#api-keys";
-/// Zo lang mag een vraag duren.
 const WACHT: Duration = Duration::from_secs(10);
-/// Meer services dan in zoveel bladzijden van honderd leest Jera niet.
 const MAX_BLADEN: usize = 10;
 
-/// De API-sleutel. Zonder `Debug`, zodat hij niet per ongeluk ergens in komt te staan.
 #[derive(Clone, PartialEq)]
 pub struct Sleutel(String);
 
 impl Sleutel {
-    /// Uit wat iemand invulde. Alleen letters, cijfers, `_` en `-`: hij gaat in een opdracht en een kop.
     pub fn uit(tekst: &str) -> Option<Self> {
         let tekst = tekst.trim();
         let goed = (8..=200).contains(&tekst.len()) && tekst.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
@@ -35,14 +25,11 @@ impl Sleutel {
     }
 }
 
-/// Een service met de repo waar hij uit komt.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Service {
     id: String,
     pub naam: String,
-    /// Zoals `github.com/eigenaar/naam`, zie `repo`.
     repo: String,
-    /// De live app. Een achtergrondproces heeft er geen.
     url: Option<String>,
     dashboard: String,
     gepauzeerd: bool,
@@ -54,7 +41,6 @@ pub enum Stand {
     Bezig,
     Mislukt,
     Gepauzeerd,
-    /// Er is nog geen deploy, of Render meldt iets wat Jera niet kent.
     Onbekend,
 }
 
@@ -70,30 +56,23 @@ impl Stand {
     }
 }
 
-/// Een service zoals hij in de regel staat.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Regel {
     pub id: String,
     pub naam: String,
     pub stand: Stand,
-    /// De commit die live staat: het begin van zijn hash en de eerste regel van zijn bericht.
     pub live: Option<(String, String)>,
-    /// Wat een klik opent: de app, of bij een mislukte deploy zijn logs.
     pub opent: String,
 }
 
 #[derive(PartialEq, Debug)]
 pub enum Fout {
-    /// Render kent de sleutel niet (meer), of hij mag dit niet lezen.
     Geweigerd,
-    /// De service is er niet meer.
     Weg,
-    /// Te veel vragen: zo lang wachten.
     Rustig(Duration),
     Anders(String),
 }
 
-/// Praat met de API.
 #[derive(Clone)]
 pub struct Render {
     agent: ureq::Agent,
@@ -105,7 +84,6 @@ impl Render {
     pub fn new(adres: &str, sleutel: Sleutel) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(WACHT))
-            // De sleutel gaat alleen naar het adres hierboven.
             .max_redirects(0)
             .https_only(adres.starts_with("https://"))
             .http_status_as_error(false)
@@ -138,12 +116,10 @@ impl Render {
         }
     }
 
-    /// Of Render de sleutel kent.
     pub fn probeer(&self) -> Result<(), Fout> {
         self.vraag("/services?limit=1").map(drop)
     }
 
-    /// Alle services van de gebruiker die uit een repo komen, zonder previews.
     pub fn services(&self) -> Result<Vec<Service>, Fout> {
         let mut uit = Vec::new();
         let mut verder = String::new();
@@ -158,7 +134,6 @@ impl Render {
         Ok(uit)
     }
 
-    /// De service met zijn laatste deploy.
     pub fn regel(&self, service: &Service) -> Result<Regel, Fout> {
         let deploys = self.vraag(&format!("/services/{}/deploys?limit=20", service.id))?;
         let deploys = deploys.as_array().ok_or_else(onleesbaar)?;
@@ -170,7 +145,6 @@ fn onleesbaar() -> Fout {
     Fout::Anders("onverwacht antwoord".into())
 }
 
-/// Een cursor gaat terug in het adres. Staat er iets vreemds in, dan leest Jera niet verder.
 fn is_cursor(cursor: &str) -> bool {
     !cursor.is_empty() && cursor.chars().all(|c| c.is_ascii_alphanumeric() || "_-.~=".contains(c))
 }
@@ -187,13 +161,10 @@ fn service(json: &Value) -> Option<Service> {
     })
 }
 
-/// Een adres dat Jera mag openen: alleen het web.
 fn web(json: &Value) -> Option<String> {
     json.as_str().filter(|url| url.starts_with("https://")).map(str::to_string)
 }
 
-/// De laatste deploy telt voor de stand. Een geannuleerde of vervangen deploy veranderde niets, dus
-/// dan telt die ervoor.
 fn regel(service: &Service, mut deploys: Vec<&Value>) -> Regel {
     deploys.sort_by_key(|deploy| std::cmp::Reverse(deploy["createdAt"].as_str()));
     let status = |deploy: &Value| deploy["status"].as_str().unwrap_or_default().to_string();
@@ -224,7 +195,6 @@ fn regel(service: &Service, mut deploys: Vec<&Value>) -> Regel {
     }
 }
 
-/// Het adres van een repo zonder wat per manier van klonen verschilt: `github.com/eigenaar/naam`.
 fn repo(adres: &str) -> Option<String> {
     let rest = match adres.split_once("://") {
         Some((soort, rest)) => {
@@ -233,7 +203,6 @@ fn repo(adres: &str) -> Option<String> {
             }
             rest.to_string()
         }
-        // Zoals `git@github.com:eigenaar/naam`. Een pad op deze Mac heeft geen dubbele punt.
         None => adres.split_once(':').map(|(host, pad)| format!("{host}/{pad}"))?,
     };
     let (host, pad) = rest.split_once('/')?;
@@ -243,7 +212,6 @@ fn repo(adres: &str) -> Option<String> {
     (!host.is_empty() && pad.contains('/')).then(|| format!("{host}/{pad}").to_lowercase())
 }
 
-/// De services die uit de repo in `root` komen.
 pub fn van_project(root: &Path, services: &[Service]) -> Vec<Service> {
     let uit = crate::programma::git().arg("-C").arg(root).args(["remote", "-v"]).output();
     let uit = uit.map(|uit| String::from_utf8_lossy(&uit.stdout).into_owned()).unwrap_or_default();
@@ -253,10 +221,8 @@ pub fn van_project(root: &Path, services: &[Service]) -> Vec<Service> {
     van
 }
 
-/// De naam van de sleutel in de sleutelhanger. `verwijder.sh` kent hem ook.
 const DIENST: &str = "Jera: Render";
 
-/// Een test-Jera en een proef hebben hun eigen.
 fn dienst() -> &'static str {
     match (crate::proefmap().is_some(), cfg!(debug_assertions)) {
         (true, _) => "Jera proef: Render",
@@ -267,7 +233,6 @@ fn dienst() -> &'static str {
 
 const ACCOUNT: &str = "api";
 
-/// De bewaarde sleutel, of niets. Kan wachten op de sleutelhanger, dus nooit op de main thread.
 pub fn lees_sleutel() -> Option<Sleutel> {
     let uit = Command::new("/usr/bin/security")
         .args(["find-generic-password", "-a", ACCOUNT, "-s", dienst(), "-w"])
@@ -277,8 +242,6 @@ pub fn lees_sleutel() -> Option<Sleutel> {
     Sleutel::uit(&String::from_utf8_lossy(&uit.stdout)).filter(|_| uit.status.success())
 }
 
-/// Bewaart de sleutel in de sleutelhanger. Hij gaat via de invoer van `security`: wat in de
-/// argumenten van een programma staat, kan elk ander programma lezen.
 pub fn bewaar_sleutel(sleutel: &Sleutel) -> Result<(), String> {
     let mislukt = || t("De sleutelhanger bewaart de sleutel niet.", "The keychain does not store the key.").to_string();
     let mut kind = Command::new("/usr/bin/security")
@@ -293,7 +256,6 @@ pub fn bewaar_sleutel(sleutel: &Sleutel) -> Result<(), String> {
         let _ = invoer.write_all(opdracht.as_bytes());
     }
     let _ = kind.wait();
-    // `security -i` meldt een mislukte opdracht niet, dus Jera leest de sleutel terug.
     if lees_sleutel().as_ref() == Some(sleutel) {
         return Ok(());
     }
@@ -301,14 +263,12 @@ pub fn bewaar_sleutel(sleutel: &Sleutel) -> Result<(), String> {
     Err(mislukt())
 }
 
-/// Haalt de sleutel uit de sleutelhanger.
 pub fn vergeet_sleutel() -> Result<(), String> {
     let uit = Command::new("/usr/bin/security")
         .args(["delete-generic-password", "-a", ACCOUNT, "-s", dienst()])
         .stdin(Stdio::null())
         .output()
         .map_err(|fout| fout.to_string())?;
-    // 44: hij was er al niet meer.
     if uit.status.success() || uit.status.code() == Some(44) {
         return Ok(());
     }
@@ -329,7 +289,6 @@ mod tests {
 
     use super::*;
 
-    /// Een nagemaakte API: geeft per pad een antwoord, en onthoudt wat er gevraagd is.
     fn server(antwoorden: Vec<(&'static str, &'static str, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
         let luister = TcpListener::bind("127.0.0.1:0").unwrap();
         let adres = format!("http://{}", luister.local_addr().unwrap());

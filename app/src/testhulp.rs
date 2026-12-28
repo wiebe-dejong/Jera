@@ -1,5 +1,3 @@
-//! De testhulp achter `--features schermafdruk`: beelden van het venster en nagespeelde invoer.
-
 use std::{
     io::Write,
     path::PathBuf,
@@ -10,16 +8,6 @@ use gpui_kit::*;
 
 use crate::venster::Jera;
 
-/// JERA_SHOT=pad bewaart elke seconde het venster als afbeelding.
-/// JERA_TYPE=stap|stap typt de stappen een voor een in de gekozen sessie, vanaf acht seconden.
-/// In een stap staat \\r voor Enter en \\e voor Escape. Een stap met @ ervoor gaat naar
-/// `Jera::test_stap`. "muis x y" zet de muis op die plek, "klik x y" klikt daar en "toets x"
-/// drukt die toets in zoals het toetsenbord en laat hem los. "elders x" doet dat in het andere venster
-/// dat het laatst openging, en "actie jera::Sneltoetsen" doet wat dat onderdeel van het menu doet.
-/// "rechts x y" opent daar het menu en "boom pad" bewaart wat een schermlezer van het venster ziet. "code n" en "code n option" geven toets n van het
-/// toetsenbord (14 is e) aan macOS, zodat ook dode toetsen en invoermethodes meedoen. "sleep x y x y" sleept van de ene plek naar de
-/// andere, "drop x y pad" zet dat bestand daar neer zoals vanuit Finder, "boven x y pad" sleept het
-/// daarheen zonder los te laten. Met JERA_FILM loopt in plaats hiervan `film`.
 pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
     if let Ok(map) = std::env::var("JERA_FILM") {
         film(map.into(), window, cx);
@@ -33,8 +21,6 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
         .map(|step| step.replace("\\r", "\r").replace("\\e", "\x1b"))
         .rev()
         .collect();
-    // JERA_GROOTTE=900x700|1300x800 zet het venster na het typen op die maten, 30 ms na elkaar,
-    // zoals bij slepen aan de rand. JERA_GROOTTE_NA=seconden: wanneer, standaard 8.
     let mut maten: Vec<Size<Pixels>> = std::env::var("JERA_GROOTTE")
         .unwrap_or_default()
         .split('|')
@@ -56,7 +42,6 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                     cx.background_executor().timer(Duration::from_millis(30)).await;
                 }
             }
-            // "muis x y" zet de muis op die plek in het venster, in punten.
             let step = match step.as_deref().and_then(|s| s.strip_prefix("muis ")) {
                 Some(plek) => {
                     if let Some((x, y)) = plek.split_once(' ').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
@@ -110,7 +95,6 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                 }
                 Some(stap) if stap.starts_with("boom ") => {
                     vraag_boom();
-                    // De eerste keer maakt pas het volgende beeld de boom.
                     for _ in 0..2 {
                         let _ = cx.update(|window, cx| {
                             window.refresh();
@@ -144,7 +128,6 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                             beweeg(naar),
                             PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: naar, modifiers: Modifiers::default(), click_count: 1 }),
                         ];
-                        // Na elke stap een beeld: wat het indrukken of bewegen verandert, geldt pas dan.
                         for stap in stappen {
                             let _ = cx.update(|window, cx| {
                                 window.dispatch_event(stap, cx);
@@ -187,13 +170,11 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
                     None => {}
                 }
             });
-            // Zelf tekenen: slaapt het scherm of is het venster bedekt, dan doet macOS dat niet.
             let _ = cx.update(|window, cx| {
                 let Some(path) = shot else { return };
                 window.draw(cx).clear(cx);
                 match window.render_to_image() {
                     Ok(image) => {
-                        // Eerst ernaast, zodat wie de afbeelding leest nooit een halve krijgt.
                         let tijdelijk = format!("{path}.tmp.png");
                         if image.save(&tijdelijk).is_ok() {
                             let _ = std::fs::rename(&tijdelijk, &path);
@@ -210,9 +191,7 @@ pub fn start(window: &mut Window, cx: &mut Context<Jera>) {
     .detach();
 }
 
-/// Een toets, neer en op: een knop doet zijn werk bij het loslaten van Enter of spatie.
 pub fn druk(toets: Keystroke, window: &mut Window, cx: &mut App) {
-    // Van een Enter maakt `dispatch_keystroke` ook tekst in het veld; macOS doet dat niet.
     if toets.key == "enter" {
         let neer = KeyDownEvent { keystroke: toets.clone(), is_held: false, prefer_character_input: false };
         window.dispatch_event(PlatformInput::KeyDown(neer), cx);
@@ -222,13 +201,11 @@ pub fn druk(toets: Keystroke, window: &mut Window, cx: &mut App) {
     window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: toets }), cx);
 }
 
-/// Geeft een toets aan het venster zoals macOS dat doet, zonder hem naar andere apps te sturen.
 fn toetscode(code: u16, option: bool) {
     use objc2::{class, encode::{Encoding, RefEncode}, msg_send, runtime::AnyObject};
     use std::ffi::c_void;
     #[repr(C)]
     struct CGEvent(c_void);
-    // Veilig: zo heet het type in de aanroep van AppKit.
     unsafe impl RefEncode for CGEvent {
         const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
     }
@@ -237,7 +214,6 @@ fn toetscode(code: u16, option: bool) {
         fn CGEventCreateKeyboardEvent(bron: *const c_void, code: u16, neer: bool) -> *mut CGEvent;
         fn CGEventSetFlags(event: *mut CGEvent, vlaggen: u64);
     }
-    // Veilig: op de main thread, met een venster dat bestaat zolang de testhulp loopt.
     unsafe {
         let event = CGEventCreateKeyboardEvent(std::ptr::null(), code, true);
         CGEventSetFlags(event, if option { 1 << 19 } else { 0 });
@@ -246,17 +222,14 @@ fn toetscode(code: u16, option: bool) {
         let vensters: *mut AnyObject = msg_send![app, windows];
         let venster: *mut AnyObject = msg_send![vensters, firstObject];
         let vlak: *mut AnyObject = msg_send![venster, firstResponder];
-        // Ook als een andere app vooraan staat.
         let invoer: *mut AnyObject = msg_send![vlak, inputContext];
         let _: () = msg_send![invoer, activate];
         let _: () = msg_send![vlak, keyDown: event];
     }
 }
 
-/// Vraagt het venster om zijn onderdelen zoals een schermlezer dat doet. Vanaf dan houdt GPUI de boom bij.
 fn vraag_boom() {
     use objc2::{class, msg_send, runtime::AnyObject};
-    // Veilig: op de main thread, met een venster dat bestaat zolang de testhulp loopt.
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         let vensters: *mut AnyObject = msg_send![app, windows];
@@ -266,21 +239,12 @@ fn vraag_boom() {
     }
 }
 
-/// Beelden per seconde van een opname.
 const TEMPO: f64 = 30.0;
 
 pub fn filmt() -> bool {
     std::env::var_os("JERA_FILM").is_some()
 }
 
-/// JERA_FILM=map neemt elk venster op een vaste klok op, voor `proef/film/`. Het draaiboek staat in
-/// `draaiboek` in die map: per regel het aantal seconden na de start en een stap. "naar x y duur"
-/// beweegt de muis, "neer" en "op" zijn de knop, "toets x" en "@stap" werken als in `start`,
-/// "typ tekst" typt in de gekozen sessie, "einde" stopt Jera.
-///
-/// Per venster komt er een bestand `n.beelden`, met per beeld de tijd (f64), het vak dat veranderde
-/// en de maat van het venster (zes keer u32: x, y, breed, hoog, venster breed, venster hoog) en de
-/// pixels van dat vak. In `verloop` staan de muis en de stappen met hun tijd.
 fn film(map: PathBuf, window: &mut Window, cx: &mut Context<Jera>) {
     let mut stappen: Vec<(f64, String)> = std::fs::read_to_string(map.join("draaiboek"))
         .unwrap_or_default()
@@ -289,13 +253,11 @@ fn film(map: PathBuf, window: &mut Window, cx: &mut Context<Jera>) {
         .collect();
     stappen.reverse();
     let hoofd = window.window_handle();
-    // Tot Jera stopt.
     std::mem::forget(crate::meet::wakker(None));
     cx.spawn_in(window, async move |this, cx| {
         let Ok(mut verloop) = std::fs::File::create(map.join("verloop")) else { return };
         let mut opnames: Vec<(AnyWindowHandle, Opname)> = Vec::new();
         let (mut muis, mut ingedrukt) = ((600.0f64, 420.0f64), false);
-        // Waar de muis vandaan komt, waar hij heen gaat, en wanneer hij vertrok met hoe lang het duurt.
         let mut reis: Option<[(f64, f64); 3]> = None;
         let begin = Instant::now();
         let mut beeld = 0.0;
@@ -328,7 +290,6 @@ fn film(map: PathBuf, window: &mut Window, cx: &mut Context<Jera>) {
                             }
                         });
                     }
-                    // Zonder de vraag over sessies die nog bezig zijn.
                     "einde" => std::process::exit(0),
                     _ => {
                         let _ = this.update_in(cx, |jera, window, cx| jera.test_stap(stap.trim_start_matches('@'), window, cx));
@@ -383,14 +344,12 @@ fn film(map: PathBuf, window: &mut Window, cx: &mut Context<Jera>) {
             if gelukt.is_err() {
                 return;
             }
-            // Was een beeld te laat, dan slaat de opname het over; de tijd staat bij elk beeld.
             beeld = (begin.elapsed().as_secs_f64() * TEMPO).floor() + 1.0;
         }
     })
     .detach();
 }
 
-/// De opname van een venster: alleen wat sinds het vorige beeld veranderde gaat naar de schijf.
 struct Opname {
     uit: Option<std::fs::File>,
     vorige: Vec<u8>,

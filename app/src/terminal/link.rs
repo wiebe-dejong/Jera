@@ -1,5 +1,3 @@
-//! Wat er in de terminal met ⌘-klik opent: een url, of een pad dat bestaat.
-
 use std::path::{Path, PathBuf};
 
 use alacritty_terminal::{
@@ -22,7 +20,6 @@ pub struct Link {
     pub doel: Doel,
 }
 
-/// Zoveel regels boven en onder de muis kan een link hoogstens doorlopen.
 const REGELS: i32 = 50;
 
 pub fn open(doel: &Doel, cx: &mut App) {
@@ -32,8 +29,6 @@ pub fn open(doel: &Doel, cx: &mut App) {
     }
 }
 
-/// De link op een plek: wat het programma zelf als link opgaf (OSC 8), een url, of een pad dat
-/// bestaat. Een pad of url kan over meer regels doorlopen.
 pub fn link_at<T>(term: &Term<T>, point: CellPoint, dir: &Path) -> Option<Link> {
     let grid = term.grid();
     let last = grid.last_column();
@@ -59,7 +54,6 @@ pub fn link_at<T>(term: &Term<T>, point: CellPoint, dir: &Path) -> Option<Link> 
             }
             if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
                 cells.push((cell.c, plek));
-                // Een accent dat los achter zijn letter staat hoort bij de naam.
                 cells.extend(cell.zerowidth().into_iter().flatten().map(|c| (*c, plek)));
             }
         }
@@ -81,7 +75,6 @@ pub fn link_at<T>(term: &Term<T>, point: CellPoint, dir: &Path) -> Option<Link> 
     while b + 1 < cells.len() && !grens(cells[b + 1].0) {
         b += 1;
     }
-    // Een leesteken aan het eind hoort bij de zin.
     while b > a && ".:;!?".contains(cells[b].0) {
         b -= 1;
     }
@@ -93,7 +86,6 @@ pub fn link_at<T>(term: &Term<T>, point: CellPoint, dir: &Path) -> Option<Link> 
     let doel = if web(&tekst) {
         Doel::Url(tekst)
     } else {
-        // Een regelnummer erachter, zoals `src/main.rs:12`, hoort niet bij het pad.
         let pad = tekst.split(':').next()?;
         if !pad.chars().any(char::is_alphanumeric) {
             return None;
@@ -111,13 +103,10 @@ fn web(tekst: &str) -> bool {
     tekst.starts_with("https://") || tekst.starts_with("http://")
 }
 
-/// Het doel van een link die het programma opgaf. Alleen het web en bestanden op deze Mac: een ander
-/// soort link kan een app starten.
 fn opgegeven_doel(uri: &str) -> Option<Doel> {
     if web(uri) {
         return Some(Doel::Url(uri.to_string()));
     }
-    // `file://<computer>/pad`; de naam van de computer telt niet.
     let pad = uri.strip_prefix("file://")?;
     let pad = PathBuf::from(crate::documenten::ontcijfer(&pad[pad.find('/')?..]));
     pad.exists().then_some(Doel::Pad(pad))
@@ -138,11 +127,10 @@ mod tests {
         let t = term("zie src/main.rs:12, en `Cargo.toml`.", 80);
         assert!(matches!(at(&t, 0, 6), Some(Doel::Pad(p)) if p.ends_with("src/main.rs")));
         assert!(matches!(at(&t, 0, 25), Some(Doel::Pad(p)) if p.ends_with("Cargo.toml")));
-        assert_eq!(at(&t, 0, 1), None); // "zie" bestaat niet
-        assert_eq!(at(&t, 0, 3), None); // spatie
+        assert_eq!(at(&t, 0, 1), None);
+        assert_eq!(at(&t, 0, 3), None);
         let t = term("open http://localhost:3000/a.", 80);
         assert_eq!(at(&t, 0, 10), Some(Doel::Url("http://localhost:3000/a".into())));
-        // Doorlopend over twee regels.
         let t = term("xx https://example.com/abcdef", 12);
         assert_eq!(at(&t, 1, 2), Some(Doel::Url("https://example.com/abcdef".into())));
     }
@@ -153,7 +141,6 @@ mod tests {
         assert_eq!(link("https://example.com/a"), Some(Doel::Url("https://example.com/a".into())));
         let map = env!("CARGO_MANIFEST_DIR");
         assert_eq!(link(&format!("file://mac.local{map}/Cargo%2Etoml")), Some(Doel::Pad(format!("{map}/Cargo.toml").into())));
-        // Een ander soort link start een app.
         for uri in ["ssh://host", "x-apple.systempreferences:a", "javascript:alert(1)", "file://", "file:///bestaat/niet"] {
             assert_eq!(link(uri), None, "{uri}");
         }

@@ -1,12 +1,3 @@
-//! Het git-paneel: de branches van de repo als graaf, rechts naast de terminal. Een klik op een branch
-//! opent zijn menu: commit, push, update, checkout en verwijderen; bij de hoofdbranch ook opruimen.
-//! Commit opent de commit view op de plek van de graaf.
-//! De stijl komt uit `stijl/design-system/components/GitPaneel`:
-//! recht, de namen getrapt boven de lijnen, de dagen rechts op hun lijn.
-//!
-//! `indeling` rekent uit waar alles staat, `tekening` tekent wat in beeld is, `menu` is het menu van een
-//! branch, `staten` toont wat er mis of nog niet klaar is, en `commit` is de commit view.
-
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
@@ -41,39 +32,29 @@ use staten::Melding;
 pub use tekening::svg;
 use tekening::*;
 
-/// Zo oud mogen de gelezen branches zijn als het paneel open is.
 const VERVERS: Duration = Duration::from_secs(20);
-/// Zolang er nog geen branches zijn kijkt het paneel vaker: dan ben ik er net mee bezig.
 const VERVERS_LEEG: Duration = Duration::from_secs(3);
-/// Zo vaak haalt het paneel op bij GitHub, zolang het open is.
 const OPHALEN: Duration = Duration::from_secs(300);
 
-// de maten van de graaf
-const LW: f32 = 43.0; // afstand tussen twee lijnen
-const X0: f32 = 22.0; // de eerste lijn
-const RHMIN: f32 = 26.0; // kleinste afstand tussen twee rijen
-const RN: f32 = 18.0; // een regel in de kop met de namen
-const RUIMTE: f32 = 4.0; // kleinste afstand tussen twee randen
+const LW: f32 = 43.0;
+const X0: f32 = 22.0;
+const RHMIN: f32 = 26.0;
+const RN: f32 = 18.0;
+const RUIMTE: f32 = 4.0;
 const LIJN: f32 = 1.5;
 const PUNT: f32 = 3.0;
 const KOP: f32 = 6.5;
 const KOP_LIJN: f32 = 2.0;
-/// Breedte van een teken in JetBrains Mono, per px lettergrootte.
 const TEKEN: f32 = 0.6;
-/// Smaller kan het paneel niet: dan passen de knoppen van de commit view niet meer.
 pub const SMALST: f32 = 230.0;
-/// Zo breed is het paneel vanzelf minstens.
 const VANZELF: f32 = 270.0;
 
-/// Wat voor map dit is.
 #[derive(Clone, Copy, PartialEq)]
 enum Map {
-    /// Nog niet gelezen.
     Onbekend,
     GeenGit,
     GeenRepo,
     Repo,
-    /// Git kan er niets mee; de reden staat in `lees_fout`.
     Fout,
 }
 
@@ -82,46 +63,32 @@ pub struct GitPaneel {
     lezer: Arc<Mutex<git::Lezer>>,
     map: Map,
     lees_fout: Option<Melding>,
-    /// Wat er gelezen is, met waar alles in de graaf staat.
     ind: Option<Rc<Indeling>>,
     staat: Staat,
     leest: bool,
     gelezen: Option<Instant>,
-    /// Hoe ver ik naar beneden scrolde. Het tekenen begrenst het op de onderkant.
     schuif: Rc<Cell<f32>>,
-    /// Hoe ver ik opzij scrolde, als de graaf breder is dan het paneel. Het tekenen begrenst het ook.
     opzij: Rc<Cell<f32>>,
-    /// Ik zei zelf dat deze repo zijn eigen programma's mag starten.
     vertrouwd: bool,
-    /// Hoeveel oudere commits per branch gelezen worden.
     diep: usize,
     oorsprong: Rc<Cell<Point<Pixels>>>,
     doelen: Rc<RefCell<Vec<Doel>>>,
-    /// Waar de repo op GitHub kan komen, en welke gekozen is.
     eigenaars: Vec<String>,
     eigenaar: usize,
-    /// Waarom er geen eigenaars zijn.
     gh_fout: Option<Melding>,
     gh_leest: bool,
     zichtbaar: bool,
     opgehaald: Option<Instant>,
     haalt_op: bool,
     ophaal_fout: Option<Melding>,
-    /// Claude is bezig in deze repo: dan geen checkout, want die verandert de bestanden onder Claude.
     claude_bezig: bool,
-    /// Hoe breed de graaf in beeld is, en hoe hoog.
     maat: Rc<Cell<Size<Pixels>>>,
-    /// De graaf is voor Tab één halte; de pijlen kiezen erin wat Enter aanklikt.
     focus: FocusHandle,
     gekozen: Option<Klik>,
-    /// Het menu van een branch: de naam en waar ik klikte.
     menu: Option<(String, Point<Pixels>)>,
     menu_focus: FocusHandle,
-    /// Wat de focus had voor het menu openging.
     menu_terug: Option<FocusHandle>,
-    /// De commit view, zolang hij open is: dan staat hij op de plek van de graaf.
     commit: Option<commit::CommitView>,
-    /// Wat Jera nu doet, zoals "pushen feat/x".
     bezig: Option<String>,
     fout: Option<Melding>,
 }
@@ -179,14 +146,11 @@ impl GitPaneel {
         }
     }
 
-    /// Geen checkout zolang Claude bezig is.
     fn kan(&self, actie: Actie) -> bool {
         !(actie == Actie::Checkout && self.claude_bezig)
     }
 
-    /// Doet een actie op de achtergrond, en leest daarna opnieuw.
     fn doe(&mut self, actie: Actie, naam: String, window: &mut Window, cx: &mut Context<Self>) {
-        // ook via `Opnieuw`: een checkout verandert de bestanden onder Claude
         if self.bezig.is_some() || !self.kan(actie) {
             return;
         }
@@ -228,12 +192,10 @@ impl GitPaneel {
         .detach();
     }
 
-    /// Hoe breed het paneel vanzelf is.
     pub fn breedte(&self) -> f32 {
         self.ind.as_ref().map_or(VANZELF, |i| i.vanzelf())
     }
 
-    /// Of het paneel open staat. Bij het openen leest het opnieuw en haalt het meteen op.
     pub fn zet_zichtbaar(&mut self, open: bool) {
         if open && !self.zichtbaar {
             self.opgehaald = None;
@@ -242,9 +204,7 @@ impl GitPaneel {
         self.zichtbaar = open;
     }
 
-    /// Haalt op bij GitHub als het paneel open is en het langer dan `OPHALEN` geleden is.
     fn haal_op(&mut self, cx: &mut Context<Self>) {
-        // niet tijdens een actie: twee keer ophalen tegelijk laat er een mislukken
         if !self.zichtbaar || self.haalt_op || self.bezig.is_some() || !self.heeft_remote() {
             return;
         }
@@ -261,9 +221,7 @@ impl GitPaneel {
                 p.gelezen = None;
                 match uitkomst {
                     Ok(()) => p.ophaal_fout = None,
-                    // zonder netwerk mislukt het elke keer hetzelfde: dat hoeft maar een keer in het logboek
                     Err(fout) if p.ophaal_fout.as_ref().is_some_and(|m| m.fout.soort == fout.soort) => {}
-                    // een sessie haalde net zelf op
                     Err(fout) if fout.soort == Soort::Slot => {}
                     Err(fout) => {
                         git::noteer("ophalen", &fout);
@@ -277,8 +235,6 @@ impl GitPaneel {
         .detach();
     }
 
-    /// Leest de branches opnieuw als ze te oud zijn. Met het paneel dicht alleen de eerste keer, zodat ze klaarstaan,
-    /// en na een actie.
     pub fn ververs(&mut self, cx: &mut Context<Self>) {
         self.haal_op(cx);
         let grens = if self.repo().is_some_and(|r| !r.branches.is_empty()) { VERVERS } else { VERVERS_LEEG };
@@ -291,7 +247,6 @@ impl GitPaneel {
             if !vertrouwd {
                 git::mag_lezen(&root)?;
             }
-            // na een panic halverwege klopt wat hij onthield misschien niet: de volgende keer begint hij leeg
             let mut lezer = slot(&lezer);
             let mut nu = std::mem::take(&mut *lezer);
             #[cfg(feature = "schermafdruk")]
@@ -329,10 +284,8 @@ impl GitPaneel {
             (self.map, self.ind) = (Map::GeenGit, None);
             return;
         }
-        // dezelfde fout als net: laat staan wat ik openklapte, en noteer hem niet nog eens
         if self.lees_fout.as_ref().is_none_or(|m| m.fout != fout) {
             git::noteer("lezen", &fout);
-            // te lang of even op slot: de vorige keer klopt nog
             if self.ind.is_none() {
                 self.map = Map::Fout;
             }
@@ -340,24 +293,19 @@ impl GitPaneel {
         }
     }
 
-    /// Wat ik openklapte veranderde: rekent de graaf opnieuw uit.
     fn deel_in(&mut self) {
         if let Some(ind) = &self.ind {
             self.ind = Some(Rc::new(Indeling::new(ind.repo.clone(), &self.staat)));
         }
     }
 
-    /// Leest verder terug in de tijd. Leest het paneel al, dan vraagt het tekenen er daarna opnieuw om.
     fn lees_verder(&mut self, cx: &mut Context<Self>) {
-        // lukt het lezen niet, dan probeert `ververs` het later weer; anders vraagt het tekenen er meteen opnieuw om
         let Some(diep) = dieper(self.diep).filter(|_| !self.leest && self.lees_fout.is_none()) else { return };
         self.diep = diep;
         self.gelezen = None;
         self.ververs(cx);
     }
 
-    /// Een knop als de muis erin staat, anders het dichtstbijzijnde punt binnen 30 px opzij en 20 px
-    /// boven of onder. Punten op een lijn liggen dichter bij elkaar, dus langs een lijn zit geen gat.
     fn doel_op(&self, positie: Point<Pixels>) -> Option<usize> {
         let p = positie - self.oorsprong.get();
         let (x, y) = (f32::from(p.x), f32::from(p.y));
@@ -395,13 +343,10 @@ impl GitPaneel {
             }
             Klik::UpdateAlles => self.doe(Actie::UpdateAlles, String::new(), window, cx),
             Klik::Branch(naam) => self.open_menu(naam, plek, window, cx),
-            // een klik op het open bolletje opent meteen de commit view
             Klik::Commit(naam) => self.open_commit(naam, window, cx),
         }
     }
 
-    /// De toetsen van de graaf: de pijlen kiezen, Enter en spatie klikken op wat gekozen is, en PageUp en PageDown
-    /// schuiven door de tijd.
     fn graaf_toets(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let toets = e.keystroke.key.as_str();
         if e.keystroke.modifiers.modified() {
@@ -428,7 +373,6 @@ impl GitPaneel {
             }
             (Some((klik, x, ..)), _) => {
                 self.gekozen = Some(klik);
-                // in een smal paneel ligt een deel achter de rand
                 let ruim = f32::from(maat.width) - LW;
                 self.opzij.set(self.opzij.get().clamp((x - ruim).max(0.0), (x - LW).max(0.0)));
             }
@@ -439,7 +383,6 @@ impl GitPaneel {
         cx.notify();
     }
 
-    /// Hoe een doel in de graaf heet voor een schermlezer.
     fn doel_naam(ind: &Indeling, staat: &Staat, doel: &Doel) -> String {
         let repo = &ind.repo;
         let branch = |naam: &str| repo.branches.iter().find(|b| b.naam == naam);
@@ -467,8 +410,6 @@ impl GitPaneel {
         }
     }
 
-    /// Over de tekening heen: de ring om wat gekozen is, en voor een schermlezer elk doel met zijn naam. Een klik van de
-    /// schermlezer komt als muisklik bij de graaf.
     #[allow(clippy::too_many_arguments)]
     fn over_graaf(ind: &Indeling, staat: &Staat, doelen: &[Doel], gekozen: Option<&Klik>, ring_om: bool, opzij: f32, th: &Thema, window: &Window) -> AnyElement {
         let lezer = window.is_a11y_active();
@@ -493,7 +434,6 @@ impl GitPaneel {
         div().relative().size_full().children(vakken.collect::<Vec<_>>()).into_any_element()
     }
 
-    /// De branches als graaf.
     fn graaf(&mut self, ind: Rc<Indeling>, th: &'static Thema, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let staat = self.staat.clone();
         let (oorsprong, doelen, paneel) = (self.oorsprong.clone(), self.doelen.clone(), cx.weak_entity());
@@ -513,7 +453,6 @@ impl GitPaneel {
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                 let delta = e.delta.pixel_delta(window.line_height());
                 let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-                // één richting tegelijk: anders schuift de graaf opzij terwijl ik naar beneden scrol
                 if dx.abs() > dy.abs() {
                     this.opzij.set((this.opzij.get() - dx).max(0.0));
                 } else {
@@ -537,7 +476,6 @@ impl GitPaneel {
             .child(
                 canvas(
                     move |vak, window, cx| {
-                        // in een smaller paneel houdt de graaf zijn breedte: de rest ligt achter de rand
                         let breed = px(ind.breed).max(vak.size.width);
                         opzij.set(opzij.get().min(f32::from(breed - vak.size.width)));
                         let bounds = Bounds::new(point(vak.left() - px(opzij.get()), vak.top()), size(breed, vak.size.height));
@@ -565,12 +503,10 @@ impl GitPaneel {
     }
 }
 
-/// Hoeveel oudere commits de volgende keer, zolang er meer te lezen kan zijn.
 fn dieper(diep: usize) -> Option<usize> {
     (diep < git::MEEST).then(|| diep.saturating_mul(4).min(git::MEEST))
 }
 
-/// Doet werk op de achtergrond; een panic daarin is een fout in beeld, en geen actie die blijft hangen.
 fn veilig<T>(werk: impl FnOnce() -> Result<T, Fout>) -> Result<T, Fout> {
     crate::crash::veilig(werk).unwrap_or_else(|| Err(Fout::new(Soort::Anders, "")))
 }

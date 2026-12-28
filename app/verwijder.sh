@@ -1,13 +1,6 @@
 #!/bin/sh
-# Removes Jera. Asks what may go; everything goes to the Trash. Never touches ~/.claude.
-#   curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/verwijder.sh | sh
-# Without questions, with your tabs, settings, log and Render key:
-#   curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/verwijder.sh | sh -s -- --alles
-# If Jera is not in /Applications or ~/Applications, name the folder it is in.
-
 stop() { echo "$1" >&2; exit 1; }
 
-# Het antwoord komt van het toetsenbord, want de invoer is dit script zelf.
 vraag() {
   printf '%s [y/N] ' "$1" >/dev/tty
   read -r antwoord </dev/tty || return 1
@@ -23,12 +16,11 @@ weg() {
   echo "Moved to the Trash: $1"
 }
 
-# De sleutel van Render in de sleutelhanger, onder de namen uit `src/render.rs`.
 vergeet_sleutel() {
   security delete-generic-password -a api -s 'Jera: Render' >/dev/null 2>&1
   case $? in
     0) echo "Removed your Render API key from the keychain." ;;
-    44) ;; # Er was geen sleutel.
+    44) ;;
     *) echo "Could not remove your Render API key. Look for 'Jera: Render' in Keychain Access." >&2 ;;
   esac
 }
@@ -54,7 +46,6 @@ verwijder() {
     gevonden=1
     [ -n "$alles" ] || vraag "Remove $plek/Jera.app?" || continue
     weg "$plek/Jera.app"
-    # De vorige versie, die Jera bewaarde om naar terug te kunnen.
     rm -rf "$plek/.Jera-update"
   done
   [ -n "$gevonden" ] || echo "No Jera.app found."

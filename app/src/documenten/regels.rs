@@ -1,14 +1,9 @@
-//! Een bestand dat alleen te lezen is: de tekst zoals ze er staat, regel voor regel. Voor tekst die
-//! geen UTF-8 is en voor een bestand dat te groot is om te bewerken; alleen de regels in beeld
-//! worden getekend.
-
 use std::sync::Arc;
 
 use gpui_kit::*;
 
 use crate::thema as t;
 
-/// Zo lang wordt een regel in beeld hoogstens; de rest valt weg.
 const MAX_TEKENS: usize = 2000;
 
 pub fn lees(bytes: &[u8]) -> Vec<SharedString> {

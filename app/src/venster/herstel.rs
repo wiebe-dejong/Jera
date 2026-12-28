@@ -1,6 +1,3 @@
-//! De tabs en sessies terugzetten na een herstart, en ze bewaren zodra er iets verandert.
-//! Het bestand leest en schrijft `herstart.rs`. Ook het getal op het Dock-icoon volgt hier.
-
 use super::*;
 use crate::herstart::{self, Bewaard};
 use crate::instellingen;
@@ -10,13 +7,10 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-/// De tabs die nog naar de schijf moeten.
 static STRAKS: Straks<Bewaard> = Straks::new();
-/// Het bewaren lukte de laatste keer niet.
 static MISLUKT: AtomicBool = AtomicBool::new(false);
 
 impl Jera {
-    /// Zet de tabs en sessies van de vorige keer terug, met die op de laptop. Geeft of er iets terugkwam.
     pub fn herstel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let bewaard = herstart::lees(&herstart::bestand());
         let (weg, pc) = (laptop::weg(), instellingen::laptop());
@@ -53,8 +47,6 @@ impl Jera {
         !self.tabs.is_empty()
     }
 
-    /// Opent de mappen die ik bij de start meegaf. Kwam er in een map al een Claude-sessie terug,
-    /// dan gaat Jera daarheen.
     pub fn open_mappen(&mut self, mappen: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let nieuw = self.volgende_id;
         for map in mappen {
@@ -73,7 +65,6 @@ impl Jera {
         }
     }
 
-    /// Start ik Jera nog een keer, dan komt deze naar voren en opent de mappen die ik erbij noemde.
     pub fn volg_tweede(luister: Option<UnixListener>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(luister) = luister else { return };
         let vragen = crate::enkel::volg(luister);
@@ -98,10 +89,8 @@ impl Jera {
         .detach();
     }
 
-    /// Bewaart de tabs en sessies bij elke wijziging, en houdt het Dock-icoon bij.
     pub fn volg_wijzigingen(cx: &mut Context<Self>) {
         cx.observe_self(|this, cx| {
-            // Op de achtergrond: het schrijven wacht op de schijf.
             if this.bewaar_sessies() {
                 cx.background_executor().spawn(async { crate::crash::veilig(schrijf_sessies) }).detach();
             }
@@ -112,7 +101,6 @@ impl Jera {
             }
         })
         .detach();
-        // Bij het afsluiten stoppen de sessies ook; die komen juist wel terug.
         cx.on_app_quit(|this, _| {
             this.bewaar_sessies();
             schrijf_sessies();
@@ -122,9 +110,7 @@ impl Jera {
         .detach();
     }
 
-    /// Zet de tabs klaar voor `schrijf_sessies`. Waar als die nog aangeroepen moet worden.
     fn bewaar_sessies(&mut self) -> bool {
-        // Tijdens het slepen niet bij elke stap van de muis.
         if self.rand_gesleept || self.afsluiten {
             return false;
         }
@@ -147,7 +133,6 @@ impl Jera {
                 .collect(),
         });
         let nu = Bewaard { actief: self.actief, tabs: tabs.collect() };
-        // Lukte het schrijven niet, dan probeert Jera het bij de volgende wijziging weer.
         if self.bewaard.as_ref() == Some(&nu) && !MISLUKT.load(Ordering::Relaxed) {
             return false;
         }
@@ -156,7 +141,6 @@ impl Jera {
     }
 }
 
-/// Schrijft de laatste tabs. Lukt het niet, dan staat dat een keer in beeld, tot het weer lukt.
 fn schrijf_sessies() {
     STRAKS.schrijf(|nu| match herstart::bewaar(&herstart::bestand(), &nu) {
         Ok(()) => MISLUKT.store(false, Ordering::Relaxed),
@@ -173,7 +157,6 @@ fn schrijf_sessies() {
 mod tests {
     use super::*;
 
-    /// Verdergaan in een gesprek zet er alleen iets achter: ook dan stopt het werk als de sessie sluit.
     #[::core::prelude::v1::test]
     fn verder_in_een_gesprek() {
         let verwacht = [

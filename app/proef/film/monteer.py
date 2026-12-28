@@ -1,5 +1,3 @@
-"""Tekent de film uit de opnames en geeft hem aan ffmpeg.
-Gebruik: monteer.py <map met ochtend/ en terug/> <uit.mp4>     of met --beeld t [t ...] losse beelden."""
 import json, math, multiprocessing, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -10,11 +8,10 @@ from regie import *
 app = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 with open(f"{app}/../stijl/design-system/tokens.json") as f:
     KLEUR = {t["name"]: t["value"]["dark"] for t in json.load(f)["color"]["tokens"]}
-# De grond onder het venster: het groen van het app-icoon, donkerder naar de rand.
 GROND, GROND_RAND = (0x24, 0x48, 0x35), (0x10, 0x20, 0x17)
-RAND = (420, 280)  # Ruimte om het venster heen, in punten.
+RAND = (420, 280)
 HOEK = 10
-DUBBEL = 2  # De opname heeft twee pixels per punt.
+DUBBEL = 2
 
 
 def letter(maat, dikte="Regular"):
@@ -22,7 +19,6 @@ def letter(maat, dikte="Regular"):
 
 
 def gladde(maat, teken):
-    """Tekent vier keer zo groot en verkleint, voor gladde randen."""
     beeld = Image.new("RGBA", (maat[0] * 4, maat[1] * 4))
     teken(ImageDraw.Draw(beeld))
     return beeld.resize(maat, Image.LANCZOS)
@@ -36,8 +32,6 @@ def maak_grond(breed, hoog):
 
 
 class Laag:
-    """Een venster met ronde hoeken, de drie knoppen van macOS, een rand en een schaduw."""
-
     def __init__(self, maat):
         self.maat = maat
         self.om = 80 * DUBBEL
@@ -56,12 +50,10 @@ class Laag:
         self.rand.alpha_composite(knoppen)
 
     def op(self, doel, beeld, x, y):
-        """Zet het venster zelf neer, zonder schaduw. `x` en `y` in pixels van `doel`."""
         doel.paste(beeld, (x, y), self.masker)
         doel.paste(self.rand, (x, y), self.rand)
 
     def los(self, beeld):
-        """Het venster met zijn schaduw als doorzichtig beeld, voor als het beweegt."""
         uit = self.schaduw.copy()
         venster = beeld.convert("RGBA")
         venster.putalpha(self.masker)
@@ -101,8 +93,6 @@ class Film:
         self.donker = Image.new("RGB", (BREED, 200), KLEUR["bg"])
         self.schaduw = Image.fromarray(np.uint8(250 * np.clip(np.linspace(0, 1.7, 200), 0, 1) ** 1.3)[:, None].repeat(BREED, 1))
 
-    # Wat er los getekend is
-
     def maak_tekst(self, tekst):
         l = letter(34, "SemiBold")
         breed = int(l.getlength(tekst)) + 72
@@ -114,7 +104,6 @@ class Film:
         return vak
 
     def maak_andere(self):
-        """Een getekend venster van iets anders: alleen lijnen en vlakken, geen echte app."""
         W, H = 1320, 800
         def teken(d):
             k = lambda *p: [n * 4 for n in p]
@@ -130,7 +119,6 @@ class Film:
         return gladde((W, H), teken)
 
     def maak_melding(self):
-        """De melding, nagetekend in de letter en kleuren van Jera."""
         W, H = 640, 136
         vak = Image.new("RGBA", (W, H), KLEUR["bar"])
         d = ImageDraw.Draw(vak)
@@ -156,14 +144,11 @@ class Film:
         d.text((BREED // 2, 850), "macOS on Apple silicon · open source, MIT", font=letter(28), fill="#a9b8ae", anchor="mm")
         return beeld.convert("RGB")
 
-    # Een beeld
-
     def venster(self, clip, t):
         van, tot, opname, _, _, begin = self.clips[clip]
         return Image.fromarray(opname.op(begin + min(t, tot + OVERGANG) - van)[0])
 
     def beweging(self, t):
-        """Hoe ver het venster weg is (0 tot 1), zijn vergroting en hoe dekkend het is."""
         if WEG[0] < t < TERUG[1]:
             return (zacht(t, *WEG) if t < TERUG[0] else 1 - zacht(t, *TERUG)), 1.0, 1.0
         if STOP < t < START + 0.3:
@@ -172,7 +157,6 @@ class Film:
         return 0.0, 1.0, 1.0
 
     def tafereel(self, clip, t, cam):
-        """De grond met de vensters erop, door de camera gezien."""
         weg, maat, dekking = self.beweging(t)
         bewogen = weg or maat != 1 or dekking != 1
         podium = (self.grond if bewogen else self.podium).copy()
@@ -203,7 +187,6 @@ class Film:
         return podium.resize((BREED, HOOG), Image.LANCZOS if s < DUBBEL else Image.BICUBIC, box=vak)
 
     def muis_in(self, clip, t):
-        """De plek van de muis in beeld, uit de opname."""
         van, _, _, muis, _, begin = self.clips[clip]
         nu = begin + t - van
         x, y = np.interp(nu, muis[:, 0], muis[:, 1]), np.interp(nu, muis[:, 0], muis[:, 2])
@@ -211,14 +194,12 @@ class Film:
         return (x - cx) * s + BREED / 2, (y - cy) * s + HOOG / 2
 
     def muis(self, t):
-        """De plek van de muis en hoe dekkend hij is."""
         klik = (1800, 146)
         if t < TERUG[0]:
             d = zacht(t, 4.75, 5.75)
             return 1060 + (klik[0] - 1060) * d, 720 + (klik[1] - 720) * d, zacht(t, 4.5, 4.8)
         clip = max(n for n, c in enumerate(self.clips) if c[0] <= t)
         x, y = self.muis_in(clip, t)
-        # Aan het begin van een clip komt de muis van waar hij in de vorige was.
         van = self.clips[clip][0]
         if clip < 5 and t < van + 0.8:
             vx, vy = klik if clip == 1 else self.muis_in(clip - 1, van - 1e-3)
@@ -228,7 +209,6 @@ class Film:
         return x, y, dekking
 
     def kliks(self):
-        """Wanneer er in de film geklikt wordt."""
         uit = [MELDING_KLIK]
         for van, tot, _, _, stappen, begin in self.clips:
             uit += [van + tijd - begin for tijd, stap in stappen if stap == "neer" and begin <= tijd < begin + tot - van]
@@ -241,7 +221,6 @@ class Film:
         beeld = self.tafereel(clip, t, camera(t))
         van = self.clips[clip][0]
         if van in OVERGANGEN and t < van + OVERGANG:
-            # De vorige clip loopt nog even door, met de camera waar die toen stond.
             beeld = Image.blend(self.tafereel(clip - 1, t, camera(van - 1e-6)), beeld, zacht(t, van, van + OVERGANG))
         if WEG[0] < t < TERUG[1]:
             d = zacht(t, WEG[0] + 0.25, WEG[1] + 0.1) * (1 - zacht(t, TERUG[0], TERUG[0] + 0.3))
@@ -249,7 +228,6 @@ class Film:
                 onder = beeld.copy()
                 laag = self.andere
                 onder.paste(laag, ((BREED - laag.width) // 2, 100), laag)
-                # Het venster van Jera blijft erboven: waar dat ligt, komt de tekening er niet overheen.
                 weg = self.beweging(t)[0]
                 boven = round((weg * 1000 - HEEL[1]) * HEEL[2] + HOOG / 2)
                 gemengd = Image.blend(beeld, onder, d)
@@ -262,7 +240,6 @@ class Film:
                 x = round(BREED - (self.melding.width + 48) * d)
                 beeld.paste(self.melding, (x, 48), self.melding)
         self.toetsen(beeld, t)
-        # Dichtbij loopt het venster onder de tekst door: dan wordt het daar donker.
         d = min(max((camera(t)[2] - 1.35) / 0.15, 0), 1)
         if d > 0:
             beeld.paste(self.donker, (0, HOOG - self.schaduw.height), self.schaduw.point(lambda a: int(a * d)))
@@ -304,7 +281,6 @@ class Film:
                 r = 12 + 30 * (1 - (1 - d) ** 3)
                 ring = gladde((100, 100), lambda teken: teken.ellipse([(50 - r) * 4, (50 - r) * 4, (50 + r) * 4, (50 + r) * 4], outline=(0xA8, 0xD5, 0xE5, int(255 * (1 - d))), width=14))
                 beeld.paste(ring, (round(x) - 50, round(y) - 50), ring)
-        # Op delen van een pixel, zodat de muis vloeiend beweegt.
         fx, fy = x - 6 - math.floor(x - 6), y - 6 - math.floor(y - 6)
         pijl = self.pijl.transform((50, 62), Image.AFFINE, (4, 0, -fx * 4, 0, 4, -fy * 4), Image.BICUBIC)
         if dekking < 1:

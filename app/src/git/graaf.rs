@@ -1,29 +1,18 @@
-//! De commits van een repo in het geheugen. Git leest ze in één keer; daarna gaan vragen als "waar
-//! takte deze branch af" zonder een nieuw proces. Een commit verandert nooit, dus bij een volgende
-//! keer komt er alleen bij wat nieuw is.
-
 use std::{collections::HashMap, path::Path};
 
 use super::draai::{self, Fout, LEZEN, Loop};
 
-/// Zoveel commits leest de graaf hooguit. Wat ouder is telt niet mee voor de lijnen.
 pub const MEEST: usize = 100_000;
 
-/// De plek van een commit in de graaf.
 pub type Nr = u32;
 
 pub struct Knoop {
     pub h: String,
     pub ts: i64,
-    /// Alleen de ouders die gelezen zijn.
     pub ouders: Vec<Nr>,
-    /// Een merge, ook als niet alle ouders gelezen zijn.
     pub merge: bool,
-    /// De branch uit "Merge pull request #12 from eigenaar/branch".
     pub pr_van: Option<String>,
-    /// Een titel die eindigt op "(#12)": misschien een squash-merge.
     pub pr: bool,
-    /// Wie hem schreef en wanneer. Dat blijft gelijk bij een cherry-pick en een rebase.
     pub schrijver: u64,
 }
 
@@ -31,11 +20,9 @@ pub struct Knoop {
 pub struct Graaf {
     pub knopen: Vec<Knoop>,
     nrs: HashMap<String, Nr>,
-    /// De eindpunten die al gelezen zijn, met alles eronder.
     gelezen: Vec<String>,
 }
 
-/// Een verzameling commits die steeds opnieuw te gebruiken is zonder haar te wissen.
 #[derive(Default)]
 pub struct Merk {
     ronde: u32,
@@ -52,7 +39,6 @@ impl Merk {
         self.op[c as usize] == self.ronde
     }
 
-    /// Zet het merk. Geeft of het er nog niet stond.
     fn zet(&mut self, c: Nr) -> bool {
         std::mem::replace(&mut self.op[c as usize], self.ronde) != self.ronde
     }
@@ -78,13 +64,11 @@ impl Graaf {
         self.k(c).ouders.first().copied()
     }
 
-    /// Leest wat er onder deze eindpunten nog niet gelezen is.
     pub fn vul_aan(&mut self, map: &Path, eindpunten: &[&str]) -> Result<(), Fout> {
         if eindpunten.iter().all(|h| self.nrs.contains_key(*h)) {
             return Ok(());
         }
         if self.knopen.len() > 2 * MEEST || (!self.gelezen.is_empty() && self.lees_bij(map, eindpunten).is_err()) {
-            // een oud eindpunt bestaat niet meer: opnieuw beginnen
             *self = Graaf::default();
         }
         if self.gelezen.is_empty() {
@@ -138,7 +122,6 @@ impl Graaf {
         Ok(())
     }
 
-    /// Merkt `van` en alles eronder.
     pub fn onder(&self, van: Nr, merk: &mut Merk) {
         merk.begin(self.knopen.len());
         self.merk_onder(&[van], merk);
@@ -151,12 +134,10 @@ impl Graaf {
         }
     }
 
-    /// De hoofdlijn van een branch: steeds de eerste ouder.
     pub fn hoofdlijn(&self, van: Nr) -> impl Iterator<Item = Nr> + '_ {
         std::iter::successors(Some(van), |&c| self.ouder(c))
     }
 
-    /// De commits onder `van` die niet in `buiten` zitten, en de eerste die er wel in zitten.
     pub fn erboven(&self, van: Nr, buiten: &Merk, eigen: &mut Merk) -> (Vec<Nr>, Vec<Nr>) {
         eigen.begin(self.knopen.len());
         eigen.zet(van);
@@ -172,12 +153,10 @@ impl Graaf {
         (boven, rand)
     }
 
-    /// Uit gedeelde commits de nieuwste waar geen andere boven staat: de merge-base.
     pub fn nieuwste(&self, rand: &[Nr], merk: &mut Merk) -> Option<Nr> {
         if rand.len() < 2 {
             return rand.first().copied();
         }
-        // wat onder een andere uit de rand staat, valt af; ouder dan de oudste hoeft niemand te kijken
         let oudste = rand.iter().map(|&c| self.k(c).ts).min()?;
         merk.begin(self.knopen.len());
         let mut stapel: Vec<Nr> = rand.iter().flat_map(|&c| self.k(c).ouders.iter().copied()).collect();
@@ -189,7 +168,6 @@ impl Graaf {
         rand.iter().copied().filter(|&c| !merk.heeft(c)).max_by_key(|&c| self.k(c).ts)
     }
 
-    /// De merge-base van `a` en `b`.
     pub fn basis(&self, a: Nr, b: Nr, m1: &mut Merk, m2: &mut Merk) -> Option<Nr> {
         if a == b {
             return Some(a);

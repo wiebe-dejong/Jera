@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Maakt een nagemaakte grote repo: grote-repo.py <map> [commits] [branches] [bestanden]
-
-Een hoofdbranch met merges, branches die er overal van aftakken, waarvan de helft ook op de remote
-staat, en een remote ernaast in <map>.git."""
 import os, subprocess, sys
 
 map_ = os.path.abspath(sys.argv[1])
@@ -52,7 +48,6 @@ for nr in range(1, gewoon):
             schrijf((nr * 11 + i) % bestanden, f"export const werk = {nr + i};\n")
         if gedaan % 2:
             uit.write(f"reset refs/remotes/origin/feat/onderdeel-{gedaan}\nfrom :{top}\n\n".encode())
-        # Een op de drie is gemerged.
         if gedaan % 3 == 0:
             hoofd = commit("refs/heads/main", "Merge", nr, hoofd, top)
         gedaan += 1

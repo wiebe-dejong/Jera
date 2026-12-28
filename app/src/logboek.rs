@@ -1,6 +1,3 @@
-//! Het logboek: `logboek/jera.log` in de gegevensmap, alleen op deze Mac. Er staat in wat er misging,
-//! nooit wat er in een terminal staat, de inhoud van een bestand, een titel of een prompt.
-
 use std::{
     io::{Read, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
@@ -11,12 +8,8 @@ use std::{
 
 use crate::opslag;
 
-/// Groter wordt het logboek niet: dan begint een nieuw, en het vorige blijft staan.
 const MAX: u64 = 1 << 20;
-/// Langer dan dit wordt een regel niet.
 const MAX_REGEL: usize = 2000;
-/// Dezelfde fout komt binnen deze tijd niet nog een keer in het logboek: wat Jera steeds opnieuw
-/// leest, zou het anders vullen.
 const HERHAAL: Duration = Duration::from_secs(600);
 
 pub fn map() -> PathBuf {
@@ -27,14 +20,12 @@ pub fn bestand() -> PathBuf {
     map().join("jera.log")
 }
 
-/// Zet een regel in het logboek: de tijd, het onderdeel en wat er misging. Mislukt nooit hoorbaar.
 pub fn noteer(onderdeel: &str, tekst: &str) {
     let tekst: String = schoon(tekst).chars().take(MAX_REGEL).collect();
     let regel = format!("{} {onderdeel}: {}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), tekst.trim().replace('\n', " / "));
     if cfg!(debug_assertions) {
         eprint!("{regel}");
     }
-    // Een test schrijft niet in de gegevensmap.
     if cfg!(test) {
         return;
     }
@@ -46,7 +37,6 @@ pub fn noteer(onderdeel: &str, tekst: &str) {
         return;
     }
     laatst.push((kenmerk, Instant::now()));
-    // Tot hier vast: twee regels tegelijk schrijven of wisselen van bestand gaat zo ook goed.
     let pad = bestand();
     if std::fs::metadata(&pad).is_ok_and(|m| m.len() > MAX) {
         let _ = std::fs::rename(&pad, vorige());
@@ -56,23 +46,19 @@ pub fn noteer(onderdeel: &str, tekst: &str) {
     }
 }
 
-/// Het logboek van voor het huidige, zie `MAX`.
 fn vorige() -> PathBuf {
     map().join("jera.1.log")
 }
 
-/// Opent een bestand dat alleen ik mag lezen, met zijn map: erachter schrijven, of leeg beginnen.
 pub fn open_eigen(pad: &Path, erachter: bool) -> std::io::Result<std::fs::File> {
     if let Some(map) = pad.parent() {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(map)?;
     }
     let bestand = std::fs::OpenOptions::new().create(true).write(true).append(erachter).truncate(!erachter).mode(0o600).open(pad)?;
-    // Een bestand van een eerdere versie kan nog ruimere rechten hebben.
     bestand.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     Ok(bestand)
 }
 
-/// De laatste `aantal` regels.
 pub fn staart(aantal: usize) -> String {
     let mut tekst = String::new();
     for pad in [vorige(), bestand()] {
@@ -88,7 +74,6 @@ pub fn staart(aantal: usize) -> String {
     regels[regels.len().saturating_sub(aantal)..].join("\n")
 }
 
-/// Maakt het logboek leeg.
 pub fn wis() -> std::io::Result<()> {
     match std::fs::remove_file(vorige()) {
         Err(fout) if fout.kind() != std::io::ErrorKind::NotFound => return Err(fout),
@@ -97,33 +82,25 @@ pub fn wis() -> std::io::Result<()> {
     open_eigen(&bestand(), false).map(drop)
 }
 
-/// Haalt weg wat niet in een logboek hoort: de thuismap wordt `~`, en een wachtwoord in een link, een
-/// token, een privésleutel en de waarde achter een naam als `api_key` worden `***`.
 pub fn schoon(tekst: &str) -> String {
-    /// Na elkaar, want een geheim kan in de waarde van een andere naam staan. Eerst wat zelf zegt waar
-    /// het ophoudt; wat tot de volgende spatie gaat, slokt anders alleen het begin op.
     static RONDES: OnceLock<Result<[regex::Regex; 3], regex::Error>> = OnceLock::new();
     let thuis = crate::thuis().display().to_string();
     let tekst = if thuis.len() > 1 { tekst.replace(&thuis, "~") } else { tekst.to_string() };
     let rondes = RONDES.get_or_init(|| {
         let sleutel = r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\z))";
         let tussen_tekens = concat!(
-            // De naam, in TypeScript ook met een type erachter, en dan de waarde tot het sluitende teken.
             r#"(?i:(?P<a>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)[\w-]*\\?["'`]?\s*(?::\s*\w+\s*)?(?:[:!]?={1,3}>?|:)\s*))"#,
             r#"(?:\\"(?:[^"\\]|\\[^"])*(?:\\"|\z)|"(?:\\.|[^"\\\n])+"?|'(?:\\.|[^'\\\n])+'?|`(?:\\.|[^`\\])+`?)"#,
         );
         let los = concat!(
             r"(?P<a>[a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@",
             r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_(?:live|test)_|rnd_|xox[a-z]-|AKIA|AIza|eyJ)[A-Za-z0-9_.\-]{8,}",
-            // Zonder aanhalingstekens tot de volgende spatie.
             r#"|(?i:(?P<b>[\w-]*(?:authorization|token|password|passwd|secret|api[_-]?key|private[_-]?key)(?:[_-][\w-]*)?["']?\s*(?::?={1,3}>?|:)\s*)(?:(?:bearer|basic|token)\s+)?[^\s"',]+)"#,
         );
         Ok([regex::Regex::new(sleutel)?, regex::Regex::new(tussen_tekens)?, regex::Regex::new(los)?])
     });
     match rondes {
-        // Een groep die een ronde niet heeft, is leeg.
         Ok(rondes) => rondes.iter().fold(tekst, |tekst, ronde| ronde.replace_all(&tekst, "$a$b***").into_owned()),
-        // Liever niets dan een geheim.
         Err(_) => "***".into(),
     }
 }

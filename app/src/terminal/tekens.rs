@@ -1,22 +1,10 @@
-//! De tekens die Jera zelf tekent: lijnen, blokken, braille en de driehoeken van Powerline. Uit de
-//! letter zou er een naad blijven tussen twee regels, want een regel is hoger dan de letter.
-//!
-//! Alles is in hele pixels van het scherm, vanaf de linkerbovenhoek van de cel. Twee cellen naast
-//! elkaar delen hun rand, dus hun vlakken sluiten aan.
-
-/// Een stukje van een teken.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Vorm {
-    /// Een vlak van (x0, y0) tot (x1, y1), met de dekking.
     Vlak(i32, i32, i32, i32, f32),
-    /// Een gevulde veelhoek. Een hoek mag met een bocht: dan staat het stuurpunt erbij.
     Gevuld(Vec<Punt>),
-    /// Een lijn van deze dikte.
     Lijn(f32, Vec<Punt>),
 }
 
-/// Een punt op een pad: recht vanaf het vorige, of met een kwart ellips die eerst naar het
-/// stuurpunt loopt.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Punt {
     Recht(f32, f32),
@@ -26,10 +14,8 @@ pub enum Punt {
 use Punt::{Bocht, Recht};
 use Vorm::{Gevuld, Lijn, Vlak};
 
-/// De armen van U+2500 tot U+257F: links, rechts, boven, onder. 0 is geen, 1 dun, 2 dik, 3 dubbel.
-/// Streepjes, afgeronde hoeken en schuine lijnen staan op 0000, zie `lijnteken`.
 #[rustfmt::skip]
-#[allow(clippy::zero_prefixed_literal)] // Vier cijfers per teken, een per richting.
+#[allow(clippy::zero_prefixed_literal)]
 const ARMEN: [u16; 128] = [
     1100, 2200, 0011, 0022, 0000, 0000, 0000, 0000, 0000, 0000, 0000, 0000, 0101, 0201, 0102, 0202,
     1001, 2001, 1002, 2002, 0110, 0210, 0120, 0220, 1010, 2010, 1020, 2020, 0111, 0211, 0121, 0112,
@@ -41,12 +27,10 @@ const ARMEN: [u16; 128] = [
     0000, 0000, 0000, 0000, 1000, 0010, 0100, 0001, 2000, 0020, 0200, 0002, 1200, 0012, 2100, 0021,
 ];
 
-/// Of Jera dit teken zelf tekent.
 pub fn eigen(c: char) -> bool {
     matches!(c, '\u{2500}'..='\u{259f}' | '\u{2800}'..='\u{28ff}' | '\u{e0b0}'..='\u{e0bf}')
 }
 
-/// De vormen van `c` in een cel van `w` bij `h` pixels, met `dun` als dikte van een dunne lijn.
 pub fn vormen(c: char, w: i32, h: i32, dun: i32) -> Vec<Vorm> {
     let n = c as u32;
     match n {
@@ -60,7 +44,6 @@ pub fn vormen(c: char, w: i32, h: i32, dun: i32) -> Vec<Vorm> {
 
 fn lijnteken(n: u32, w: i32, h: i32, dun: i32) -> Vec<Vorm> {
     let (wf, hf) = (w as f32, h as f32);
-    // Streepjes: het aantal, de dikte, en of ze staan.
     let streepjes = match n {
         0x2504..=0x250b => Some((3 + (n - 0x2504) as i32 / 4, 1 + (n % 2) as i32, (n - 0x2504) % 4 >= 2)),
         0x254c..=0x254f => Some((2, 1 + (n % 2) as i32, n >= 0x254e)),
@@ -80,7 +63,6 @@ fn lijnteken(n: u32, w: i32, h: i32, dun: i32) -> Vec<Vorm> {
     }
     match n {
         0x256d..=0x2570 => {
-            // Een kwart rondje tussen de twee armen; wat er van de hoogte overblijft is recht.
             let (rechts, onder) = (matches!(n, 0x256d | 0x2570), matches!(n, 0x256d | 0x256e));
             let (x0, y0) = ((w - dun) / 2, (h - dun) / 2);
             let half = dun as f32 / 2.0;
@@ -115,18 +97,14 @@ fn lijnteken(n: u32, w: i32, h: i32, dun: i32) -> Vec<Vorm> {
     for (van, tot, dwars, dik) in armen_langs(l, r, b, o, w, h, dun) {
         uit.push(Vlak(van, dwars, tot, dwars + dik, 1.0));
     }
-    // De staande armen zijn dezelfde som, met breed en hoog omgewisseld.
     for (van, tot, dwars, dik) in armen_langs(b, o, l, r, h, w, dun) {
         uit.push(Vlak(dwars, van, dwars + dik, tot, 1.0));
     }
     uit
 }
 
-/// De strepen van de twee armen `voor` en `na` langs een as van `lang`, met `boven` en `onder` als de
-/// armen die er dwars op staan: van, tot, de plek dwars op de as, en de dikte.
 fn armen_langs(voor: i32, na: i32, boven: i32, onder: i32, lang: i32, breed: i32, dun: i32) -> Vec<(i32, i32, i32, i32)> {
     let dwars = boven.max(onder);
-    // Het midden waar de armen elkaar raken; bij een dubbele lijn de twee strepen apart.
     let vak = match dwars {
         3 => dun * 3,
         dik => dun * dik,
@@ -135,7 +113,6 @@ fn armen_langs(voor: i32, na: i32, boven: i32, onder: i32, lang: i32, breed: i32
     let dubbel = dwars == 3;
     let mut uit = Vec::new();
     for (soort, begin, ander) in [(voor, true, na), (na, false, voor)] {
-        // Waar de arm ophoudt: bij de eerste streep die hij tegenkomt, of bij de verste.
         let einde = |dichtbij: bool| match (begin, dubbel && dichtbij) {
             (true, true) => v0 + dun,
             (true, false) => v3,
@@ -166,16 +143,13 @@ fn blokteken(n: u32, w: i32, h: i32) -> Vec<Vorm> {
     let vlak = |x0, y0, x1, y1| vec![Vlak(x0, y0, x1, y1, 1.0)];
     match n {
         0x2580 => vlak(0, 0, w, my),
-        // Van onder een achtste tot vol.
         0x2581..=0x2588 => vlak(0, h - deel(h, n - 0x2580), w, h),
-        // Van links zeven achtste tot een achtste.
         0x2589..=0x258f => vlak(0, 0, deel(w, 0x2590 - n), h),
         0x2590 => vlak(mx, 0, w, h),
         0x2591..=0x2593 => vec![Vlak(0, 0, w, h, (n - 0x2590) as f32 / 4.0)],
         0x2594 => vlak(0, 0, w, deel(h, 1)),
         0x2595 => vlak(w - deel(w, 1), 0, w, h),
         _ => {
-            // De kwarten: linksboven 1, rechtsboven 2, linksonder 4, rechtsonder 8.
             const KWARTEN: [u8; 10] = [4, 8, 1, 13, 9, 7, 11, 2, 6, 14];
             let welke = KWARTEN[(n - 0x2596) as usize];
             [(1, 0, 0, mx, my), (2, mx, 0, w, my), (4, 0, my, mx, h), (8, mx, my, w, h)]
@@ -188,7 +162,6 @@ fn blokteken(n: u32, w: i32, h: i32) -> Vec<Vorm> {
 }
 
 fn braille(punten: u32, w: i32, h: i32) -> Vec<Vorm> {
-    // De acht punten: links 1 2 3, rechts 4 5 6, en de onderste rij 7 8.
     const PLEK: [(i32, i32); 8] = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)];
     let maat = (w / 4).min(h / 8).max(1);
     (0..8)
@@ -238,7 +211,6 @@ mod tests {
     const W: i32 = 15;
     const H: i32 = 38;
 
-    /// Het teken als raster van pixels; alleen de vlakken.
     fn raster(c: char) -> Vec<Vec<bool>> {
         let mut uit = vec![vec![false; W as usize]; H as usize];
         for vorm in vormen(c, W, H, 2) {
@@ -251,7 +223,6 @@ mod tests {
         uit
     }
 
-    /// Welke pixels een teken op zijn vier randen raakt: links, rechts, boven, onder.
     fn randen(c: char) -> [Vec<bool>; 4] {
         let r = raster(c);
         let kolom = |x: usize| r.iter().map(|rij| rij[x]).collect::<Vec<_>>();
@@ -278,7 +249,6 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn hoeken_zijn_heel() {
-        // Alle pixels van een teken hangen aan elkaar, behalve bij dubbele lijnen.
         for c in "┌┐└┘├┤┬┴┼┏┓┗┛┣┫┳┻╋┍┒┕┚╼╽".chars() {
             let mut r = raster(c);
             let begin = r.iter().enumerate().find_map(|(y, rij)| Some((y, rij.iter().position(|p| *p)?))).unwrap();
@@ -290,7 +260,6 @@ mod tests {
             }
             assert!(!r.iter().flatten().any(|p| *p), "{c} valt uiteen");
         }
-        // Een dubbele hoek: buiten en binnen sluiten, en het gat ertussen blijft open.
         let r = raster('╔');
         let (x, y) = ((W as usize - 6) / 2, (H as usize - 6) / 2);
         assert!(r[y][x] && r[y + 4][x + 4] && !r[y + 2][x + 2] && !r[y + 2][W as usize - 1] && !r[y + 5][x + 2]);

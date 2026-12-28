@@ -2,7 +2,7 @@
 
 Mac-app om Claude Code-sessies in te draaien en te overzien: sessies met status, bestanden, poorten en git in één venster. Geen browser, geen IDE.
 
-Wat besloten is, staat in `SPEC.md`; "ik" is daar en in `stijl/` de maker van Jera. Bouwen, testen en bijdragen staat in `CONTRIBUTING.md`, wat er per versie verandert in `CHANGELOG.md`.
+Wat besloten is, staat in `SPEC.md`; "ik" is daar en in `stijl/` de maker van Jera. Bouwen, testen en bijdragen staat in `CONTRIBUTING.md`, wat er per versie verandert in `CHANGELOG.md`. Waarom de code is zoals ze is, staat in `docs/adr/`: lees de ADR van een onderdeel voor je het verandert.
 
 ## Stack
 
@@ -28,7 +28,7 @@ GPUI met GPUI Kit (Rust), en `alacritty_terminal` als kern van een zelfgetekende
 
 Met `--features schermafdruk`:
 
-- `JERA_SHOT=<pad>` bewaart het venster elke seconde als afbeelding, `JERA_THEMA=donker|licht` kiest het thema, `JERA_TYPE='stap|stap'` speelt invoer na, ook toetsen en in een ander venster; `boom <pad>` bewaart wat een schermlezer ziet. De stappen staan in `src/testhulp.rs` en `src/venster/teststappen.rs`.
+- `JERA_SHOT=<pad>` bewaart het venster elke seconde als afbeelding, `JERA_THEMA=donker|licht` kiest het thema, `JERA_TYPE='stap|stap'` speelt invoer na, ook toetsen en in een ander venster; `boom <pad>` bewaart wat een schermlezer ziet. De stappen staan in `docs/adr/0055-testhulp-stappen.md`.
 - `JERA_SVG=<pad>` schrijft het git-paneel van de eerste map als SVG, zonder venster.
 - `JERA_DOC=pad|pad` opent bestanden in Documenten, `JERA_DOC_SHOT` bewaart dat venster; `JERA_DOC_TAB`, `_SCROLL`, `_TYP` en `_BEWAAR` doen er iets in.
 
@@ -43,6 +43,8 @@ Met `--features schermafdruk`:
 ## Code
 
 Alles staat in `app/src/`.
+
+Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet laat zien komt in `docs/adr/`. `app/commentaar.py` controleert het, `/delete-comment` ruimt het op.
 
 **Venster**
 - `main.rs`: de start, de gegevensmap en het Dock-icoon. `enkel.rs`: één Jera per gegevensmap.

@@ -1,12 +1,8 @@
-"""De regie van de film: welke opname wanneer, waar de camera staat, en de tekst. Alle tijden zijn
-seconden in de film. Plekken in het venster zijn punten van Jera, zoals in het draaiboek."""
-
 DUUR = 57.6
 TEMPO = 60
 BREED, HOOG = 1920, 1080
 VENSTER = (1152, 721)
 
-# (begin, einde, opname, de tijd in de opname bij het begin)
 CLIPS = [
     (0.0, 6.2, "ochtend", 9.0),
     (6.2, 23.2, "ochtend", 14.1),
@@ -15,11 +11,9 @@ CLIPS = [
     (45.0, 47.3, "ochtend", 56.6),
     (47.3, DUUR, "terug", 0.05),
 ]
-# Zo lang loopt een clip over in de volgende. De andere wissels verbergt een beweging van het venster.
 OVERGANG = 0.35
 OVERGANGEN = (23.2, 34.7, 45.0)
 
-# Het midden van het beeld en de vergroting.
 HEEL = (576, 387.7, 1.3)
 LIJST = (445, 245, 2.1)
 CAMERA = [
@@ -53,13 +47,11 @@ TEKSTEN = [
     (47.8, 51.3, "Open it again. Your sessions are back."),
 ]
 
-# Het venster schuift weg als je iets anders gaat doen, en komt terug na de klik op de melding.
 WEG = (3.2, 3.85)
 MELDING = (4.1, 4.55)
 MELDING_KLIK = 6.0
 TERUG = (6.2, 6.85)
 MELDING_TEKST = ("harbor-api", "waiting for permission")
-# Documenten: vanaf wanneer, en waar het venster staat.
 DOCUMENTEN = (38.45, 45.0, (330, -90))
 STOP = 46.4
 START = 47.3
@@ -70,7 +62,6 @@ OPDRACHT = "curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/down
 
 
 def zacht(t, van, tot):
-    """Van 0 naar 1 tussen twee tijden, rustig op gang en rustig tot stilstand."""
     if tot <= van:
         return float(t >= van)
     d = min(max((t - van) / (tot - van), 0.0), 1.0)
@@ -83,7 +74,6 @@ def camera(t):
         if t < van:
             break
         d = zacht(t, van, tot)
-        # De maat verandert als factor, zodat inzoomen even snel oogt als uitzoomen.
         s = nu[2] * (doel[2] / nu[2]) ** d
         e = d if abs(doel[2] - nu[2]) < 1e-6 else (1 / nu[2] - 1 / s) / (1 / nu[2] - 1 / doel[2])
         nu = (nu[0] + (doel[0] - nu[0]) * e, nu[1] + (doel[1] - nu[1]) * e, s)

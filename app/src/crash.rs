@@ -1,7 +1,3 @@
-//! Als Jera omvalt. Een panic komt met de namen van de functies in het logboek en in `crash.txt` in
-//! de gegevensmap. Zolang Jera draait staat er een markering, die bij netjes stoppen weggaat: staat
-//! ze er bij de start nog, dan stopte Jera onverwacht, ook als dat buiten Rust gebeurde.
-
 use std::{
     ffi::CString,
     io::Write,
@@ -14,15 +10,11 @@ use serde_json::{Value, json};
 
 use crate::{logboek, opslag, update::VERSIE};
 
-/// Zoveel functies staan er hoogstens in een verslag.
 const DIEP: usize = 40;
-/// Langer wordt de naam van een functie niet; een generiek type kan er honderden tekens van maken.
 const MAX_NAAM: usize = 120;
 
-/// Hoe Jera de vorige keer stopte, als dat niet netjes was.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Gestopt {
-    /// Het eigen verslag. Leeg als het buiten Rust misging.
     pub verslag: Option<String>,
 }
 
@@ -34,7 +26,6 @@ fn markering() -> PathBuf {
     crate::gegevens().join("loopt.json")
 }
 
-/// Vangt elke panic op, in elke thread.
 pub fn vang() {
     std::panic::set_hook(Box::new(|info| {
         let (kop, spoor) = verslag(info);
@@ -43,12 +34,10 @@ pub fn vang() {
         if let Ok(mut bestand) = logboek::open_eigen(&bestand(), false) {
             let _ = bestand.write_all(verslag.as_bytes());
         }
-        // zonder de tijd: die staat al voor de regel, en anders telt een panic die steeds terugkomt elke keer als nieuw
         logboek::noteer("panic", &format!("{kop}\n{spoor}"));
     }));
 }
 
-/// Wat er gebeurde en waar, en de functies die liepen.
 fn verslag(info: &PanicHookInfo) -> (String, String) {
     let wat = info.payload();
     let wat = wat.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| wat.downcast_ref::<String>().cloned());
@@ -59,7 +48,6 @@ fn verslag(info: &PanicHookInfo) -> (String, String) {
     (logboek::schoon(&kop), logboek::schoon(&spoor))
 }
 
-/// De plek in de code zonder de mappen van de Mac waarop gebouwd is.
 fn kort(pad: &str) -> &str {
     match pad.split_once("/registry/src/") {
         Some((_, rest)) => rest.split_once('/').map_or(rest, |(_, rest)| rest),
@@ -67,7 +55,6 @@ fn kort(pad: &str) -> &str {
     }
 }
 
-/// Een panic over tekst of over een vergelijking noemt de tekst zelf, en die kan uit een terminal komen.
 fn zonder_inhoud(wat: &str) -> String {
     let mut wat = wat.to_string();
     for merk in ["; it is inside", " of `", "left:", " when slicing `"] {
@@ -79,7 +66,6 @@ fn zonder_inhoud(wat: &str) -> String {
     wat
 }
 
-/// De namen van de functies uit een backtrace, zonder die van de panic zelf en zonder paden.
 fn functies(spoor: &str) -> String {
     let namen = spoor.lines().filter_map(|regel| {
         let (nummer, naam) = regel.trim_start().split_once(": ")?;
@@ -94,13 +80,10 @@ fn functies(spoor: &str) -> String {
         .join("\n")
 }
 
-/// Doet `werk` en geeft niets als dat een panic geeft. Voor werk op de `background_executor` van GPUI:
-/// een panic daar stopt anders heel Jera.
 pub fn veilig<T>(werk: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(AssertUnwindSafe(werk)).ok()
 }
 
-/// Zet de markering, en zegt of die van de vorige keer er nog stond.
 pub fn begin() -> Option<Gestopt> {
     let gestopt = vorige(&markering(), &bestand());
     let nu = json!({ "pid": std::process::id(), "opgestart": opgestart(), "versie": VERSIE });
@@ -114,20 +97,16 @@ pub fn begin() -> Option<Gestopt> {
     gestopt
 }
 
-/// Jera stopt netjes.
 pub fn einde() {
     let _ = std::fs::remove_file(markering());
 }
 
 fn vorige(markering: &Path, crash: &Path) -> Option<Gestopt> {
     let json: Value = serde_json::from_slice(&std::fs::read(markering).ok()?).ok()?;
-    // Sindsdien is de Mac opnieuw gestart: dan zette macOS of de stroom Jera uit.
     if json["opgestart"].as_str() != opgestart().as_deref() {
         return None;
     }
-    // Er draait nog een Jera met deze gegevens, of dit is dezelfde na een herstart op zijn plek.
     let pid = json["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 0)?;
-    // Veilig: signaal 0 vraagt alleen of het proces er is.
     if unsafe { libc::kill(pid, 0) } == 0 {
         return None;
     }
@@ -140,7 +119,6 @@ fn gewijzigd(pad: &Path) -> Option<SystemTime> {
     std::fs::metadata(pad).and_then(|m| m.modified()).ok()
 }
 
-/// Waar macOS zijn rapporten zet, en het nieuwste van Jera daarin. Alleen de namen, niet de inhoud.
 pub fn rapport_van_macos() -> PathBuf {
     let map = crate::thuis().join("Library/Logs/DiagnosticReports");
     let van_jera = |pad: &PathBuf| pad.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().starts_with("jera-"));
@@ -148,17 +126,14 @@ pub fn rapport_van_macos() -> PathBuf {
     rapporten.max_by_key(|pad| gewijzigd(pad)).unwrap_or(map)
 }
 
-/// Het kenmerk van deze keer dat de Mac aanstaat.
 fn opgestart() -> Option<String> {
     sysctl("kern.bootsessionuuid")
 }
 
-/// Een tekst die macOS over zichzelf geeft.
 pub fn sysctl(naam: &str) -> Option<String> {
     let naam = CString::new(naam).ok()?;
     let mut tekst = [0u8; 256];
     let mut lang = tekst.len();
-    // Veilig: `lang` is de grootte van `tekst`, en macOS schrijft er niet meer in dan dat.
     let klaar = unsafe { libc::sysctlbyname(naam.as_ptr(), tekst.as_mut_ptr().cast(), &mut lang, std::ptr::null_mut(), 0) };
     if klaar != 0 {
         return None;
@@ -167,8 +142,6 @@ pub fn sysctl(naam: &str) -> Option<String> {
     Some(tekst.trim_end_matches('\0').trim().to_string()).filter(|t| !t.is_empty())
 }
 
-/// JERA_SHOT_CRASH=main, achtergrond, draad of buiten: laat Jera na vier seconden daar omvallen.
-/// JERA_SHOT_ACTIE=naam voert dan die actie uit het menu uit, zoals `ProbleemMelden` of `input::SelectAll`.
 #[cfg(feature = "schermafdruk")]
 pub fn proef(cx: &mut gpui_kit::App) {
     let waar = std::env::var("JERA_SHOT_CRASH").unwrap_or_default();
@@ -228,13 +201,11 @@ mod tests {
         std::fs::write(&crash, "panic").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
         let zet = |pid: u32, boot: Option<String>| std::fs::write(&markering, json!({ "pid": pid, "opgestart": boot }).to_string()).unwrap();
-        // Buiten Rust: het verslag is van een eerdere keer.
         zet(weg, opgestart());
         assert_eq!(vorige(&markering, &crash), Some(Gestopt { verslag: None }));
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&crash, "panic").unwrap();
         assert_eq!(vorige(&markering, &crash), Some(Gestopt { verslag: Some("panic".into()) }));
-        // De Mac ging uit, en een Jera die nog draait.
         zet(weg, Some("een andere keer".into()));
         assert_eq!(vorige(&markering, &crash), None);
         zet(std::process::id(), opgestart());

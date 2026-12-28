@@ -1,5 +1,3 @@
-"""Zet een proefomgeving van `maak.sh` klaar voor de film: de geschiedenis van de projecten, vijf
-gesprekken met hun scenario, en de tabs van Jera. Gebruik: thuis.py <proefmap>"""
 import json, os, shutil, subprocess, sys
 from datetime import datetime, timedelta
 
@@ -8,8 +6,6 @@ proef = os.path.abspath(sys.argv[1])
 thuis = f"{proef}/thuis"
 projecten = f"{thuis}/Projects"
 nu = datetime.now().replace(microsecond=0)
-
-# De projecten
 
 
 def git(project, *args, tijd=None):
@@ -113,13 +109,10 @@ git(p, "stash", "drop", "-q")
 zet(p, "docs/checkout.md", PLAN)
 zet(p, "docs/brand.md", "# Brand\n\nCalm, clear, a bit of salt.\n")
 commit(p, "Write down the checkout plan", nu - timedelta(minutes=20))
-# Nog niet gecommit: het werk van de eerste sessie.
 zet(p, "src/upload.ts", UPLOAD.replace("export const upload = (file: File) => retry(() => send(file));",
     'import { queue } from "./queue";\n\nexport const upload = (file: File) => queue.add(() => retry(() => send(file)));'))
 zet(p, "src/queue.ts", "export const queue = { add: async <T>(job: () => Promise<T>) => job() };\n")
 zet(p, "test/upload.test.ts", 'test("keeps the order", () => {});\n')
-
-# De gesprekken: per stap wat de nagespeelde claude tekent. Geen regel is breder dan het smalste vak.
 
 ORANJE, GROEN, GRIJS, VET, UIT = "\x1b[38;2;215;119;87m", "\x1b[32m", "\x1b[2m", "\x1b[1m", "\x1b[0m"
 ERBIJ, ERAF = "\x1b[48;2;27;50;42m", "\x1b[48;2;58;36;37m"
@@ -127,10 +120,7 @@ VOET = f"\n{GRIJS}❯{UIT} \x1b[7m \x1b[0m\n\n  {GRIJS}? for shortcuts{UIT}"
 
 
 class Gesprek:
-    """Onderaan staat altijd de invoer; wat er bijkomt, komt erboven."""
-
     def __init__(self, titel, map_, opdracht, einde):
-        # Eerst even idle: pas daarna telt Jera een sessie als opgestart, met een vinkje als ze klaar is.
         self.stappen = [{"wis": True, "titel": titel, "stand": "idle", "druk": "\x1b[?25l"}]
         self.voet = 0
         self.tijd = 0.0
@@ -148,7 +138,6 @@ class Gesprek:
         self.tijd += seconden
 
     def bezig(self, seconden, woord):
-        """Het teken en de seconden lopen door zolang Claude werkt."""
         tot = self.tijd + seconden
         while self.tijd < tot - 0.01:
             teken = "·✢✳✶✻✽✻✶✳✢"[int(self.tijd / 0.15) % 10]
@@ -276,7 +265,6 @@ for id_, project, maak in SESSIES:
         gesprek = maak(einde)
         with open(f"{eigen}/.proef/scenario/{naam}.json", "w") as f:
             json.dump(gesprek.stappen, f)
-    # De eerste start speelt de ochtend, elke volgende laat het gesprek zien zoals het eindigde.
     with open(f"{eigen}/.proef/rij", "w") as f:
         f.write("ochtend\n" + "klaar\n" * 8)
     code = "".join(c if c.isascii() and c.isalnum() else "-" for c in map_)

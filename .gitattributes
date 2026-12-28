@@ -1,5 +1,3 @@
 app/LICENTIES.html linguist-generated
 stijl/** linguist-documentation
 indeling/** linguist-documentation
-*.sh -linguist-detectable
-app/proef/** -linguist-detectable

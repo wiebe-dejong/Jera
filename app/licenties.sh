@@ -1,8 +1,4 @@
 #!/bin/sh
-# Maakt LICENTIES.html: van alles wat in de Mac-build zit de naam, de licentie en de tekst.
-# De pakketten komen uit `cargo metadata`, hun teksten uit de registry van cargo.
-# Draai dit opnieuw als `Cargo.lock` of een icoonset verandert.
-# Gebruik: app/licenties.sh [bestand]
 set -e
 map="$(cd "$(dirname "$0")" && pwd)"
 uit="${1:-$map/LICENTIES.html}"
@@ -21,7 +17,6 @@ pakketten = {p["id"]: p for p in m["packages"]}
 knopen = {n["id"]: n for n in m["resolve"]["nodes"]}
 wortel = m["resolve"]["root"]
 
-# Alleen gewone afhankelijkheden: build- en dev-pakketten zitten niet in de app.
 in_build, stapel = set(), [wortel]
 while stapel:
     i = stapel.pop()
@@ -37,7 +32,7 @@ def lees(pad):
         return f.read().replace("\r\n", "\n").strip("\n")
 
 
-teksten = {}  # sleutel -> [tekst, bestandsnaam, pakketten]
+teksten = {}
 
 
 def bewaar(tekst, naam, wie):
@@ -74,7 +69,6 @@ for p in rijen:
         zonder.append((p, wie, sleutels))
     tabel.append((p, sleutels))
 
-# Een pakket zonder tekstbestand krijgt de standaardtekst van een licentie die het aanbiedt.
 for p, wie, sleutels in zonder:
     licentie = p["license"]
     if "Apache-2.0" in licentie and apache:
@@ -95,12 +89,10 @@ def iconen(pad):
     return lees(os.path.join(app, "iconen", pad, "LICENSE"))
 
 
-# De licenties van Lucide en Catppuccin staan onder elkaar in één bestand.
 LUCIDE, CATPPUCCIN = iconen("zwartwit").split("\n\n---\n\nCatppuccin Icons ")
 CATPPUCCIN = "Catppuccin Icons " + CATPPUCCIN
 
 
-# naam, herkomst, licentie, teksten
 materiaal = [
     ("JetBrains Mono (font)", "https://github.com/JetBrains/JetBrainsMono", "OFL-1.1",
      [lees(os.path.join(app, "fonts", "OFL.txt"))]),

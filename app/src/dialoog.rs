@@ -1,7 +1,3 @@
-//! De Dialoog uit het design system: een vraag midden in het venster. De focus blijft erin tot hij
-//! dichtgaat; Escape of een klik ernaast sluit hem. Zolang er een openstaat doen de sneltoetsen van het
-//! venster erachter niets.
-
 use std::rc::Rc;
 
 use gpui_kit::{base::FocusTrapElement, *};
@@ -9,8 +5,6 @@ use gpui_kit::{base::FocusTrapElement, *};
 use crate::thema::{self as t, Thema};
 use crate::toegankelijk::{Bedien, rol, schuif, stap_in};
 
-/// De hoofdknop met dit woord: vlak in `ink`, tekst in `bg`. De ring van de focus staat er los omheen:
-/// erin valt `ink` weg op zijn vlak.
 pub fn hoofd(th: &Thema, id: impl Into<ElementId>, woord: &'static str) -> Stateful<Div> {
     let rand = |kleur: u32, dik: f32| BoxShadow {
         color: rgb(kleur).into(),
@@ -37,13 +31,10 @@ pub fn hoofd(th: &Thema, id: impl Into<ElementId>, woord: &'static str) -> State
         .focus_visible(|d| d.shadow(randen))
 }
 
-/// Welke knop de focus krijgt als er in de inhoud niets is wat hem al heeft.
 #[derive(Clone, Copy)]
 pub enum Begin {
-    /// De eerste, de veilige.
     Eerste,
     Laatste,
-    /// Geen: elk antwoord gooit iets weg.
     Geen,
 }
 
@@ -56,7 +47,6 @@ pub struct Dialoog {
     inhoud: Vec<AnyElement>,
     knoppen: Vec<AnyElement>,
     begin: Begin,
-    /// Wat scrolt als het hoger is dan dit.
     lang: Option<(Pixels, Stateful<Div>)>,
 }
 
@@ -75,7 +65,6 @@ impl Dialoog {
         self
     }
 
-    /// De inhoud die kan scrollen, ook met de pijlen: hoogstens zo hoog.
     pub fn lang(mut self, hoog: Pixels, inhoud: Stateful<Div>) -> Self {
         self.lang = Some((hoog, inhoud));
         self
@@ -87,7 +76,6 @@ impl Dialoog {
     }
 }
 
-/// De dialogen die openstaan.
 #[derive(Default)]
 struct Dialogen(Vec<Open>);
 
@@ -97,17 +85,14 @@ impl Global for Dialogen {}
 pub struct Open {
     venster: AnyWindowHandle,
     pub focus: FocusHandle,
-    /// Wat de focus had voor de dialoog openging.
     pub terug: Option<FocusHandle>,
 }
 
-/// De dialoog die in dit venster het laatst openging. Gaat hij dicht, dan is hij hier nog even te vinden.
 pub fn open(window: &Window, cx: &App) -> Option<Open> {
     let venster = window.window_handle();
     cx.try_global::<Dialogen>()?.0.iter().rfind(|open| open.venster == venster).cloned()
 }
 
-/// Geeft `naar` de focus. Staat er een dialoog open, dan pas als die dichtgaat.
 pub fn geef_focus(naar: &FocusHandle, window: &mut Window, cx: &mut App) {
     let venster = window.window_handle();
     match cx.default_global::<Dialogen>().0.iter_mut().find(|open| open.venster == venster) {
@@ -116,13 +101,11 @@ pub fn geef_focus(naar: &FocusHandle, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Geeft de dialoog de focus, tenzij iets erin hem al heeft.
 fn pak_focus(focus: &FocusHandle, begin: Begin, window: &mut Window, cx: &mut App) {
     if focus.contains_focused(window, cx) {
         return;
     }
     window.focus(focus, cx);
-    // Nooit meer stappen dan er knoppen zijn.
     for _ in 0..match begin {
         Begin::Geen => 0,
         Begin::Eerste => 1,
@@ -142,14 +125,11 @@ fn pak_focus(focus: &FocusHandle, begin: Begin, window: &mut Window, cx: &mut Ap
 impl RenderOnce for Dialoog {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (th, maat, begin) = (t::thema(window), window.viewport_size(), self.begin);
-        // Bestaat zolang de dialoog in beeld is, dus elke nieuwe dialoog pakt de focus opnieuw.
         let staat = window.use_keyed_state("dialoog-focus", cx, |window, cx| {
             let open = Open { venster: window.window_handle(), focus: cx.focus_handle(), terug: window.focused(cx) };
             cx.default_global::<Dialogen>().0.push(open.clone());
-            // De knoppen zijn pas na het tekenen te vinden.
             let dit = open.focus.clone();
             window.defer(cx, move |window, cx| pak_focus(&dit, begin, window, cx));
-            // Dicht: wat eerst de focus had krijgt hem terug, tenzij iets anders hem al pakte.
             let dit = open.focus.clone();
             cx.on_release(move |_, cx| {
                 let dialogen = &mut cx.default_global::<Dialogen>().0;
@@ -187,7 +167,6 @@ impl RenderOnce for Dialoog {
                 }
             })
             .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                // Spatie en de pijlen opzij zijn van de knoppen.
                 let Some(hoog) = hoog.filter(|_| !matches!(e.keystroke.key.as_str(), "space" | "left" | "right")) else { return };
                 if let Some(rol) = rol(&e.keystroke, hoog) {
                     schuif(&greep, rol);
@@ -240,7 +219,6 @@ impl RenderOnce for Dialoog {
             .occlude()
             .on_mouse_down(MouseButton::Left, move |e, window, cx| sluit(e, window, cx))
             .child(vak);
-        // Over het hele venster, waar de dialoog ook getekend wordt.
         deferred(anchored().position(point(px(0.0), px(0.0))).child(achter)).with_priority(3)
     }
 }

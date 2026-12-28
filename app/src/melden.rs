@@ -1,7 +1,3 @@
-//! Laten zien wat er misging, en het melden. Onder in het hoofdvenster staat per ding een regel
-//! (`Hoofd`). Het venster Probleem melden toont de tekst die gedeeld zou worden, zonder namen van
-//! projecten, branches, mensen en computers; Jera verstuurt zelf niets.
-
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -27,21 +23,14 @@ use crate::update::{VERSIE, regel as update};
 use crate::venster::{Jera, knop_uit, toetsen_van_venster};
 use crate::{dialoog, logboek, programma};
 
-/// Hier komt een melding binnen; de tekst gaat niet mee in het adres.
 const ISSUE: &str = "https://github.com/wiebe-dejong/Jera/issues/new";
-/// Zoveel regels van het logboek staan in een melding.
 const REGELS: usize = 60;
-/// Zoveel regels staan er hoogstens tegelijk onder in het venster.
 const MAX_IN_BEELD: usize = 3;
-/// Zo vaak kijkt het venster of er iets te melden is.
 const KIJK_ELKE: Duration = Duration::from_millis(500);
-/// Zo lang mag een programma over zijn versie doen.
 const VERSIE_WACHT: Duration = Duration::from_secs(5);
 
 static NIEUW: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Zet een regel onder in het hoofdvenster. Mag vanuit elke thread. In het logboek zet de aanroeper
-/// de hele fout.
 pub fn meld(tekst: String) {
     let mut nieuw = opslag::slot(&NIEUW);
     if !nieuw.contains(&tekst) {
@@ -56,11 +45,9 @@ enum Melding {
     Fout(String),
 }
 
-/// Het hoofdvenster: Jera, met daaronder de meldingen.
 pub struct Hoofd {
     jera: Entity<Jera>,
     meldingen: Vec<Melding>,
-    /// Zoveel kapotte bestanden staan al in `meldingen`, of zijn weggeklikt.
     kapot: usize,
 }
 
@@ -75,14 +62,11 @@ impl Hoofd {
             }
         })
         .detach();
-        // macOS zegt het niet als ik Verminder beweging omzet; terug in Jera leest ze het opnieuw.
         cx.observe_window_activation(window, |_, _, cx| base::apply_system_reduce_motion(cx)).detach();
         let venster = window.window_handle();
         App::on_action(cx, move |_: &WatIsNieuw, cx| {
-            // Het venster zelf kan nog bezig zijn met de actie.
             cx.defer(move |cx| {
                 let _ = venster.update(cx, |_, window, cx| {
-                    // Onder een vraag zijn ze niet te zien.
                     if dialoog::open(window, cx).is_none() {
                         update::toon_notities(cx);
                     }
@@ -195,19 +179,15 @@ impl Render for Hoofd {
             .on_action(|_: &LettersGroter, _, cx| instellingen::zet_lettergrootte(Some(1.0), cx))
             .on_action(|_: &LettersKleiner, _, cx| instellingen::zet_lettergrootte(Some(-1.0), cx))
             .on_action(|_: &LettersGewoon, _, cx| instellingen::zet_lettergrootte(None, cx))
-            // Uit de menubalk komt een actie, en de terminal luistert naar toetsen.
             .on_action(|_: &Copy, window, cx| als_toets("cmd-c", window, cx))
             .on_action(|_: &Paste, window, cx| als_toets("cmd-v", window, cx))
             .on_action(|_: &SelectAll, window, cx| als_toets("cmd-a", window, cx))
-            // Eerst de notities: een vraag van Jera komt erbovenop.
             .child(update::Notities)
             .child(div().flex_1().min_h_0().child(self.jera.clone()))
             .children(regels)
     }
 }
 
-/// Geeft een actie die geen veld afhandelde als toets aan wat de focus heeft. Die toets kan dezelfde
-/// actie weer oproepen; dan gaat ze gewoon door.
 fn als_toets(toets: &'static str, window: &mut Window, cx: &mut App) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static BEZIG: AtomicBool = AtomicBool::new(false);
@@ -223,12 +203,10 @@ fn als_toets(toets: &'static str, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Het open venster Probleem melden.
 struct Venster(AnyWindowHandle);
 
 impl Global for Venster {}
 
-/// Opent het venster, met het verslag van een crash erin als er een is.
 pub fn open(verslag: Option<String>, cx: &mut App) {
     if let Some(Venster(venster)) = cx.try_global::<Venster>() {
         let venster = *venster;
@@ -250,7 +228,6 @@ pub fn open(verslag: Option<String>, cx: &mut App) {
     }
 }
 
-/// Een klein eigen venster met de titelbalk van Jera.
 pub fn venster_opties(titel: &'static str, maat: Size<Pixels>, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, maat, cx))),
@@ -263,7 +240,6 @@ pub fn venster_opties(titel: &'static str, maat: Size<Pixels>, cx: &App) -> Wind
     }
 }
 
-/// De titelbalk van zo'n venster.
 pub fn venster_kop(titel: &'static str, th: &Thema) -> Div {
     div()
         .flex()
@@ -290,7 +266,6 @@ pub fn init(cx: &mut App) {
 struct Melden {
     editor: Entity<EditorState>,
     focus: FocusHandle,
-    /// De tekst zoals Jera hem maakte. Leeg zolang ze hem nog maakt.
     gemaakt: Option<SharedString>,
     verslag: Option<String>,
     gekopieerd: bool,
@@ -323,7 +298,6 @@ impl Melden {
         melden
     }
 
-    /// Maakt de tekst op de achtergrond. Wat ik er zelf in veranderde, blijft staan.
     fn maak(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let verslag = self.verslag.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -343,7 +317,6 @@ impl Melden {
         .detach();
     }
 
-    /// Of er nog staat wat Jera maakte.
     fn onveranderd(&self, cx: &App) -> bool {
         self.gemaakt.as_ref().is_none_or(|oud| self.editor.read(cx).value() == *oud)
     }
@@ -387,7 +360,6 @@ impl Render for Melden {
             .key_context("Los")
             .track_focus(&self.focus)
             .on_action(|_: &Sluit, window, _| window.remove_window())
-            // Wat ik zelf typte gaat niet met een Escape weg.
             .on_action(cx.listener(|this, _: &Escape, window, cx| {
                 if this.onveranderd(cx) {
                     window.remove_window();
@@ -416,7 +388,6 @@ impl Render for Melden {
     }
 }
 
-/// Opent het logboek in de app die macOS ervoor heeft.
 pub fn toon_logboek(cx: &mut App) {
     match logboek::open_eigen(&logboek::bestand(), true) {
         Ok(_) => cx.open_with_system(&logboek::bestand()),
@@ -424,8 +395,6 @@ pub fn toon_logboek(cx: &mut App) {
     }
 }
 
-/// De tekst van een melding: wat ik zelf invul, deze Mac en de programma's, en het logboek. Vraagt
-/// git naar de branches en programma's naar hun versie, dus nooit op de main thread.
 fn maak_tekst(verslag: Option<String>) -> String {
     let namen = Namen::lees();
     let weet = |naam: &str| crash::sysctl(naam).unwrap_or_else(|| "?".into());
@@ -446,7 +415,6 @@ fn maak_tekst(verslag: Option<String>) -> String {
     uit
 }
 
-/// De programma's die er zijn met hun versie, niet waar ze staan.
 fn versies() -> String {
     let namen = ["claude", "git", "gh", "codex", "agy", "gebo"];
     let vragen: Vec<_> = namen.map(|naam| (naam, std::thread::spawn(move || versie(naam)))).into_iter().collect();
@@ -460,7 +428,6 @@ fn versies() -> String {
         .join(", ")
 }
 
-/// Het versienummer van een programma, `?` als het er is maar er geen geeft.
 fn versie(naam: &str) -> Option<String> {
     programma::vind(naam)?;
     let nummer = || {
@@ -481,7 +448,6 @@ fn versie(naam: &str) -> Option<String> {
     Some(nummer().unwrap_or_else(|| "?".into()))
 }
 
-/// De namen die niet in een melding horen, uit wat Jera en git ervan weten.
 #[derive(Default)]
 struct Namen {
     projecten: HashSet<String>,
@@ -490,7 +456,6 @@ struct Namen {
     computers: HashSet<String>,
 }
 
-/// Namen die van iedereen zijn en tussenvoegsels, die staan in elke zin. Zo blijft een melding leesbaar.
 const GEWOON: [&str; 23] = [
     "main", "master", "develop", "dev", "head", "origin", "upstream", "git", "gh", "claude", "jera", "github", "de", "den", "der", "van",
     "het", "ter", "ten", "te", "la", "le", "von",
@@ -508,7 +473,6 @@ impl Namen {
             verzamel_paden(&json(bestand), &mut mappen);
         }
         for map in &mappen {
-            // Ook de mappen erboven, want die heten vaak naar een klant of bedrijf.
             for deel in map.strip_prefix(&thuis).unwrap_or(map).iter() {
                 namen.projecten.insert(deel.to_string_lossy().into_owned());
             }
@@ -521,7 +485,6 @@ impl Namen {
         namen.mensen.extend(github["login"].as_str().map(String::from));
         namen.mensen.extend(thuis.file_name().map(|n| n.to_string_lossy().into_owned()));
         namen.mensen.extend(std::env::var("USER").ok());
-        // De hele naam, en elk deel ervan.
         if let Some(naam) = uitvoer(Command::new("/usr/bin/id").arg("-F")) {
             namen.mensen.extend(naam.split_whitespace().map(String::from));
             namen.mensen.insert(naam);
@@ -541,7 +504,6 @@ impl Namen {
             self.branches.insert(branch.to_string());
             self.branches.extend(branch.split_once('/').map(|(_, rest)| rest.to_string()));
         }
-        // Alleen de host en de namen in het pad; een link zelf valt altijd al weg.
         for regel in git(&["config", "--get-regexp", r"^remote\..*\.url$"]).lines() {
             let Some((_, url)) = regel.split_once(' ') else { continue };
             let url = url.split_once("://").map_or(url, |(_, rest)| rest);
@@ -551,7 +513,6 @@ impl Namen {
         }
     }
 
-    /// `tekst` zonder deze namen, en zonder links, paden, adressen en wat verder een naam kan zijn.
     fn schoon(&self, tekst: &str) -> String {
         self.probeer(&logboek::schoon(tekst)).unwrap_or_else(|_| "***".into())
     }
@@ -561,15 +522,12 @@ impl Namen {
         let vervang = |tekst: String, patroon: &str, door: &str| -> Result<String, regex::Error> {
             Ok(regex::Regex::new(patroon)?.replace_all(&tekst, door).into_owned())
         };
-        // Eerst de paden: in een naam kan van alles staan. Tussen aanhalingstekens is duidelijk waar een
-        // pad ophoudt, en anders telt alles tot de volgende `: ` mee, want een naam kan spaties hebben.
         let mut tekst = tekst.to_string();
         tekst = vervang(tekst, r#""[~/](?:[^"\\\n]|\\.)*""#, pad)?;
         tekst = vervang(tekst, r"(?m)'[~/][^\n]*?'($|[^\p{Alphabetic}\p{N}])", &format!("{pad}$1"))?;
         tekst = vervang(tekst, r"(?m)(^|[\s(=])(?:~/|/[^\s/])[^\n]*?: ", &format!("$1{pad}: "))?;
         tekst = vervang(tekst, r#"(?:\b[A-Za-z][\w+.-]*://|\b[\w.-]+@[\w.-]+:)[^\s'"]+"#, "[remote]")?;
         tekst = vervang(tekst, r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[mail]")?;
-        // Een pad kan spaties hebben: een woord erna met een / hoort er nog bij.
         tekst = vervang(tekst, r#"(?:~|\B)/[^\s'":;,)]+(?: [^\s'":;,)/]+/[^\s'":;,)]*)*"#, pad)?;
         tekst = vervang(tekst, r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[host]")?;
         tekst = vervang(tekst, r"(?i)\b(hostname |to host )[\w.-]+", "$1[host]")?;
@@ -579,7 +537,6 @@ impl Namen {
             let mut namen: Vec<&str> = namen
                 .iter()
                 .map(|naam| naam.trim())
-                // Een map "2026" is geen naam; anders verdwijnt het jaar uit elke regel van het logboek.
                 .filter(|naam| !(naam.len() == 4 && naam.parse().is_ok_and(|jaar: u16| (1990..2100).contains(&jaar))))
                 .filter(|naam| naam.chars().count() > 1 && !GEWOON.contains(&naam.to_lowercase().as_str()) && *naam != "github.com")
                 .collect();
@@ -593,12 +550,10 @@ impl Namen {
                 .multi_line(true)
                 .size_limit(200 << 20)
                 .build()?;
-            // Twee keer: twee namen naast elkaar delen het teken ertussen.
             for _ in 0..2 {
                 tekst = regel.replace_all(&tekst, format!("${{voor}}{door}${{na}}")).into_owned();
             }
         }
-        // Een naam die Jera niet kent: tussen aanhalingstekens, of met een / erin zoals een branch.
         tekst = vervang(tekst, r#"(?m)(^|[\s(=:])(?:'[^'\[\n]+'|"[^"\[\n]+")"#, "$1'***'")?;
         let delen = regex::Regex::new(r"[\w.@+-]+(?:/[\w.@+-]+)+")?;
         Ok(delen
@@ -607,7 +562,6 @@ impl Namen {
     }
 }
 
-/// Elk pad ergens in `json`.
 fn verzamel_paden(json: &Value, uit: &mut HashSet<PathBuf>) {
     match json {
         Value::String(tekst) if tekst.starts_with('/') => {
@@ -625,7 +579,6 @@ fn uitvoer(commando: &mut Command) -> Option<String> {
     (uit.status.success() && !tekst.is_empty()).then_some(tekst)
 }
 
-/// Bewaart elke seconde dit venster als afbeelding, op de plek in de variabele `naam`.
 #[cfg(feature = "schermafdruk")]
 pub fn schiet<T: 'static>(naam: &str, window: &mut Window, cx: &mut Context<T>) {
     let Ok(pad) = std::env::var(naam) else { return };

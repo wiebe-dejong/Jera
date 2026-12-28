@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Geeft elke sessie van de film haar eigen scenario: het id van het gesprek wijst een map aan met
-een eigen rij. Daarna neemt de nagespeelde claude uit `proef/bin/` het over."""
 import os, sys
 
 args = sys.argv[1:]

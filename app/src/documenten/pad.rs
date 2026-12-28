@@ -1,14 +1,8 @@
-//! Een klik op een bestand, waar in Jera ook: een ⌘-klik in de terminal, een link in markdown, de
-//! bestandsboom en een artifact.
-
 use std::{os::unix::fs::PermissionsExt, path::Path};
 
 use gpui_kit::App;
 
-/// Opent `pad` in Documenten, of anders in de app die macOS ervoor heeft. Wat door te openen iets kan
-/// starten, toont Jera alleen in Finder: een klik op een bestand voert nooit iets uit.
 pub fn open_pad(pad: &Path, cx: &mut App) {
-    // Een link telt als het bestand waar hij heen wijst.
     let Ok(pad) = pad.canonicalize() else { return };
     if super::open(&pad, cx) {
         return;
@@ -16,10 +10,7 @@ pub fn open_pad(pad: &Path, cx: &mut App) {
     if start_iets(&pad) { cx.reveal_path(&pad) } else { cx.open_with_system(&pad) }
 }
 
-/// Of het openen van `pad` code kan starten of een instelling kan installeren.
 fn start_iets(pad: &Path) -> bool {
-    // Wat macOS bij het openen uitvoert, installeert of doorstuurt, ook zonder het recht om uit te voeren.
-    // Een .py hoort erbij: na het installeren van Python opent die in Python Launcher, die hem uitvoert.
     const SOORTEN: [&str; 38] = [
         "action", "app", "appex", "applescript", "bundle", "command", "configprofile", "definition", "dmg", "download",
         "fileloc", "inetloc", "iso", "jar", "jnlp", "kext", "mobileconfig", "mpkg", "osax", "pkg", "plugin", "prefpane",

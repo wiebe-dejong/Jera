@@ -1,9 +1,3 @@
-//! De updater. Jera haalt op de achtergrond de nieuwste release bij GitHub, controleert die en zet
-//! het pakket klaar in de gegevensmap (`update/`). Bij de volgende start, voor het venster opent,
-//! wisselt Jera.app in één keer met de nieuwe; de oude blijft ernaast staan in `.Jera-update` en
-//! komt terug als de nieuwe niet tot een venster komt. `app/uitbrengen.sh` brengt een versie uit,
-//! het stuk in beeld staat in `venster/update_regel.rs`.
-
 use std::{
     fs::{self, File},
     io,
@@ -23,36 +17,24 @@ use crate::{logboek::noteer, opslag};
 #[path = "venster/update_regel.rs"]
 pub mod regel;
 
-/// De versie van deze build, uit `Cargo.toml`.
 pub const VERSIE: &str = env!("CARGO_PKG_VERSION");
 
-/// De publieke helft van de sleutel waarmee `uitbrengen.sh` een release ondertekent.
 const SLEUTEL: self_update::VerifyingKey = *include_bytes!("../update.pub");
 const WIJZIGINGEN: &str = include_str!("../../CHANGELOG.md");
-/// Voor wie Jera op een plek heeft waar hij zichzelf niet kan vervangen.
 const INSTALLEER: &str = "curl -fsSL https://github.com/wiebe-dejong/Jera/releases/latest/download/installeer.sh | sh";
 
-/// Hoe lang de vraag naar de nieuwste versie mag duren.
 const VRAAG: Duration = Duration::from_secs(20);
-/// Hoe lang het ophalen mag duren; ook over een trage lijn komt het pakket binnen.
 const OPHALEN: Duration = Duration::from_secs(30 * 60);
-/// Zo vaak kijkt Jera of er een nieuwe versie is.
 const ELKE: Duration = Duration::from_secs(4 * 60 * 60);
-/// Zo snel weer, als het vragen niet lukte.
 const NOG_EENS: Duration = Duration::from_secs(15 * 60);
-/// Zo lang mag een nieuwe build erover doen om zijn versie te noemen. De eerste keer kijkt macOS hem na.
 const START: Duration = Duration::from_secs(30);
-/// Zo lang moet het venster openstaan voor een nieuwe versie goed is.
 const GOED_NA: Duration = Duration::from_secs(3);
-/// Na zoveel starts zonder venster komt de vorige versie terug.
 const STARTS: u64 = 2;
-/// Zoveel ruimte moet er vrij zijn voor het pakket en de uitgepakte app.
 const RUIMTE: u64 = 150 << 20;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Staat {
     Rust,
-    /// Het percentage, als de server zegt hoe groot het pakket is.
     Ophalen(String, Option<u8>),
     Klaar(String),
     Mislukt(String, Waarom),
@@ -69,17 +51,13 @@ pub enum Waarom {
     Anders,
 }
 
-/// Wat er in beeld staat.
 struct Beeld {
     staat: Staat,
-    /// Een mislukking die ik wegklikte, komt niet vanzelf terug.
     weg: Option<Staat>,
-    /// De versies waarvan ik de notities nog niet zag, met wat erin staat.
     nieuws: Vec<(String, Vec<Regel>)>,
 }
 
 static BEELD: Mutex<Beeld> = Mutex::new(Beeld { staat: Staat::Rust, weg: None, nieuws: Vec::new() });
-/// Wekt het venster na een nieuwe staat, en de achtergrond na een klik op opnieuw.
 static TEKEN: OnceLock<flume::Sender<()>> = OnceLock::new();
 static OPNIEUW: OnceLock<flume::Sender<()>> = OnceLock::new();
 
@@ -88,7 +66,6 @@ pub fn staat() -> Staat {
 }
 
 impl Beeld {
-    /// Geeft of er iets veranderde.
     fn naar(&mut self, staat: Staat) -> bool {
         let staat = if self.weg.as_ref() == Some(&staat) { Staat::Rust } else { staat };
         std::mem::replace(&mut self.staat, staat.clone()) != staat
@@ -104,7 +81,6 @@ fn zet(staat: Staat) {
     }
 }
 
-/// Of deze build zichzelf bijwerkt: de test-Jera en een build met `JERA_GEGEVENS` niet.
 pub fn aan() -> bool {
     #[cfg(feature = "updateproef")]
     return proef::bron().is_some() && crate::proefmap().is_some();
@@ -112,7 +88,6 @@ pub fn aan() -> bool {
     return !cfg!(debug_assertions) && crate::proefmap().is_none();
 }
 
-/// De versie die deze build noemt.
 pub fn versie() -> &'static str {
     #[cfg(feature = "updateproef")]
     return proef::versie();
@@ -120,7 +95,6 @@ pub fn versie() -> &'static str {
     return VERSIE;
 }
 
-/// Of `versie` hoger is dan `dan`. Wat geen versie is, telt als niet hoger.
 fn hoger(versie: &str, dan: &str) -> bool {
     self_update::version::bump_is_greater(dan, versie).unwrap_or(false)
 }
@@ -133,30 +107,22 @@ fn map() -> PathBuf {
     crate::gegevens().join("update")
 }
 
-/// De Jera.app waarin deze build draait.
 fn bundel() -> Option<PathBuf> {
     let exe = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
     let app = exe.ancestors().nth(3)?;
     app.extension().is_some_and(|e| e == "app").then(|| app.to_path_buf())
 }
 
-/// De map naast de app, op hetzelfde volume, voor de nieuwe en de vorige versie.
 fn naast(app: &Path) -> PathBuf {
     app.with_file_name(".Jera-update")
 }
 
-/// Wat de updater onthoudt, in `update/stand.json`.
 #[derive(Default, Debug, PartialEq)]
 struct Stand {
-    /// De versie waarvan het pakket klaarstaat.
     klaar: Option<String>,
-    /// De versie die net geplaatst is en nog geen venster opende.
     proef: Option<Proef>,
-    /// De versie die niet startte. Die komt er niet nog eens op.
     overslaan: Option<String>,
-    /// De versie die net teruggedraaid is, voor het bericht in beeld.
     terug: Option<String>,
-    /// De laatste versie waarvan ik de notities zag.
     gezien: Option<String>,
 }
 
@@ -194,7 +160,6 @@ impl Stand {
     }
 }
 
-/// Verandert de stand op schijf. Het venster en de achtergrond doen dat allebei.
 fn wijzig(doe: impl FnOnce(&mut Stand)) -> io::Result<()> {
     static SLOT: Mutex<()> = Mutex::new(());
     let _slot = opslag::slot(&SLOT);
@@ -207,7 +172,6 @@ fn wijzig(doe: impl FnOnce(&mut Stand)) -> io::Result<()> {
     klaar
 }
 
-/// Eén Jera tegelijk haalt op of plaatst. Het slot gaat vanzelf open als Jera stopt.
 fn slot() -> Option<File> {
     fs::create_dir_all(map()).ok()?;
     let bestand = File::options().create(true).append(true).open(map().join("slot")).ok()?;
@@ -215,17 +179,11 @@ fn slot() -> Option<File> {
     Some(bestand)
 }
 
-// ---- Bij de start, voor het venster ----
-
-/// Plaatst de versie die klaarstaat en start die, of zet de vorige terug als de nieuwe niet tot een
-/// venster kwam. Er is nog geen sessie die een herstart kan breken.
 pub fn bij_start() {
     if !aan() {
         return;
     }
-    // Ook een panic in de updater mag de start niet tegenhouden.
     if std::panic::catch_unwind(voor_het_venster).unwrap_or(false) {
-        // Keert alleen terug als het starten mislukt; dan draait deze versie door.
         let Err(fout) = self_update::restart::restart();
         noteer("update", &format!("herstart: {fout}"));
     }
@@ -233,7 +191,6 @@ pub fn bij_start() {
     proef::zonder_venster();
 }
 
-/// Geeft of er nu een andere versie op de plek van deze staat.
 fn voor_het_venster() -> bool {
     zoek_nieuws();
     let (Some(app), Some(_slot)) = (bundel(), slot()) else { return false };
@@ -283,8 +240,6 @@ fn mislukt(versie: &str, waarom: Waarom, fout: &str) {
 
 type Fout = (Waarom, String);
 
-/// Pakt het pakket uit naast de app, controleert het opnieuw en wisselt. Tot de wissel blijft de app
-/// staan zoals hij is.
 fn plaats(app: &Path, nieuw: &str) -> Result<(), Fout> {
     let bestand = map().join("pakket").join(pakket(nieuw));
     self_update::verify_signature(&bestand, &[sleutel()]).map_err(|fout| (Waarom::Handtekening, fout.to_string()))?;
@@ -295,13 +250,11 @@ fn plaats(app: &Path, nieuw: &str) -> Result<(), Fout> {
     leeg(&vers).map_err(plaatsen)?;
     self_update::Extract::from_source(&bestand).extract_into(&vers).map_err(|fout| (waarom(&fout), fout.to_string()))?;
     noemt_versie(&vers.join("Jera.app"), nieuw)?;
-    // De nieuwe gaat eerst op de plek van de reserve. Zo zet één wissel meteen de oude daar neer.
     match fs::remove_dir_all(&vorige) {
         Err(fout) if fout.kind() != io::ErrorKind::NotFound => return Err(plaatsen(fout)),
         _ => fs::rename(&vers, &vorige).map_err(plaatsen)?,
     }
     let proef = Proef { versie: nieuw.into(), vorige: versie().into(), starts: 0 };
-    // Zonder deze stand kan Jera straks niet terug.
     wijzig(|stand| (stand.klaar, stand.proef) = (None, Some(proef))).map_err(plaatsen)?;
     wissel(&vorige.join("Jera.app"), app).map_err(|fout| {
         let _ = wijzig(|stand| (stand.klaar, stand.proef) = (Some(nieuw.into()), None));
@@ -327,11 +280,9 @@ fn zet_terug(app: &Path, vorige: &str) -> bool {
     gelukt.is_ok()
 }
 
-/// Verwisselt twee mappen in één keer. Kan het volume dat niet, dan in twee stappen, met herstel.
 fn wissel(nieuw: &Path, app: &Path) -> io::Result<()> {
     let pad = |pad: &Path| std::ffi::CString::new(pad.as_os_str().as_bytes()).map_err(io::Error::from);
     let (a, b) = (pad(nieuw)?, pad(app)?);
-    // Veilig: twee geldige paden die met een nul eindigen.
     if unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) } == 0 {
         return Ok(());
     }
@@ -355,7 +306,6 @@ fn leeg(map: &Path) -> io::Result<()> {
     }
 }
 
-/// Start de build in `app` met `--version` en kijkt of hij `versie` noemt.
 fn noemt_versie(app: &Path, versie: &str) -> Result<(), Fout> {
     let fout = |tekst: String| (Waarom::StartNiet, format!("de build start niet: {tekst}"));
     let mut kind = Command::new(app.join("Contents/MacOS/Jera"))
@@ -379,12 +329,10 @@ fn noemt_versie(app: &Path, versie: &str) -> Result<(), Fout> {
     if uit.status.success() && noemt == versie { Ok(()) } else { Err(fout(format!("{}, noemt {noemt:?}", uit.status))) }
 }
 
-/// Of Jera de app op deze plek mag vervangen, en of er ruimte voor is.
 fn kan_vervangen(app: &Path) -> Result<(), Fout> {
     let ouder = app.parent().unwrap_or(app);
     for plek in [ouder, app] {
         let pad = std::ffi::CString::new(plek.as_os_str().as_bytes()).map_err(|fout| (Waarom::Anders, fout.to_string()))?;
-        // Veilig: een geldig pad dat met een nul eindigt.
         if unsafe { libc::access(pad.as_ptr(), libc::W_OK) } != 0 {
             let fout = io::Error::last_os_error();
             return Err((soort(&fout, Waarom::Rechten), format!("{}: {fout}", plek.display())));
@@ -398,11 +346,9 @@ fn kan_vervangen(app: &Path) -> Result<(), Fout> {
     Ok(())
 }
 
-/// De vrije ruimte op het volume van `map`, in bytes.
 fn vrij(map: &Path) -> Option<u64> {
     let pad = std::ffi::CString::new(map.as_os_str().as_bytes()).ok()?;
     let mut stand = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // Veilig: een geldig pad, en `stand` wordt alleen gelezen als statfs hem vulde.
     unsafe { (libc::statfs(pad.as_ptr(), stand.as_mut_ptr()) == 0).then(|| stand.assume_init()) }
         .map(|stand| stand.f_bavail * u64::from(stand.f_bsize))
 }
@@ -419,7 +365,6 @@ fn soort(fout: &io::Error, anders: Waarom) -> Waarom {
 fn waarom(fout: &self_update::Error) -> Waarom {
     use self_update::Error;
     match fout {
-        // Een verbinding die halverwege wegvalt, komt ook als leesfout binnen.
         Error::Io(fout) => soort(fout, Waarom::Verbinding),
         Error::Transport(_) | Error::RateLimited { .. } | Error::HttpStatus { .. } | Error::NotFound { .. } | Error::Unauthorized { .. } => {
             Waarom::Verbinding
@@ -432,9 +377,6 @@ fn waarom(fout: &self_update::Error) -> Waarom {
     }
 }
 
-// ---- Met het venster open ----
-
-/// Het venster staat open: deze versie is goed, en vanaf nu kijkt Jera of er een nieuwere is.
 pub fn venster_open(cx: &mut App) {
     if !aan() {
         return;
@@ -443,7 +385,6 @@ pub fn venster_open(cx: &mut App) {
     let (opnieuw, vragen) = flume::unbounded();
     let _ = TEKEN.set(teken);
     let _ = OPNIEUW.set(opnieuw);
-    // Wie meteen weer afsluit, had ook een venster.
     cx.on_app_quit(|_| {
         goed();
         async {}
@@ -469,12 +410,10 @@ fn goed() {
 }
 
 fn volg(app: &Path, vragen: &flume::Receiver<()>) {
-    // Wat er bij de start misging blijft staan, tot ik opnieuw kies of tot de volgende keer.
     let mut wacht = if staat() == Staat::Rust { Duration::ZERO } else { ELKE };
     loop {
         let tot = SystemTime::now() + wacht;
         let mut gevraagd = false;
-        // In stukken, op de klok: in de slaapstand telt een lange wachttijd niet door.
         while !gevraagd && let Ok(rest) = tot.duration_since(SystemTime::now()) {
             match vragen.recv_timeout(rest.min(Duration::from_secs(60))) {
                 Ok(()) => gevraagd = true,
@@ -483,7 +422,6 @@ fn volg(app: &Path, vragen: &flume::Receiver<()>) {
             }
         }
         let klaar = std::panic::catch_unwind(|| kijk(app, gevraagd)).unwrap_or(false);
-        // Bezig blijft alleen staan zolang er iets gebeurt, ook na een panic of als een andere Jera ophaalt.
         if let Staat::Ophalen(versie, _) = staat() {
             zet(Staat::Mislukt(versie, Waarom::Anders));
         }
@@ -491,7 +429,6 @@ fn volg(app: &Path, vragen: &flume::Receiver<()>) {
     }
 }
 
-/// Kijkt of er een nieuwere versie is en zet die klaar. Onwaar als het vragen niet lukte.
 fn kijk(app: &Path, gevraagd: bool) -> bool {
     let Some(_slot) = slot() else { return false };
     let stand = Stand::lees();
@@ -499,13 +436,10 @@ fn kijk(app: &Path, gevraagd: bool) -> bool {
     if let Some(klaar) = &klaar {
         zet(Staat::Klaar(klaar.clone()));
     }
-    // De nieuwste release vraagt Jera op `releases/latest`, waar ook het installatiescript
-    // vandaan komt. De lijst met alle releases loopt bij GitHub soms minuten achter.
     let nieuwste = match updater(VRAAG).build().and_then(|updater| updater.get_latest_release()) {
         Ok(releases) => releases.latest().map(|release| release.version().to_string()),
         Err(fout) => {
             noteer("update", &format!("vragen: {fout}"));
-            // Zonder internet is er niets te melden, tenzij ik er net om vroeg.
             if gevraagd && let Staat::Ophalen(versie, _) = staat() {
                 zet(Staat::Mislukt(versie, Waarom::Verbinding));
             }
@@ -521,7 +455,6 @@ fn kijk(app: &Path, gevraagd: bool) -> bool {
     match kan_vervangen(app).and_then(|()| haal(&nieuw)) {
         Ok(()) => zet(Staat::Klaar(nieuw)),
         Err((waarom, fout)) => {
-            // Ook als een andere fout het gevolg is van een volle schijf.
             let vol = vrij(&map()).is_some_and(|vrij| vrij < RUIMTE / 4);
             mislukt(&nieuw, if vol { Waarom::Vol } else { waarom }, &fout);
         }
@@ -529,8 +462,6 @@ fn kijk(app: &Path, gevraagd: bool) -> bool {
     true
 }
 
-/// Haalt het pakket van `nieuw` op. Pas als het controlegetal en de handtekening kloppen en de build
-/// hier draait, staat het klaar.
 fn haal(nieuw: &str) -> Result<(), Fout> {
     zet(Staat::Ophalen(nieuw.into(), None));
     let klaarzetten = |fout: io::Error| (soort(&fout, Waarom::Anders), fout.to_string());
@@ -546,7 +477,6 @@ fn haal(nieuw: &str) -> Result<(), Fout> {
             let deel = totaal.map(|totaal| (binnen * 100 / totaal.max(1)).min(100) as u8);
             zet(Staat::Ophalen(voor.clone(), deel));
         })
-        // De naam telt mee in de handtekening, dus een ouder pakket kan zich niet voordoen als dit.
         .verify_archive(move |bestand: &Path| {
             if bestand.file_name().is_none_or(|n| *n != *naam) {
                 return Err(self_update::Error::archive_verification_rejected("het pakket heet anders"));
@@ -558,7 +488,6 @@ fn haal(nieuw: &str) -> Result<(), Fout> {
     let gehaald = gehaald.and_then(|_| noemt_versie(&uitgepakt.join("Jera.app"), nieuw));
     let _ = fs::remove_dir_all(&uitgepakt);
     let klaargezet = gehaald.and_then(|()| wijzig(|stand| stand.klaar = Some(nieuw.into())).map_err(klaarzetten));
-    // Alleen het pakket dat klaarstaat blijft: een ouder of een half pakket gaat weg.
     let blijft = Stand::lees().klaar.map(|klaar| pakket(&klaar));
     for ander in fs::read_dir(&klaar).into_iter().flatten().flatten() {
         if blijft.as_ref().is_none_or(|blijft| ander.file_name() != **blijft) {
@@ -568,7 +497,6 @@ fn haal(nieuw: &str) -> Result<(), Fout> {
     klaargezet
 }
 
-/// De release van `uitbrengen.sh` bij GitHub, met de handtekening en het controlegetal gecontroleerd.
 fn updater(wacht: Duration) -> UpdateBuilder {
     let mut updater = Update::configure();
     updater
@@ -577,7 +505,6 @@ fn updater(wacht: Duration) -> UpdateBuilder {
         .bin_name("jera")
         .current_version(versie())
         .bundle_path_in_archive("Jera.app")
-        // `haal` noemt de echte plek; zonder vraagt self_update om een app om deze build heen.
         .bundle_install_path(map().join("uitgepakt/Jera.app"))
         .verifying_keys([sleutel()])
         .unattended()
@@ -596,8 +523,6 @@ fn sleutel() -> self_update::VerifyingKey {
     }
     SLEUTEL
 }
-
-// ---- De knoppen ----
 
 fn opnieuw() {
     let mut beeld = opslag::slot(&BEELD);
@@ -620,13 +545,11 @@ fn kopieer_commando(cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(INSTALLEER.into()));
 }
 
-/// Sluit Jera af en opent hem weer; de start plaatst de update en zet de sessies terug.
 fn herstart(cx: &mut App) {
     if crate::documenten::houd_tegen(cx) {
         return;
     }
     let Some(app) = bundel() else { return };
-    // Een proef-Jera moet zijn eigen gegevensmap houden, en `open` geeft de omgeving niet door.
     let openen = if crate::proefmap().is_some() { r#"exec "$1/Contents/MacOS/Jera""# } else { r#"exec /usr/bin/open "$1""# };
     let script = format!("n=0; while kill -0 $0 2>/dev/null; do n=$((n+1)); [ $n -lt 600 ] || exit 1; sleep 0.1; done; {openen}");
     let gestart = Command::new("/bin/sh")
@@ -636,13 +559,10 @@ fn herstart(cx: &mut App) {
         .process_group(0)
         .spawn();
     match gestart {
-        // Wat er nog liep, is hier al gevraagd.
         Ok(_) => crate::venster::stop_echt(cx),
         Err(fout) => noteer("update", &format!("herstart: {fout}")),
     }
 }
-
-// ---- Wat er nieuw is ----
 
 #[derive(Clone, PartialEq, Debug)]
 enum Regel {
@@ -650,10 +570,8 @@ enum Regel {
     Punt(String),
 }
 
-/// Na een update staan de notities klaar van elke versie sinds de vorige keer.
 fn zoek_nieuws() {
     let gezien = Stand::lees().gezien;
-    // Een Jera van voor deze updater onthield niets; aan zijn bestanden is te zien dat hij er was.
     let oud = || ["sessies.json", "instellingen.json", "recent.json"].iter().any(|naam| crate::gegevens().join(naam).exists());
     let nieuws = match &gezien {
         Some(gezien) if !hoger(versie(), gezien) => return,
@@ -672,7 +590,6 @@ fn nieuws_gezien() {
     let _ = wijzig(|stand| stand.gezien = Some(versie().into()));
 }
 
-/// De notities uit `CHANGELOG.md` van na `sinds` tot en met `tot`. Zonder `sinds` alleen die van `tot`.
 fn notities(tekst: &str, sinds: Option<&str>, tot: &str) -> Vec<(String, Vec<Regel>)> {
     let mut uit: Vec<(String, Vec<Regel>)> = Vec::new();
     let mut telt = false;
@@ -692,7 +609,6 @@ fn notities(tekst: &str, sinds: Option<&str>, tot: &str) -> Vec<(String, Vec<Reg
         } else if let Some(punt) = regel.strip_prefix("- ") {
             regels.push(Regel::Punt(kaal(punt)));
         } else if let (true, Some(Regel::Punt(punt))) = (regel.starts_with("  "), regels.last_mut()) {
-            // Een lang punt loopt door op de volgende regel.
             *punt = format!("{punt} {}", kaal(regel.trim()));
         }
     }
@@ -700,13 +616,10 @@ fn notities(tekst: &str, sinds: Option<&str>, tot: &str) -> Vec<(String, Vec<Reg
     uit
 }
 
-/// Alleen met `--features updateproef`, voor `app/proef/test-updaten.sh`: een eigen bron en sleutel,
-/// een versie uit een bestand in de app, en de updater zonder venster.
 #[cfg(feature = "updateproef")]
 mod proef {
     use super::*;
 
-    /// `JERA_UPDATE_BRON` (het adres) en `JERA_UPDATE_SLEUTEL` (het bestand met de publieke sleutel).
     pub fn bron() -> Option<(String, self_update::VerifyingKey)> {
         let sleutel = fs::read(std::env::var_os("JERA_UPDATE_SLEUTEL")?).ok()?;
         Some((std::env::var("JERA_UPDATE_BRON").ok()?, sleutel.try_into().ok()?))
@@ -720,8 +633,6 @@ mod proef {
         })
     }
 
-    /// `JERA_PROEF_STUK=versie`: die versie valt om voor er een venster is.
-    /// `JERA_PROEF_KIJK=1`: kijk één keer, noem de versie en de staat, en stop.
     pub fn zonder_venster() {
         if std::env::var("JERA_PROEF_STUK").as_deref() == Ok(versie()) {
             std::process::exit(3);
@@ -755,7 +666,6 @@ mod tests {
         assert!(!hoger("geen versie", "0.1.0"));
     }
 
-    /// Wat ik wegklikte blijft weg, ook na een nieuwe poging. Iets anders komt wel in beeld.
     #[test]
     fn weggeklikt_blijft_weg() {
         let mislukt = |waarom| Staat::Mislukt("0.7.0".into(), waarom);
@@ -782,7 +692,6 @@ mod tests {
         assert_eq!(Stand::uit(&json!({ "klaar": 3, "proef": { "versie": "1.0.0" } })), Stand::default());
     }
 
-    /// Beide manieren van wisselen, en de tweede laat de app staan als de nieuwe er niet is.
     #[test]
     fn wisselen() {
         let map = proefmap("wissel");
@@ -813,7 +722,6 @@ mod tests {
         assert_eq!(notities(tekst, None, "0.9.0"), []);
     }
 
-    /// Elke kop in het echte bestand is een versie met iets eronder, van hoog naar laag.
     #[test]
     fn changelog_is_te_lezen() {
         let versies: Vec<String> = notities(WIJZIGINGEN, Some("0.5.0"), "99.0.0").into_iter().map(|(versie, _)| versie).collect();

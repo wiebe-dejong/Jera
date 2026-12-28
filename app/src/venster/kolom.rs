@@ -1,10 +1,7 @@
-//! De linkerkolom, met het kaartje en de vraag bij het sluiten van een tab.
-
 use super::*;
 use crate::dialoog::{self, Begin, Dialoog};
 use crate::toegankelijk::andere_tab;
 
-/// Een sessie in een vraag: haar status, haar titel, en waar het telt haar project.
 pub(super) struct VraagRij {
     pub(super) status: Status,
     pub(super) titel: String,
@@ -29,7 +26,6 @@ impl Jera {
     }
 
     pub(super) fn kolom(&self, breed: f32, th: &Thema, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // De sessie die het dringendst op mij wacht, voor de stip op "sessies".
         let wacht = self.tabs.get(self.actief).and_then(|tab| {
             tab.sessies.iter().map(|s| s.status).filter(|s| s.wacht()).min()
         });
@@ -47,7 +43,6 @@ impl Jera {
                 .id(label)
                 .tab(actief, &self.toetsen.schakelaar, naam, th)
                 .flex()
-                // Ruimte tussen het woord en de ring van de focus.
                 .px(px(GAP_KLEIN))
                 .mx(px(-GAP_KLEIN))
                 .text_color(rgb(th.mute))
@@ -92,13 +87,11 @@ impl Jera {
         let inhoud = match (self.stand, self.tabs.get(self.actief)) {
             (Stand::Sessies, Some(tab)) => self.sessielijst(tab, th, window, cx).into_any_element(),
             (Stand::Bestanden, Some(tab)) => {
-                // Het laatst geopende bestand, zolang zijn map openstaat.
                 let gekozen = tab.bestand.clone().filter(|b| b.parent().is_some_and(|map| tab.open.contains_key(map)));
                 self.toetsen.begin(Lijst::Boom, gekozen.map(Rij::Boom), window, cx);
                 let hoofdmap = Item { pad: tab.root.clone(), map: true };
                 let mut rijen = vec![self.boom_rij(tab, &hoofdmap, 0, Some(kort_pad(&tab.root)), window, cx)];
                 self.boom(tab, &tab.root, 1, window, cx, &mut rijen);
-                // Neerzetten onder de regels gaat in de hoofdmap.
                 let root = tab.root.clone();
                 div()
                     .id("boom")
@@ -141,7 +134,6 @@ impl Jera {
             })
     }
 
-    /// Onder in de kolom, nadat ik een bestand uit Finder losliet: welk pad er op het klembord staat.
     pub(super) fn kaartje(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
         let paden = self.gekopieerd.iter().map(|pad| {
             let naam = pad.rfind('/').map_or(0, |i| i + 1);
@@ -203,7 +195,6 @@ impl Jera {
         }));
     }
 
-    /// De vraag of de tab dicht mag terwijl er sessies draaien, met die sessies.
     pub(super) fn sluit_vraag(&self, root: &Path, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let tab = self.tabs.iter().find(|tab| tab.root == root)?;
         let kop = match crate::taal::engels() {
@@ -214,7 +205,6 @@ impl Jera {
         Some(self.vraag_vak(kop, rijen, t("Toch sluiten", "Close anyway"), th, cx))
     }
 
-    /// De vraag met de sessies waar het om gaat. Escape of een klik ernaast annuleert, Enter gaat door.
     pub(super) fn vraag_vak(&self, kop: String, rijen: Vec<VraagRij>, toch: &'static str, th: &Thema, cx: &mut Context<Self>) -> Dialoog {
         let rijen = rijen.into_iter().enumerate().map(|(index, VraagRij { status, titel, project })| {
             let naam = [Some(titel.clone()), project.clone(), Some(status.gezegd().to_string())];

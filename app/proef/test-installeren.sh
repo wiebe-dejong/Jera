@@ -1,7 +1,4 @@
 #!/bin/sh
-# Beproeft installeer.sh en verwijder.sh met een nagemaakte release. `open`, `ps`, `trash` en
-# `security` zijn nagespeeld, dus er start niets en de prullenmand en sleutelhanger van deze Mac
-# blijven zoals ze zijn.
 . "$(dirname "$0")/test-hulp.sh"
 bouw; start_server; sleutels
 maak_app 0.9.1 "$tmp/klaar"
@@ -9,7 +6,6 @@ pak_in "$tmp/klaar" 0.9.1
 maak_app 0.9.0 "$tmp/oud"
 pakket="$web/pakket/jera-0.9.1-aarch64-apple-darwin.tar.gz"
 
-# Het script zoals uitbrengen.sh het invult, met alleen het adres veranderd.
 maak_script() {
   sed -e "s/@VERSIE@/0.9.1/g" -e "s/@SHA256@/$(shasum -a 256 "$pakket" | cut -d' ' -f1)/" -e "s/@MACOS@/${1:-12.0}/" \
     -e "s|https://github.com/wiebe-dejong/Jera/releases/download/v\$versie|$bron/pakket|" -e "s/'=https'/'=http'/" \
@@ -37,7 +33,6 @@ goed "over een oude versie" "$(noemt "$app") $(rest)" "0.9.1 Jera.app "
 vers; cat "$tmp/installeer.sh" | env -i HOME="$thuis" PATH="$nep:/usr/bin:/bin:/usr/sbin:/sbin" sh -s -- "$map" >/dev/null 2>&1
 goed "via curl | sh" "$(noemt "$app")" 0.9.1
 
-# Een half opgehaald script, op elke regel afgebroken, doet niets.
 met_oud; n=0; half=heel
 while [ $n -lt "$(($(wc -l < "$tmp/installeer.sh") - 1))" ]; do
   n=$((n + 1)); head -$n "$tmp/installeer.sh" > "$tmp/half.sh"
@@ -52,8 +47,7 @@ goed "gewisseld, niet nog een geopend" "$(noemt "$app") $(cat "$tmp/geopend")" "
 vers; echo "/Applications/Jera.app/Contents/MacOS/Jera" > "$tmp/draait"
 goed "een andere Jera draait" "$(doe "$tmp/installeer.sh" "$map") $(cat "$tmp/geopend")" "*was not started. "
 
-# Wat mis kan gaan: de oude app blijft, en er blijft niets naast staan.
-mis() { # mis <wat> <verwachte melding>
+mis() {
   goed "$1" "$(doe "$tmp/installeer.sh" "$map")" "$2"
   goed "  de oude app staat er nog" "$(noemt "$app") $(rest) $(cat "$tmp/geopend")" "0.9.0 Jera.app  "
 }
@@ -64,7 +58,6 @@ met_oud; mkdir -p "$tmp/stuk"; cp -cR "$tmp/klaar/Jera.app" "$tmp/stuk/"; echo x
 COPYFILE_DISABLE=1 tar -c -C "$tmp/stuk" Jera.app | gzip -1 > "$pakket"; maak_script
 mis "app veranderd na het ondertekenen" "*does not run on this Mac*"; cp "$tmp/goed.tgz" "$pakket"
 maak_script 99.0; met_oud; mis "te oude macOS" "Jera needs macOS 99.0 or later*"; maak_script
-# De tweede mv (de nieuwe op zijn plek) mislukt: de oude komt terug.
 met_oud; mkdir "$tmp/nepmv"
 printf '#!/bin/sh\ncase "$1" in *Jera-install.??????/Jera.app) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$tmp/nepmv/mv"; chmod +x "$tmp/nepmv/mv"
 pad="$tmp/nepmv:$nep:/usr/bin:/bin:/usr/sbin:/sbin"; mis "wisselen mislukt halverwege" "*Could not put the new Jera*"; pad=
@@ -74,14 +67,12 @@ printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available"\necho "x 1 1 100
 met_oud; pad="$tmp/nepmv:$nep:/usr/bin:/bin:/usr/sbin:/sbin"; mis "volle schijf" "Not enough disk space*"; pad=
 met_oud; chmod a-w "$map"
 goed "geen schrijfrecht" "$(doe "$tmp/installeer.sh" "$map") $(noemt "$app")" "Cannot write to *0.9.0"
-# Zonder rechten in /Applications: het script zoekt een andere plek. /Applications is hier een eigen map.
 vers; mkdir "$tmp/Applications"; chmod a-w "$tmp/Applications"
 sed "s|/Applications/Jera|$tmp/Applications/Jera|g; s|-w /Applications|-w $tmp/Applications|; s|map=/Applications|map=$tmp/Applications|; s|\$HOME$tmp|\$HOME|g" "$tmp/installeer.sh" > "$tmp/anders.sh"
 goed "zonder rechten naar ~/Applications" "$(doe "$tmp/anders.sh") $(noemt "$thuis/Applications/Jera.app")" "*installed in $thuis/Applications.*0.9.1"
 chmod u+w "$tmp/Applications"
 goed "staat hij daar al, dan blijft hij daar" "$(doe "$tmp/anders.sh") $(ls "$tmp/Applications")" "*installed in $thuis/Applications. "
 
-# Verwijderen.
 gegevens="$thuis/Library/Application Support/Jera"
 gevuld() { met_oud; mkdir -p "$gegevens/logboek" "$thuis/.claude/projects" "$map/.Jera-update/vorige"; echo x > "$gegevens/sessies.json"; echo x > "$thuis/.claude/projects/a"; }
 claude() { cat "$thuis/.claude/projects/a"; }
@@ -95,7 +86,6 @@ gevuld; echo 44 > "$tmp/sleutelcode"
 goed "zonder sleutel van Render" "$(doe "$app_map/verwijder.sh" --alles "$map")" "*Trash: $gegevens"
 gevuld; echo 1 > "$tmp/sleutelcode"
 goed "de sleutelhanger weigert" "$(doe "$app_map/verwijder.sh" --alles "$map")" "*Could not remove your Render API key*"
-# Met vragen: een echt toetsenbord nadoen met een pty.
 antwoord() {
   env -i HOME="$thuis" PATH="$nep:/usr/bin:/bin:/usr/sbin:/sbin" python3 - "$app_map/verwijder.sh" "$map" "$@" <<'EINDE'
 import os, pty, sys
@@ -118,7 +108,6 @@ gevuld; antwoord y n >/dev/null
 goed "alleen de app" "$(rest)$(cat "$gegevens/sessies.json") $(claude)$(cat "$tmp/sleutelhanger")" "x x"
 gevuld; antwoord n n >/dev/null
 goed "niets" "$(noemt "$app") $(cat "$gegevens/sessies.json")" "0.9.0 x"
-# Zonder toetsenbord en zonder --alles doet hij niets.
 gevuld
 python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' /usr/bin/env -i HOME="$thuis" PATH="$nep:/usr/bin:/bin" sh "$app_map/verwijder.sh" "$map" >"$tmp/uit" 2>&1 </dev/null
 goed "zonder toetsenbord" "$(cat "$tmp/uit") $(noemt "$app")" "No terminal*0.9.0"

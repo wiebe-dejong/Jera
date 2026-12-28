@@ -1,7 +1,3 @@
-//! De oude sessies van een tab. Die van Claude Code staan in `~/.claude/projects/<map>/<sessie-id>.jsonl`,
-//! zie `research/sessies.md`; die van Codex, Antigravity en Gebo in hun database, zie
-//! `research/codex-antigravity.md` en `research/opencode.md`.
-
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -20,14 +16,9 @@ pub struct Oud {
     pub id: String,
     pub map: PathBuf,
     pub titel: String,
-    /// Het laatste bericht.
     pub tijd: SystemTime,
 }
 
-/// Per programma zijn database onder de thuismap en de vraag naar de gesprekken die ik zelf voerde:
-/// het id, de map, de titel en de tijd in milliseconden. Een gesprek zonder titel telt niet mee, een
-/// subagent en wat ik archiveerde ook niet. Codex noemt een gesprek van `codex exec` in `source`;
-/// Antigravity geeft er een van `agy -p` geen titel.
 const DATABASES: [(Soort, &str, &str); 3] = [
     (
         Soort::Codex,
@@ -50,16 +41,13 @@ const DATABASES: [(Soort, &str, &str); 3] = [
     ),
 ];
 
-/// De oude sessies onder `root`, de nieuwste eerst.
 pub fn lees(root: &Path) -> Vec<Oud> {
     let mut uit = van_claude(root);
-    // Onder de thuismap ligt elk project: daar tellen alleen de sessies in de map zelf.
     let thuis = root == crate::thuis();
     for (soort, db, vraag) in DATABASES {
         let oud = uit_database(soort, &crate::thuis().join(db), vraag);
         uit.extend(oud.into_iter().filter(|oud| if thuis { oud.map == root } else { oud.map.starts_with(root) }));
     }
-    // In een map die er niet meer is, zoals een opgeruimde worktree, kan een gesprek niet verder.
     let mut mappen: HashMap<PathBuf, bool> = HashMap::new();
     uit.retain(|oud| *mappen.entry(oud.map.clone()).or_insert_with(|| oud.map.is_dir()));
     uit.sort_by_key(|oud| std::cmp::Reverse(oud.tijd));
@@ -72,7 +60,6 @@ fn uit_database(soort: Soort, db: &Path, vraag: &str) -> Vec<Oud> {
         Some(Oud {
             soort,
             id: rij["id"].as_str()?.to_string(),
-            // Antigravity bewaart de map als link.
             map: match map.strip_prefix("file://") {
                 Some(pad) => PathBuf::from(ontcijfer(pad)),
                 None => PathBuf::from(map),
@@ -84,14 +71,10 @@ fn uit_database(soort: Soort, db: &Path, vraag: &str) -> Vec<Oud> {
     rijen(db, vraag).iter().filter_map(oud).collect()
 }
 
-/// De oude sessies van Claude Code. Sessies die nu draaien en sessies zonder titel staan er niet in.
 fn van_claude(root: &Path) -> Vec<Oud> {
-    // De sessies die nu draaien, in Jera of elders.
     let draait: HashSet<String> =
         claude::sessies().iter().filter_map(|json| json["sessionId"].as_str().map(str::to_string)).collect();
-    // De map van een submap begint met die van `root`; de map zelf staat in het gesprek.
     let code = claude::projectcode(root);
-    // Onder de thuismap ligt elk project: daar tellen alleen de sessies in de map zelf.
     let thuis = root == crate::thuis();
     let mut uit = Vec::new();
     let Ok(projecten) = std::fs::read_dir(claude::map().join("projects")) else { return uit };
@@ -124,11 +107,8 @@ fn van_claude(root: &Path) -> Vec<Oud> {
 
 type Kop = (Option<PathBuf>, Option<String>);
 
-/// De map en de titel uit het begin van een gesprek van `lengte` bytes. Eenmaal gevonden veranderen ze
-/// niet meer; een gesprek zonder titel leest Jera pas opnieuw als het gegroeid is.
 pub fn kop(pad: &Path, lengte: u64) -> Kop {
     static GELEZEN: Mutex<Option<HashMap<PathBuf, (u64, Kop)>>> = Mutex::new(None);
-    // Voorbij `KOP` leest Jera niet, dus verder groeien maakt daar niet uit.
     let lengte = lengte.min(claude::KOP);
     if let Some((toen, kop)) = slot(&GELEZEN).get_or_insert_default().get(pad) {
         if *toen == lengte || (kop.0.is_some() && kop.1.is_some()) {
@@ -144,7 +124,6 @@ pub fn kop(pad: &Path, lengte: u64) -> Kop {
 mod tests {
     use super::*;
 
-    /// Per programma één gesprek dat meetelt, en van elke soort die wegvalt een.
     #[test]
     fn uit_de_databases() {
         let tabellen = [
@@ -164,7 +143,6 @@ mod tests {
         for ((soort, _, vraag), tabel) in DATABASES.into_iter().zip(tabellen) {
             let db = map.join(format!("{soort:?}.db"));
             assert!(std::process::Command::new("/usr/bin/sqlite3").arg(&db).arg(format!("pragma journal_mode = wal; {tabel}")).status().unwrap().success());
-            // Netjes afgesloten staat er geen `-wal` naast. De sqlite3 van macOS laat die staan.
             for naast in ["wal", "shm"] {
                 let _ = std::fs::remove_file(map.join(format!("{soort:?}.db-{naast}")));
             }

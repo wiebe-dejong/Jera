@@ -1,11 +1,7 @@
-//! Of Jera een repo vanzelf mag lezen. Wie een map met `.git` erin krijgt, krijgt ook de config van een ander, en
-//! daarin kan een programma staan dat al bij `git status` of `git fetch` start.
-
 use std::path::{Path, PathBuf};
 
 use super::draai::{self, Fout, LEZEN, Loop, Soort};
 
-/// In orde als de repo zelf geen programma's laat starten, of als ik in Claude Code al zei dat ik de map vertrouw.
 pub fn mag_lezen(map: &Path) -> Result<(), Fout> {
     let sleutels = programmas(map)?;
     if sleutels.is_empty() || in_claude(&claude_config(), map) {
@@ -14,8 +10,6 @@ pub fn mag_lezen(map: &Path) -> Result<(), Fout> {
     Err(Fout::new(Soort::NietVertrouwd, sleutels.join("\n")))
 }
 
-/// De instellingen uit de config van de repo die bij het lezen of ophalen een programma starten. `core.fsmonitor` en
-/// hooks horen er niet bij: die zet `draai` uit.
 fn programmas(map: &Path) -> Result<Vec<String>, Fout> {
     let uit = draai::vraag(map, &["config", "--list", "--show-scope", "--name-only", "-z"], Loop::tot(LEZEN))?;
     if !uit.gelukt {
@@ -42,13 +36,11 @@ fn programmas(map: &Path) -> Result<Vec<String>, Fout> {
     Ok(sleutels)
 }
 
-/// Waar Claude Code bewaart welke mappen ik vertrouw: naast `~/.claude`, of in de verlegde map.
 fn claude_config() -> PathBuf {
     let (map, thuis) = (crate::claude::map(), crate::thuis());
     if map == thuis.join(".claude") { thuis.join(".claude.json") } else { map.join(".claude.json") }
 }
 
-/// Of deze map, of een map erboven, in Claude Code vertrouwd is.
 fn in_claude(config: &Path, map: &Path) -> bool {
     let json: Option<serde_json::Value> = std::fs::read(config).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let Some(projecten) = json.as_ref().and_then(|j| j["projects"].as_object()) else { return false };
@@ -62,7 +54,6 @@ mod tests {
     use super::*;
     use crate::git::proef::*;
 
-    /// Een repo als zip krijgen en openen mag niets van een ander starten, ook niet via een ander configbestand.
     #[test]
     fn config_van_een_ander_start_niets() {
         let map = repo("vertrouw");
