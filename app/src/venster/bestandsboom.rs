@@ -254,35 +254,22 @@ impl Jera {
         self.toetsen.begin(Lijst::Sub, None, window, cx);
         let hoofdmap = self.tabs.get(self.actief).is_some_and(|tab| tab.root == menu.pad);
         let in_app = crate::documenten::kan(&menu.pad) && !crate::documenten::bewerkt(&menu.pad);
-        let regel = |id: &'static str, icoon: AnyElement, label: &'static str, rechts: Option<AnyElement>| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(t::GAP))
-                .h(px(t::H_RIJ))
-                .px(px(t::PAD))
-                .child(icoon)
-                .child(div().flex_1().child(label))
-                .children(rechts)
+        let zonder_sub = |regel: Stateful<Div>| {
+            regel.on_hover(cx.listener(|this, hover: &bool, _, cx| {
+                if *hover {
+                    this.zet_sub(None, cx);
+                }
+            }))
         };
         let actie = |keuze: Keuze, icoon: &'static [u8], label: &'static str, kan: bool| {
-            let regel = regel(label, actie_icoon(icoon, th), label, None);
-            let regel = if kan { self.toetsen.regel(Lijst::Menu, label, label, regel, window, cx) } else { regel };
-            regel
-                .on_hover(cx.listener(|this, hover: &bool, _, cx| {
-                    if *hover {
-                        this.zet_sub(None, cx);
-                    }
-                }))
-                .when(kan, |d| {
-                    d.hover(|d| d.bg(rgb(th.sel)))
-                        .on_click(cx.listener(move |this, _, window, cx| this.kies(keuze, window, cx)))
-                })
-                .when(!kan, |d| d.text_color(rgb(th.mute)))
+            let regel = menu_regel(label, actie_icoon(icoon, th), label, None);
+            zonder_sub(match kan {
+                true => kiesbaar(self.toetsen.regel(Lijst::Menu, label, label, regel, window, cx), keuze, th, cx),
+                false => regel.text_color(rgb(th.mute)),
+            })
         };
         let met_lijst = |id: &'static str, icoon: &'static [u8], label: &'static str, sub: Sub| {
-            let regel = regel(id, actie_icoon(icoon, th), label, Some(pijl(PIJL_DICHT, th).into_any_element()));
+            let regel = menu_regel(id, actie_icoon(icoon, th), label, Some(pijl(PIJL_DICHT, th).into_any_element()));
             self.toetsen
                 .regel(Lijst::Menu, id, label, regel, window, cx)
                 .aria_expanded(menu.sub == Some(sub))
@@ -297,56 +284,29 @@ impl Jera {
                     _ => this.zet_sub(Some(sub), cx),
                 }))
         };
-        let scheiding = || scheiding(th);
-        let vak = |lijst: Lijst, id: &'static str, naam: String| {
-            menuvak(th)
-                .min_w(px(180.0))
-                .id(id)
-                .role(Role::Menu)
-                .aria_label(naam)
-                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.lijst_toets(lijst, e, window, cx)))
-        };
-        let root = self.tabs.get(self.actief).map(|tab| tab.root.clone()).unwrap_or_default();
-        let paden = (menu.sub == Some(Sub::Pad)).then(|| {
-            let waarde = |tekst: String| {
-                div().max_w(px(240.0)).overflow_hidden().whitespace_nowrap().text_ellipsis_start().text_color(rgb(th.mute)).child(tekst).into_any_element()
+        let hoofd = menu_lijst(Lijst::Menu, "menu-hoofd", naam(&menu.pad), th, cx)
+            .when(in_app, |d| {
+                let woord = t("in app openen", "open in app");
+                let regel = menu_regel("in-app", bestandsicoon::bestand(&menu.pad, th), woord, None);
+                let regel = self.toetsen.regel(Lijst::Menu, "in-app", woord, regel, window, cx);
+                d.child(zonder_sub(kiesbaar(regel, Keuze::InApp, th, cx))).child(scheiding(th))
+            })
+            .child(met_lijst("nieuw", NIEUW, t("nieuw", "new"), Sub::Nieuw))
+            .child(scheiding(th))
+            .child(actie(Keuze::Kopieer, KOPIEER, t("kopiëren", "copy"), true))
+            .child(actie(Keuze::Plak, PLAK, t("plakken", "paste"), !menu.plakbaar.is_empty()))
+            .child(met_lijst("pad", KOPIEER, t("pad kopiëren", "copy path"), Sub::Pad))
+            .when(!hoofdmap, |d| {
+                d.child(scheiding(th))
+                    .child(actie(Keuze::Hernoem, HERNOEM, t("naam wijzigen", "rename"), true))
+                    .child(actie(Keuze::Prullenmand, PRULLENMAND, t("naar prullenmand", "move to trash"), true))
+            });
+        let sub = menu.sub.map(|sub| {
+            let lijst = match sub {
+                Sub::Nieuw => self.nieuw_menu(th, window, cx),
+                Sub::Pad => self.pad_menu(&menu.pad, th, window, cx),
             };
-            let pad = |id: &'static str, label: &'static str, vanaf_root: bool, tekst: String| {
-                let regel = regel(id, actie_icoon(KOPIEER, th), label, Some(waarde(tekst)));
-                self.toetsen
-                    .regel(Lijst::Sub, id, label, regel, window, cx)
-                    .gap(px(16.0))
-                    .hover(|d| d.bg(rgb(th.sel)))
-                    .on_click(cx.listener(move |this, _, window, cx| this.kies(Keuze::Pad { vanaf_root }, window, cx)))
-            };
-            vak(Lijst::Sub, "menu-pad", t("pad kopiëren", "copy path").into())
-                .ml(px(-t::LIJN))
-                .mt(px(sub_boven(Sub::Pad, in_app)))
-                .child(pad("pad-root", t("vanaf projectmap", "from project root"), true, bewerk::vanaf(&menu.pad, &root)))
-                .child(pad("pad-volledig", t("volledig pad", "full path"), false, menu.pad.display().to_string()))
-        });
-        let soorten = (menu.sub == Some(Sub::Nieuw)).then(|| {
-            let soort = |id: &'static str, icoon: AnyElement, label: &'static str, ext: Option<&'static str>| {
-                let rechts = ext.filter(|e| !e.is_empty()).map(|e| div().text_color(rgb(th.mute)).child(e).into_any_element());
-                self.toetsen
-                    .regel(Lijst::Sub, id, label, regel(id, icoon, label, rechts), window, cx)
-                    .hover(|d| d.bg(rgb(th.sel)))
-                    .on_click(cx.listener(move |this, _, window, cx| this.kies(Keuze::Nieuw(ext), window, cx)))
-            };
-            vak(Lijst::Sub, "menu-nieuw", t("nieuw", "new").into())
-                .ml(px(-t::LIJN))
-                .mt(px(sub_boven(Sub::Nieuw, in_app)))
-                .child(soort("soort-map", bestandsicoon::map(false, th), t("map", "folder"), None))
-                .child(scheiding())
-                .children(SOORTEN.iter().map(|(label, ext)| {
-                    let icoon = bestandsicoon::bestand(Path::new(&format!("naam{ext}")), th);
-                    let woord = match *label {
-                        "bestand" => t("bestand", "file"),
-                        "tekst" => t("tekst", "text"),
-                        _ => label,
-                    };
-                    soort(label, icoon, woord, Some(*ext))
-                }))
+            lijst.ml(px(-t::LIJN)).mt(px(sub_boven(sub, in_app)))
         });
         deferred(
             anchored().position(menu.plek).snap_to_window_with_margin(px(8.0)).child(
@@ -358,41 +318,45 @@ impl Jera {
                         this.menu = None;
                         cx.notify();
                     }))
-                    .child(
-                        vak(Lijst::Menu, "menu-hoofd", naam(&menu.pad))
-                            .when(in_app, |d| {
-                                let icoon = bestandsicoon::bestand(&menu.pad, th);
-                                let woord = t("in app openen", "open in app");
-                                d.child(
-                                    self.toetsen
-                                        .regel(Lijst::Menu, "in-app", woord, regel("in-app", icoon, woord, None), window, cx)
-                                        .on_hover(cx.listener(|this, hover: &bool, _, cx| {
-                                            if *hover {
-                                                this.zet_sub(None, cx);
-                                            }
-                                        }))
-                                        .hover(|d| d.bg(rgb(th.sel)))
-                                        .on_click(cx.listener(|this, _, window, cx| this.kies(Keuze::InApp, window, cx))),
-                                )
-                                .child(scheiding())
-                            })
-                            .child(met_lijst("nieuw", NIEUW, t("nieuw", "new"), Sub::Nieuw))
-                            .child(scheiding())
-                            .child(actie(Keuze::Kopieer, KOPIEER, t("kopiëren", "copy"), true))
-                            .child(actie(Keuze::Plak, PLAK, t("plakken", "paste"), !menu.plakbaar.is_empty()))
-                            .child(met_lijst("pad", KOPIEER, t("pad kopiëren", "copy path"), Sub::Pad))
-                            .when(!hoofdmap, |d| {
-                                d.child(scheiding())
-                                    .child(actie(Keuze::Hernoem, HERNOEM, t("naam wijzigen", "rename"), true))
-                                    .child(actie(Keuze::Prullenmand, PRULLENMAND, t("naar prullenmand", "move to trash"), true))
-                            }),
-                    )
-                    .children(soorten)
-                    .children(paden)
+                    .child(hoofd)
+                    .children(sub)
                     .focus_trap("menu-focus", &self.toetsen.vak),
             ),
         )
         .with_priority(1)
+    }
+
+    fn nieuw_menu(&self, th: &Thema, window: &Window, cx: &Context<Self>) -> Stateful<Div> {
+        let soort = |id: &'static str, icoon: AnyElement, label: &'static str, ext: Option<&'static str>| {
+            let rechts = ext.filter(|e| !e.is_empty()).map(|e| div().text_color(rgb(th.mute)).child(e).into_any_element());
+            let regel = self.toetsen.regel(Lijst::Sub, id, label, menu_regel(id, icoon, label, rechts), window, cx);
+            kiesbaar(regel, Keuze::Nieuw(ext), th, cx)
+        };
+        menu_lijst(Lijst::Sub, "menu-nieuw", t("nieuw", "new").into(), th, cx)
+            .child(soort("soort-map", bestandsicoon::map(false, th), t("map", "folder"), None))
+            .child(scheiding(th))
+            .children(SOORTEN.iter().map(|(label, ext)| {
+                let icoon = bestandsicoon::bestand(Path::new(&format!("naam{ext}")), th);
+                let woord = match *label {
+                    "bestand" => t("bestand", "file"),
+                    "tekst" => t("tekst", "text"),
+                    _ => label,
+                };
+                soort(label, icoon, woord, Some(*ext))
+            }))
+    }
+
+    fn pad_menu(&self, pad: &Path, th: &Thema, window: &Window, cx: &Context<Self>) -> Stateful<Div> {
+        let root = self.tabs.get(self.actief).map(|tab| tab.root.clone()).unwrap_or_default();
+        let regel = |id: &'static str, label: &'static str, vanaf_root: bool, tekst: String| {
+            let waarde = div().max_w(px(240.0)).overflow_hidden().whitespace_nowrap().text_ellipsis_start().text_color(rgb(th.mute)).child(tekst);
+            let regel = menu_regel(id, actie_icoon(KOPIEER, th), label, Some(waarde.into_any_element()));
+            let regel = self.toetsen.regel(Lijst::Sub, id, label, regel, window, cx).gap(px(16.0));
+            kiesbaar(regel, Keuze::Pad { vanaf_root }, th, cx)
+        };
+        menu_lijst(Lijst::Sub, "menu-pad", t("pad kopiëren", "copy path").into(), th, cx)
+            .child(regel("pad-root", t("vanaf projectmap", "from project root"), true, bewerk::vanaf(pad, &root)))
+            .child(regel("pad-volledig", t("volledig pad", "full path"), false, pad.display().to_string()))
     }
 
     pub(super) fn boom(&self, tab: &Tab, window: &Window, cx: &mut Context<Self>) -> UniformList {
@@ -477,16 +441,10 @@ impl Jera {
             None => tab.bestand.as_ref() == Some(&item.pad),
         };
         let pad = item.pad.clone();
-        let map = match item.map {
-            true => pad.clone(),
-            false => pad.parent().map(Path::to_path_buf).unwrap_or_default(),
-        };
-        let (sel, accent) = (th.sel, th.accent);
-        let mut naam = naam(&item.pad);
+        let mut naam = naam(&pad);
         if item.map {
             naam.push('/');
         }
-        let label = naam.clone();
         let pijl = match (item.map, open) {
             (false, _) => div().flex_none().size(px(t::ICOON)).into_any_element(),
             (true, false) => pijl(PIJL_DICHT, th).into_any_element(),
@@ -494,28 +452,14 @@ impl Jera {
         };
         let icoon = match item.map {
             true => bestandsicoon::map(open, th),
-            false => bestandsicoon::bestand(&item.pad, th),
+            false => bestandsicoon::bestand(&pad, th),
         };
-        let waar = (diepte == 0).then(|| kort_pad(&item.pad));
-        let hernoem = self.naam_veld.as_ref().filter(|v| matches!(&v.doel, Doel::Hernoem(p) if *p == item.pad));
-        let tekst = match (hernoem, waar) {
-            (Some(veld), _) => self.naam_invoer(veld, th, cx),
-            (None, None) => div().flex_1().min_w_0().truncate().child(naam).into_any_element(),
-            (None, Some(waar)) => div()
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(GAP_KLEIN))
-                .child(div().flex_none().child(naam))
-                .child(div().min_w_0().truncate().text_color(rgb(th.mute)).child(waar))
-                .into_any_element(),
-        };
-        let plek = Rij::Boom(item.pad.clone());
+        let plek = Rij::Boom(pad.clone());
         let halte = self.toetsen.is_halte(Lijst::Boom, &plek);
         let rij = div()
-            .id(SharedString::from(format!("boom-{}", item.pad.display())))
+            .id(SharedString::from(format!("boom-{}", pad.display())))
             .role(Role::TreeItem)
-            .aria_label(label.clone())
+            .aria_label(naam.clone())
             .aria_level(diepte + 1)
             .aria_selected(gekozen)
             .when(item.map, |d| d.aria_expanded(open))
@@ -534,8 +478,8 @@ impl Jera {
             })
             .child(pijl)
             .child(icoon)
-            .child(tekst)
-            .when(tab.plakken.contains(&item.pad), |d| {
+            .child(self.boom_naam(&pad, naam.clone(), diepte, th, cx))
+            .when(tab.plakken.contains(&pad), |d| {
                 d.child(
                     svg()
                         .data(BOOG)
@@ -545,45 +489,89 @@ impl Jera {
                         .with_transformation(volgen::draai()),
                 )
             })
-            .when(item.map, |d| {
-                let map = pad.clone();
-                d.child(
-                    tekenknop(
-                        th,
-                        SharedString::from(format!("boom-plus-{}", pad.display())),
-                        "+",
-                        format!("{} {label}", t("nieuwe sessie in", "new session in")),
-                    )
-                        .when(halte, |d| d.bereikbaar(th))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.start(map.clone(), window, cx);
-                        })),
-                )
-            })
+            .when(item.map, |d| d.child(boom_plus(&pad, &naam, th, cx).when(halte, |d| d.bereikbaar(th))))
+            .map(|d| boom_slepen(d, item, diepte, th, cx))
             .on_mouse_down(MouseButton::Right, {
                 let pad = pad.clone();
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_menu(pad.clone(), e.position, cx))
             })
-            .when(diepte > 0, |d| {
-                d.on_drag(Gesleept(pad.clone()), |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
-                    .external_drag_payload::<Gesleept>(|gesleept, _, _| {
-                        Some(ExternalDragPayload::Files(FileDragPaths::new([(gesleept.0.clone(), gesleept.0.is_dir())])))
-                    })
-            })
-            .drag_over::<Gesleept>(move |d, _, _, _| d.bg(rgb(sel)).border_color(rgb(accent)))
-            .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)).border_color(rgb(accent)))
-            .on_drop::<Gesleept>({
-                let (pad, map) = (pad.clone(), map.clone());
-                cx.listener(move |this, gesleept: &Gesleept, _, cx| this.zet_neer(&gesleept.0, &pad, map.clone(), cx))
-            })
-            .on_drop::<ExternalPaths>({
-                let map = map.clone();
-                cx.listener(move |this, paden: &ExternalPaths, _, cx| this.plak_in(paden.paths().to_vec(), map.clone(), true, cx))
-            })
             .on_click(cx.listener(move |this, _, _, cx| this.klik_boom(&pad, cx)));
         self.toetsen.maak(Lijst::Boom, &plek, rij, window, th, cx).into_any_element()
     }
+
+    fn boom_naam(&self, pad: &Path, naam: String, diepte: usize, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(veld) = self.naam_veld.as_ref().filter(|v| matches!(&v.doel, Doel::Hernoem(p) if p == pad)) {
+            return self.naam_invoer(veld, th, cx);
+        }
+        if diepte > 0 {
+            return div().flex_1().min_w_0().truncate().child(naam).into_any_element();
+        }
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(GAP_KLEIN))
+            .child(div().flex_none().child(naam))
+            .child(div().min_w_0().truncate().text_color(rgb(th.mute)).child(kort_pad(pad)))
+            .into_any_element()
+    }
+}
+
+fn boom_plus(map: &Path, naam: &str, th: &Thema, cx: &mut Context<Jera>) -> Stateful<Div> {
+    let id = SharedString::from(format!("boom-plus-{}", map.display()));
+    let map = map.to_path_buf();
+    tekenknop(th, id, "+", format!("{} {naam}", t("nieuwe sessie in", "new session in"))).on_click(cx.listener(move |this, _, window, cx| {
+        cx.stop_propagation();
+        this.start(map.clone(), window, cx);
+    }))
+}
+
+fn boom_slepen(rij: Stateful<Div>, item: &Item, diepte: usize, th: &Thema, cx: &mut Context<Jera>) -> Stateful<Div> {
+    let pad = item.pad.clone();
+    let map = match item.map {
+        true => pad.clone(),
+        false => pad.parent().map(Path::to_path_buf).unwrap_or_default(),
+    };
+    let plak_map = map.clone();
+    let (sel, accent) = (th.sel, th.accent);
+    rij.when(diepte > 0, |d| {
+        d.on_drag(Gesleept(pad.clone()), |gesleept, _, _, cx| cx.new(|_| gesleept.clone()))
+            .external_drag_payload::<Gesleept>(|gesleept, _, _| {
+                Some(ExternalDragPayload::Files(FileDragPaths::new([(gesleept.0.clone(), gesleept.0.is_dir())])))
+            })
+    })
+    .drag_over::<Gesleept>(move |d, _, _, _| d.bg(rgb(sel)).border_color(rgb(accent)))
+    .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(rgb(sel)).border_color(rgb(accent)))
+    .on_drop::<Gesleept>(cx.listener(move |this, gesleept: &Gesleept, _, cx| this.zet_neer(&gesleept.0, &pad, map.clone(), cx)))
+    .on_drop::<ExternalPaths>(cx.listener(move |this, paden: &ExternalPaths, _, cx| {
+        this.plak_in(paden.paths().to_vec(), plak_map.clone(), true, cx)
+    }))
+}
+
+fn menu_lijst(lijst: Lijst, id: &'static str, naam: String, th: &Thema, cx: &Context<Jera>) -> Stateful<Div> {
+    menuvak(th)
+        .min_w(px(180.0))
+        .id(id)
+        .role(Role::Menu)
+        .aria_label(naam)
+        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.lijst_toets(lijst, e, window, cx)))
+}
+
+fn menu_regel(id: &'static str, icoon: AnyElement, label: &'static str, rechts: Option<AnyElement>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(t::GAP))
+        .h(px(t::H_RIJ))
+        .px(px(t::PAD))
+        .child(icoon)
+        .child(div().flex_1().child(label))
+        .children(rechts)
+}
+
+fn kiesbaar(regel: Stateful<Div>, keuze: Keuze, th: &Thema, cx: &Context<Jera>) -> Stateful<Div> {
+    regel.hover(|d| d.bg(rgb(th.sel))).on_click(cx.listener(move |this, _, window, cx| this.kies(keuze, window, cx)))
 }
 
 #[cfg(test)]
