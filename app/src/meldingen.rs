@@ -1,6 +1,5 @@
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{
         Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -10,7 +9,7 @@ use std::{
 
 use gpui_kit::*;
 
-use crate::opslag::{self, slot};
+use crate::opslag::slot;
 use crate::status::Status;
 use crate::taal::t;
 
@@ -27,28 +26,18 @@ const KEUZES: [(&str, Keuze); 3] = [("wachten", Keuze::Wachten), ("uit", Keuze::
 
 static KEUZE: Mutex<Option<Keuze>> = Mutex::new(None);
 
-fn bestand() -> PathBuf {
-    crate::gegevens().join("instellingen.json")
-}
-
 fn uit_json(json: &serde_json::Value) -> Keuze {
     KEUZES.iter().find(|(woord, _)| json["meldingen"] == **woord).map_or(KEUZES[0].1, |(_, keuze)| *keuze)
 }
 
 pub fn keuze() -> Keuze {
-    *slot(&KEUZE).get_or_insert_with(|| uit_json(&opslag::lees_json(&bestand())))
+    *slot(&KEUZE).get_or_insert_with(|| uit_json(&crate::instellingen::lees()))
 }
 
 pub fn kies(keuze: Keuze) {
     *slot(&KEUZE) = Some(keuze);
-    let mut json = opslag::lees_json(&bestand());
-    if !json.is_object() {
-        json = serde_json::json!({});
-    }
-    json["meldingen"] = KEUZES.iter().find(|(_, k)| *k == keuze).map(|(woord, _)| *woord).into();
-    if let Err(fout) = opslag::schrijf(&bestand(), json.to_string().as_bytes()) {
-        crate::logboek::noteer("meldingen", &format!("bewaren: {fout}"));
-    }
+    let woord = KEUZES.iter().find(|(_, k)| *k == keuze).map(|(woord, _)| *woord);
+    crate::instellingen::bewaar([("meldingen", woord.into())]);
 }
 
 static MENU: OnceLock<fn(&mut App)> = OnceLock::new();

@@ -33,7 +33,7 @@ const SSH: [&str; 8] =
     ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"];
 
 fn plek(sleutel: &str, anders: &str) -> String {
-    let json = opslag::lees_json(&crate::gegevens().join("instellingen.json"));
+    let json = crate::instellingen::lees();
     json[sleutel].as_str().filter(|pad| !pad.is_empty()).unwrap_or(anders).to_string()
 }
 

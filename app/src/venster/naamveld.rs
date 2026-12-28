@@ -44,7 +44,7 @@ impl Jera {
         let uitkomst = match &veld.doel {
             Doel::Sessie(id) => {
                 let id = *id;
-                if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| &mut tab.sessies).find(|s| s.id == id) {
+                if let Some(sessie) = self.sessie_mut(id) {
                     sessie.naam = (!naam.is_empty()).then_some(naam);
                 }
                 self.stop_naam(window, cx);

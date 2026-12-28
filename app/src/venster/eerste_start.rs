@@ -116,7 +116,7 @@ impl Jera {
         let nagekeken = self.start.hulp.as_mut().filter(|hulp| hulp.af && !hulp.nagekeken).map(|hulp| hulp.nagekeken = true).is_some();
         for (id, map, commando) in &wachten {
             let terminal = Self::maak_terminal(*id, map.clone(), commando, cx);
-            if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == *id) {
+            if let Some(sessie) = self.sessie_mut(*id) {
                 std::mem::replace(&mut sessie.terminal, terminal).read(cx).stop();
                 sessie.gestart = Instant::now();
             }
@@ -140,7 +140,7 @@ impl Jera {
         let hulp = self.start.hulp.as_ref().map(|hulp| if hulp.nagekeken { "af" } else { "loopt" });
         let sessies: usize = self.tabs.iter().map(|tab| tab.sessies.len()).sum();
         let soorten: Vec<_> = Soort::ALLE.into_iter().filter(|s| s.beschikbaar()).map(Soort::woord).collect();
-        let standen: Vec<_> = self.tabs.iter().flat_map(|tab| &tab.sessies).map(|s| format!("{:?}", s.status)).collect();
+        let standen: Vec<_> = self.sessies().map(|s| format!("{:?}", s.status)).collect();
         format!(
             "lijst={} {} hulp={} tabs={} sessies={sessies} openen={} menu={} standen={} vraag={}",
             self.toont_lijst(),

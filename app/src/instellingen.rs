@@ -41,7 +41,7 @@ fn bestand() -> PathBuf {
     crate::gegevens().join("instellingen.json")
 }
 
-fn lees() -> serde_json::Value {
+pub fn lees() -> serde_json::Value {
     crate::opslag::lees_json(&bestand())
 }
 
@@ -66,8 +66,7 @@ pub fn breedtes() -> (Option<f32>, Option<f32>) {
 }
 
 pub fn bewaar_breedtes(kolom: Option<f32>, git: Option<f32>) {
-    bewaar("breedte_kolom", kolom);
-    bewaar("breedte_git", git);
+    bewaar([("breedte_kolom", kolom.into()), ("breedte_git", git.into())]);
 }
 
 static LETTER: AtomicU32 = AtomicU32::new(0);
@@ -82,19 +81,21 @@ pub fn lettergrootte() -> f32 {
 pub fn zet_lettergrootte(stap: Option<f32>, cx: &mut App) {
     let nieuw = stap.map(|stap| (lettergrootte() + stap).clamp(LETTER_MIN, LETTER_MAX)).filter(|g| *g != crate::thema::TEKST);
     LETTER.store(nieuw.map_or(0, f32::to_bits), Ordering::Relaxed);
-    bewaar("lettergrootte", nieuw);
+    bewaar([("lettergrootte", nieuw.into())]);
     cx.refresh_windows();
 }
 
 const LETTER_MIN: f32 = 7.5;
 const LETTER_MAX: f32 = 32.5;
 
-fn bewaar(sleutel: &str, waarde: impl Into<serde_json::Value>) {
+pub fn bewaar<const N: usize>(waarden: [(&str, serde_json::Value); N]) {
     let mut json = lees();
     if !json.is_object() {
         json = serde_json::json!({});
     }
-    json[sleutel] = waarde.into();
+    for (sleutel, waarde) in waarden {
+        json[sleutel] = waarde;
+    }
     if let Err(fout) = crate::opslag::schrijf(&bestand(), json.to_string().as_bytes()) {
         logboek::noteer("instellingen", &format!("bewaren: {fout}"));
         melden::meld(format!("{}: {}", t("Instellingen bewaren", "Saving settings"), crate::bewerk::reden(&fout)));
@@ -142,7 +143,7 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &BerichtVanClaude, cx| {
         let aan = !bericht_van_claude();
         BERICHT.store(aan, Ordering::Relaxed);
-        bewaar("bericht_van_claude", aan);
+        bewaar([("bericht_van_claude", aan.into())]);
         menu(cx);
     });
     straks::<Stop>(cx, crate::venster::stop);
@@ -166,14 +167,14 @@ pub fn init(cx: &mut App) {
 
 fn kies_iconen(zed: bool, cx: &mut App) {
     ZED.store(zed, Ordering::Relaxed);
-    bewaar("iconen", if zed { "zed" } else { "kleur" });
+    bewaar([("iconen", if zed { "zed" } else { "kleur" }.into())]);
     menu(cx);
     cx.refresh_windows();
 }
 
 fn kies_taal(engels: bool, cx: &mut App) {
     taal::zet_engels(engels);
-    bewaar("taal", if engels { "en" } else { "nl" });
+    bewaar([("taal", if engels { "en" } else { "nl" }.into())]);
     menu(cx);
     cx.refresh_windows();
 }

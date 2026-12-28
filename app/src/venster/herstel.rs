@@ -94,7 +94,7 @@ impl Jera {
             if this.bewaar_sessies() {
                 cx.background_executor().spawn(async { crate::crash::veilig(schrijf_sessies) }).detach();
             }
-            let wachten = this.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| !this.wacht_op_claude(s));
+            let wachten = this.sessies().filter(|s| !this.wacht_op_claude(s));
             let wachten = wachten.filter(|s| matches!(s.status, Status::Antwoord | Status::Toestemming)).count();
             if this.dock_getal.replace(wachten) != Some(wachten) {
                 crate::dock_getal(wachten);

@@ -88,7 +88,7 @@ impl Jera {
     }
 
     pub(super) fn niet_klaar(&self) -> impl Iterator<Item = &Sessie> {
-        self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| {
+        self.sessies().filter(|s| {
             let wacht = matches!(s.status, Status::Bezig | Status::Antwoord | Status::Toestemming);
             s.laptop.is_none() && !self.wacht_op_claude(s) && (wacht || s.loopt)
         })

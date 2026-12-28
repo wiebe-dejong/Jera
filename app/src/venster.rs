@@ -179,6 +179,20 @@ pub struct Jera {
 }
 
 impl Jera {
+    fn sessies(&self) -> impl Iterator<Item = &Sessie> {
+        self.tabs.iter().flat_map(|tab| &tab.sessies)
+    }
+
+    fn sessie(&self, id: usize) -> Option<&Sessie> {
+        self.sessies().find(|s| s.id == id)
+    }
+
+    fn sessie_mut(&mut self, id: usize) -> Option<&mut Sessie> {
+        self.tabs.iter_mut().flat_map(|tab| &mut tab.sessies).find(|s| s.id == id)
+    }
+}
+
+impl Jera {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let openen = cx.new(|cx| Openen::new(window, cx));
         cx.observe(&openen, |_, _, cx| cx.notify()).detach();
@@ -346,7 +360,7 @@ impl Jera {
             }
             TerminalEvent::Einde => {}
             TerminalEvent::Gestopt => {
-                let sessie = this.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id);
+                let sessie = this.sessie(id);
                 if sessie.is_some_and(|s| s.terminal == terminal && !s.onderweg) {
                     this.verwijder(id, cx);
                 }
@@ -422,7 +436,7 @@ impl Jera {
 
     fn stop_sessie(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.sessie_menu = None;
-        if let Some(sessie) = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id) {
+        if let Some(sessie) = self.sessie(id) {
             self.ruim_op(sessie, cx);
             sessie.terminal.read(cx).stop();
         }
@@ -431,7 +445,7 @@ impl Jera {
     }
 
     fn vervang_sessie(&mut self, id: usize, soort: Soort, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(map) = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id).map(|s| s.map.clone()) else { return };
+        let Some(map) = self.sessie(id).map(|s| s.map.clone()) else { return };
         if let Some(tab) = self.tabs.get_mut(self.actief) {
             if let Some(plek) = tab.naast_sessie().filter(|s| s.id == id).and_then(|s| tab.sessies.iter().position(|ander| ander.id == s.id)) {
                 tab.kies(plek);

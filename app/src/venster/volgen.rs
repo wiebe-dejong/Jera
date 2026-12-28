@@ -274,15 +274,15 @@ impl Jera {
     }
 
     pub(super) fn terminals(&self, cx: &App) -> Vec<poorten::Terminal> {
-        self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|sessie| sessie.als_terminal(cx)).collect()
+        self.sessies().filter_map(|sessie| sessie.als_terminal(cx)).collect()
     }
 
     pub(super) fn pids(&self, cx: &App) -> Vec<u32> {
-        self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.terminal.read(cx).pid).collect()
+        self.sessies().filter_map(|s| s.terminal.read(cx).pid).collect()
     }
 
     pub(super) fn draden(&self, cx: &App) -> Vec<(usize, String)> {
-        let codex = self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| s.soort == Soort::Codex);
+        let codex = self.sessies().filter(|s| s.soort == Soort::Codex);
         codex
             .filter_map(|s| Some((s.id, codex::draad(&s.terminal.read(cx).title)?.to_string(), &s.gesprek)))
             .filter(|(_, draad, gesprek)| !gesprek.as_ref().is_some_and(|g| g.starts_with(draad.as_str())))
@@ -313,7 +313,7 @@ impl Jera {
         let open = self.gekozen_id();
         let mut veranderd = false;
         let wachten_op_claude: Vec<usize> =
-            self.tabs.iter().flat_map(|tab| &tab.sessies).filter(|s| self.wacht_op_claude(s)).map(|s| s.id).collect();
+            self.sessies().filter(|s| self.wacht_op_claude(s)).map(|s| s.id).collect();
         let standen = &self.laptop_standen;
         for sessie in self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()) {
             let terminal = sessie.terminal.read(cx);
@@ -338,19 +338,13 @@ impl Jera {
                 Soort::Antigravity | Soort::Gebo => (gemeld.or(Some(Gelezen::Klaar)), Vec::new()),
                 Soort::Terminal => (Some(Gelezen::Klaar), Vec::new()),
             };
-            let status = match stand {
-                Some(Gelezen::Bezig) => Status::Bezig,
-                Some(Gelezen::Antwoord) => Status::Antwoord,
-                Some(Gelezen::Toestemming) => Status::Toestemming,
-                Some(Gelezen::Klaar) => {
-                    sessie.opgestart = true;
-                    let net = std::mem::take(&mut sessie.gewerkt) && open != Some(sessie.id);
-                    if net || sessie.status == Status::NetKlaar { Status::NetKlaar } else { Status::Idle }
-                }
-                None if pid.is_none() || wachten_op_claude.contains(&sessie.id) => Status::Idle,
-                None if sessie.gestart.elapsed() > START_DUUR => Status::Toestemming,
-                None => Status::Bezig,
-            };
+            let mut net_klaar = sessie.status == Status::NetKlaar;
+            if stand == Some(Gelezen::Klaar) {
+                sessie.opgestart = true;
+                net_klaar |= std::mem::take(&mut sessie.gewerkt) && open != Some(sessie.id);
+            }
+            let draait = pid.is_some() && !wachten_op_claude.contains(&sessie.id);
+            let status = status_bij(stand, net_klaar, draait, sessie.gestart.elapsed());
             if sessie.opgestart && matches!(status, Status::Bezig | Status::Antwoord | Status::Toestemming) {
                 sessie.gewerkt = true;
             }
@@ -379,6 +373,19 @@ impl Jera {
     }
 }
 
+fn status_bij(stand: Option<Gelezen>, net_klaar: bool, draait: bool, sinds_start: Duration) -> Status {
+    match stand {
+        Some(Gelezen::Bezig) => Status::Bezig,
+        Some(Gelezen::Antwoord) => Status::Antwoord,
+        Some(Gelezen::Toestemming) => Status::Toestemming,
+        Some(Gelezen::Klaar) if net_klaar => Status::NetKlaar,
+        Some(Gelezen::Klaar) => Status::Idle,
+        None if !draait => Status::Idle,
+        None if sinds_start > START_DUUR => Status::Toestemming,
+        None => Status::Bezig,
+    }
+}
+
 pub(super) type SessieGelezen = (Option<Gelezen>, Vec<Agent>, String, bool);
 
 pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, SessieGelezen> {
@@ -389,4 +396,26 @@ pub(super) fn lees_sessies(lezer: &mut Lezer, pids: Vec<u32>) -> HashMap<u32, Se
             Some((pid, (bestand.gelezen, agents::lees(&bestand.id, &bestand.cwd), bestand.id, bestand.shell)))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn status_bij_elke_stand() {
+        let (net, lang) = (Duration::ZERO, START_DUUR * 2);
+        for (stand, net_klaar, draait, sinds, verwacht) in [
+            (Some(Gelezen::Bezig), true, true, net, Status::Bezig),
+            (Some(Gelezen::Antwoord), false, true, net, Status::Antwoord),
+            (Some(Gelezen::Toestemming), false, true, net, Status::Toestemming),
+            (Some(Gelezen::Klaar), true, true, lang, Status::NetKlaar),
+            (Some(Gelezen::Klaar), false, true, lang, Status::Idle),
+            (None, false, false, lang, Status::Idle),
+            (None, false, true, net, Status::Bezig),
+            (None, false, true, lang, Status::Toestemming),
+        ] {
+            assert!(status_bij(stand, net_klaar, draait, sinds) == verwacht, "{stand:?} {net_klaar} {draait} {sinds:?}");
+        }
+    }
 }

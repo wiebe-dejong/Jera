@@ -13,10 +13,6 @@ async fn op_achtergrond<T: Send + 'static>(cx: &AsyncApp, werk: impl FnOnce() ->
 }
 
 impl Jera {
-    fn sessie_mut(&mut self, id: usize) -> Option<&mut Sessie> {
-        self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id)
-    }
-
     pub(super) fn kan_naar_laptop(&self, sessie: &Sessie) -> bool {
         let Some(root) = self.tabs.iter().find(|tab| tab.sessies.iter().any(|s| s.id == sessie.id)).map(|tab| &tab.root) else { return false };
         sessie.soort == Soort::Claude
@@ -45,7 +41,7 @@ impl Jera {
     pub(super) fn volg_laptop(cx: &mut Context<Self>) {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
-                let Ok(nodig) = this.update(cx, |this, _| this.tabs.iter().flat_map(|tab| &tab.sessies).any(|s| s.laptop.is_some())) else {
+                let Ok(nodig) = this.update(cx, |this, _| this.sessies().any(|s| s.laptop.is_some())) else {
                     break;
                 };
                 if let Some(pc) = instellingen::laptop().filter(|_| nodig) {
@@ -92,7 +88,7 @@ impl Jera {
         self.sessie_menu = None;
         cx.notify();
         let Some(pc) = instellingen::laptop() else { return };
-        let Some(sessie) = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id) else { return };
+        let Some(sessie) = self.sessie(id) else { return };
         if !self.kan_naar_laptop(sessie) {
             return;
         }
@@ -123,7 +119,7 @@ impl Jera {
                 sessie.klaarzetten = false;
                 sessie.onderweg = true;
                 sessie.agents.clear();
-                let sessie = this.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id)?;
+                let sessie = this.sessie(id)?;
                 this.ruim_op(sessie, cx);
                 sessie.terminal.read(cx).stop();
                 cx.notify();

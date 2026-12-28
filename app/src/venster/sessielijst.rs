@@ -222,7 +222,7 @@ impl Jera {
             let Some(oud) = cx.background_executor().spawn(async move { crash::veilig(|| oud::lees(&r)) }).await else { return };
             let _ = this.update(cx, |this, cx| {
                 let open: HashSet<String> =
-                    this.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.gesprek.clone()).collect();
+                    this.sessies().filter_map(|s| s.gesprek.clone()).collect();
                 if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
                     tab.oud = oud.into_iter().filter(|oud| !open.contains(&oud.id)).collect();
                     cx.notify();
@@ -262,7 +262,7 @@ impl Jera {
     fn start_gesprek(&mut self, map: PathBuf, soort: Soort, gesprek: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.volgende_id;
         self.start_met(map, soort, &soort.commando(gesprek.as_deref()), window, cx);
-        if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id) {
+        if let Some(sessie) = self.sessie_mut(id) {
             sessie.gesprek = gesprek;
         }
     }
@@ -546,7 +546,7 @@ impl Jera {
 
     fn zet_ongelezen(&mut self, id: usize, cx: &mut Context<Self>) {
         self.sessie_menu = None;
-        let sessie = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id);
+        let sessie = self.sessie_mut(id);
         if let Some(sessie) = sessie.filter(|s| s.status == Status::Idle) {
             sessie.status = Status::NetKlaar;
         }
@@ -554,7 +554,7 @@ impl Jera {
     }
 
     pub(super) fn wissel_agents(&mut self, id: usize, open: bool, cx: &mut Context<Self>) {
-        if let Some(sessie) = self.tabs.iter_mut().flat_map(|tab| tab.sessies.iter_mut()).find(|s| s.id == id) {
+        if let Some(sessie) = self.sessie_mut(id) {
             sessie.agents_open = Some(!open);
         }
         cx.notify();
@@ -696,7 +696,7 @@ impl Jera {
 
     pub(super) fn sessie_menu_vak(&self, id: usize, plek: Point<Pixels>, th: &Thema, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         self.toetsen.begin(Lijst::Menu, None, window, cx);
-        let sessie = self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.id == id)?;
+        let sessie = self.sessie(id)?;
         let vak = |label: &'static str| div().id(label).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
         let info = |label: &'static str, waarde: String| {
             vak(label).child(div().flex_1().text_color(rgb(th.mute)).child(label)).child(waarde)

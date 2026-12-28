@@ -41,7 +41,7 @@ impl Sessie {
 impl Jera {
     fn sessie_van(&self, id: &str, cx: &App) -> Option<&Sessie> {
         let (ouder, _) = self.poorten.sessies.get(id)?;
-        self.tabs.iter().flat_map(|tab| &tab.sessies).find(|s| s.terminal.read(cx).pid == Some(*ouder))
+        self.sessies().find(|s| s.terminal.read(cx).pid == Some(*ouder))
     }
 
     pub(super) fn ruim_op(&self, sessie: &Sessie, cx: &App) {
@@ -124,7 +124,7 @@ impl Jera {
 
     fn artifacts_van(&self, root: &Path, cx: &App) -> Vec<(&String, &Artifact)> {
         let stand = &self.poorten;
-        let volgorde: Vec<u32> = self.tabs.iter().flat_map(|tab| &tab.sessies).filter_map(|s| s.terminal.read(cx).pid).collect();
+        let volgorde: Vec<u32> = self.sessies().filter_map(|s| s.terminal.read(cx).pid).collect();
         let mut sessies: Vec<&String> = self
             .artifacts
             .keys()
