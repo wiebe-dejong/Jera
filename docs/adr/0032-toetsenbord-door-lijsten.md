@@ -14,6 +14,8 @@ Alles in het venster moet met het toetsenbord te doen zijn, maar in de terminal 
 - **De volgorde van maken is de volgorde van de pijlen** (`venster/sessielijst.rs`, `sessie_menu_vak`): elke aanroep van `Toetsen::regel` zet een regel achteraan. De regels van een menu worden dus gemaakt in de volgorde waarin ze er staan.
 - **Enter en spatie** (`venster/toetsenbord.rs`, `lijst_toets`): die zijn op een rij met de focus een klik en komen bij `on_click` uit; `lijst_toets` hoeft er niets voor te doen.
 - **Het menu van een rij** (`venster/toetsenbord.rs`, `lijst_toets`): ⌃Enter en ⇧F10 openen het, zoals macOS het menu van een twee-vingerklik met het toetsenbord opent.
+- **Een rij met de focus mag uit beeld scrollen** (`venster/toetsenbord.rs`, `Toetsen::buiten_beeld`): Bestanden tekent haar dan niet meer, en zonder rij gaat de focus naar de terminal en typ ik in Claude. Een leeg vak voor de lijst houdt daarom de focus van de halte vast, en Enter doet daar hetzelfde als op de rij. Het vak staat voor de lijst, zodat een getekende rij het wint.
+- **Een naamveld blijft in beeld** (`venster/bestandsboom.rs`, `boom`): zou het veld uit beeld scrollen, dan verliest het de focus en krijgt het bestand de halve naam. Bij elk beeld schuift de lijst daarom terug naar de rij die ik hernoem, net als naar die van een nieuw bestand.
 
 ## Gevolgen
 

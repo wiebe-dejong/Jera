@@ -96,9 +96,9 @@ impl Jera {
 
     fn vraag_stoppen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let vraagt = self.niet_klaar().count() > 0;
-        self.stoppen = vraagt;
+        self.bovenop.stoppen = vraagt;
         if vraagt {
-            self.sluiten = None;
+            self.bovenop.sluiten = None;
             window.activate_window();
             crate::naar_voren(cx);
         }
@@ -107,7 +107,7 @@ impl Jera {
     }
 
     fn open_vraag(&self) -> Option<Vraag<'_>> {
-        open_vraag(self.stoppen, self.sluiten.as_deref(), self.buiten.vraag.as_ref())
+        open_vraag(self.bovenop.stoppen, self.bovenop.sluiten.as_deref(), self.buiten.vraag.as_ref())
     }
 
     pub(super) fn vraag(&self, th: &Thema, cx: &mut Context<Self>) -> Option<Dialoog> {
@@ -134,7 +134,7 @@ impl Jera {
         cx.notify();
         match self.open_vraag() {
             Some(Vraag::Stoppen) => {
-                self.stoppen = false;
+                self.bovenop.stoppen = false;
                 if ja {
                     cx.defer(|cx| {
                         if !documenten::houd_tegen(cx) {
@@ -148,7 +148,7 @@ impl Jera {
                 if ja {
                     self.sluit_tab(root, window, cx);
                 } else {
-                    self.sluiten = None;
+                    self.bovenop.sluiten = None;
                 }
             }
             Some(Vraag::Overnemen(sessie)) => {

@@ -6,7 +6,7 @@ use gpui_kit::{
 use super::{Doc, Documenten, Gelezen, Soort, gewijzigd, uit_tekst};
 use crate::dialoog::{self, Begin, Dialoog};
 use crate::taal::t;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::toegankelijk::{knop, veld_naam};
 use crate::venster::naam;
 
@@ -76,7 +76,7 @@ impl Bewerk {
                 let marge = ((window.viewport_size().width - px(super::markdown::BREED)) / 2.0).max(px(32.0));
                 Edges { top: px(28.0), bottom: px(28.0), left: marge - px(6.0), right: marge }
             }
-            _ => Edges { top: px(8.0), bottom: px(8.0), left: px(0.0), right: px(t::PAD) },
+            _ => Edges { top: px(8.0), bottom: px(8.0), left: px(0.0), right: px(thema::PAD) },
         };
         self.editor.update(cx, |editor, _| {
             editor.set_editor_style(stijl(th));

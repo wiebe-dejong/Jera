@@ -21,6 +21,13 @@ enum Stopt {
 }
 
 #[derive(Default)]
+pub(super) struct Poorten {
+    pub(super) stand: poorten::Stand,
+    pub(super) artifacts: HashMap<String, Vec<Artifact>>,
+    pub(super) plaatjes: HashMap<String, Arc<RenderImage>>,
+}
+
+#[derive(Default)]
 struct Stoppen(HashMap<(u16, Proces), Stopt>);
 
 impl Global for Stoppen {}
@@ -40,14 +47,14 @@ impl Sessie {
 
 impl Jera {
     fn sessie_van(&self, id: &str, cx: &App) -> Option<&Sessie> {
-        let (ouder, _) = self.poorten.sessies.get(id)?;
+        let (ouder, _) = self.poorten.stand.sessies.get(id)?;
         self.sessies().find(|s| s.terminal.read(cx).pid == Some(*ouder))
     }
 
     pub(super) fn ruim_op(&self, sessie: &Sessie, cx: &App) {
         let Some(terminal) = sessie.als_terminal(cx) else { return };
         let shell = terminal.shell;
-        let bekend = self.poorten.van_shell(shell);
+        let bekend = self.poorten.stand.van_shell(shell);
         let mut terminals = self.terminals(cx);
         terminals.push(terminal);
         cx.background_executor()
@@ -115,17 +122,18 @@ impl Jera {
     }
 
     fn wissel_poorten(&mut self, cx: &mut Context<Self>) {
-        self.poorten_open = !self.poorten_open;
-        if self.poorten_open {
+        self.bovenop.lade = !self.bovenop.lade;
+        if self.bovenop.lade {
             wek();
         }
         cx.notify();
     }
 
     fn artifacts_van(&self, root: &Path, cx: &App) -> Vec<(&String, &Artifact)> {
-        let stand = &self.poorten;
+        let stand = &self.poorten.stand;
         let volgorde: Vec<u32> = self.sessies().filter_map(|s| s.terminal.read(cx).pid).collect();
         let mut sessies: Vec<&String> = self
+            .poorten
             .artifacts
             .keys()
             .filter(|id| stand.sessies.contains_key(*id) && stand.van_project(Some(id.as_str()), root))
@@ -134,21 +142,21 @@ impl Jera {
             let sessie = stand.sessies.get(*id);
             (sessie.and_then(|(ouder, _)| volgorde.iter().position(|p| p == ouder)).unwrap_or(usize::MAX), sessie.map(|(_, naam)| naam))
         });
-        sessies.into_iter().flat_map(|id| self.artifacts.get(id).into_iter().flatten().map(move |a| (id, a))).collect()
+        sessies.into_iter().flat_map(|id| self.poorten.artifacts.get(id).into_iter().flatten().map(move |a| (id, a))).collect()
     }
 
     pub(super) fn teller(&self, th: &Thema, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let root = self.tabs.get(self.actief).map(|tab| tab.root.as_path())?;
         let aantallen = [
-            (t("poorten", "ports"), self.poorten.poorten_van(root).count()),
-            ("browsers", self.poorten.browsers_van(root).count()),
+            (t("poorten", "ports"), self.poorten.stand.poorten_van(root).count()),
+            ("browsers", self.poorten.stand.browsers_van(root).count()),
             ("artifacts", self.artifacts_van(root, cx).len()),
         ];
         let aantallen: Vec<_> = aantallen.into_iter().filter(|(_, n)| *n > 0).collect();
         if aantallen.is_empty() {
             return None;
         }
-        let open = self.poorten_open;
+        let open = self.bovenop.lade;
         let woord = if open { th.ink } else { th.mute };
         let naam = aantallen.iter().map(|(label, n)| format!("{label} {n}")).collect::<Vec<_>>().join(", ");
         let items = aantallen.into_iter().enumerate().flat_map(|(i, (label, n))| {
@@ -156,7 +164,7 @@ impl Jera {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .px(px(t::TAB_PAD))
+                .px(px(thema::TAB_PAD))
                 .child(div().text_color(rgb(woord)).child(label))
                 .child(div().font_weight(FontWeight::BOLD).child(n.to_string()));
             (i > 0).then(|| lijn(th).into_any_element()).into_iter().chain([item.into_any_element()])
@@ -170,8 +178,8 @@ impl Jera {
                 .bereikbaar(th)
                 .flex()
                 .flex_none()
-                .border_t(px(t::STREEP))
-                .pb(px(t::STREEP))
+                .border_t(px(thema::STREEP))
+                .pb(px(thema::STREEP))
                 .border_color(transparent_black())
                 .when(open, |d| d.border_color(rgb(th.accent)))
                 .when(!open, |d| d.hover(|d| d.bg(rgb(th.sel))))
@@ -187,7 +195,7 @@ impl Jera {
             .inset_0()
             .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.poorten_open = false;
+                this.bovenop.lade = false;
                 cx.notify();
             }));
         let lade = div()
@@ -195,20 +203,20 @@ impl Jera {
             .role(Role::Dialog)
             .aria_label(t("poorten, browsers en artifacts", "ports, browsers and artifacts"))
             .max_h_full()
-            .w(px(B_PANEEL + 2.0 * t::LIJN))
+            .w(px(B_PANEEL + 2.0 * thema::LIJN))
             .overflow_y_scroll()
             .track_scroll(&self.toetsen.boven_rol)
             .occlude()
             .bg(rgb(th.bg))
-            .border(px(t::LIJN))
+            .border(px(thema::LIJN))
             .border_b_0()
             .border_color(rgb(th.line_strong))
             .child(self.poortenpaneel(th, cx))
             .focus_trap("lade-focus", &self.toetsen.vak);
         let vak = div()
             .absolute()
-            .top(px(t::H_TITELBALK))
-            .bottom(px(t::H_RIJ + t::LIJN))
+            .top(px(thema::H_TITELBALK))
+            .bottom(px(thema::H_RIJ + thema::LIJN))
             .right_0()
             .flex()
             .flex_col()
@@ -219,7 +227,7 @@ impl Jera {
 
     fn van_wie(&self, sessie: &Option<String>, cx: &App) -> Option<String> {
         let id = sessie.as_ref()?;
-        Some(match (self.sessie_van(id, cx), self.poorten.sessies.get(id)) {
+        Some(match (self.sessie_van(id, cx), self.poorten.stand.sessies.get(id)) {
             (Some(sessie), _) => titel(sessie, cx),
             (None, Some((_, naam))) => naam.clone(),
             (None, None) => t("sessie gestopt", "session ended").into(),
@@ -227,11 +235,11 @@ impl Jera {
     }
 
     pub(super) fn poortenpaneel(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let stand = &self.poorten;
+        let stand = &self.poorten.stand;
         let mut rijen: Vec<AnyElement> = Vec::new();
         let leeg = || {
             let niets = t("Er luistert niets.", "Nothing is listening.");
-            div().id("poorten-leeg").role(Role::Label).aria_label(niets).p(px(t::PAD)).text_color(rgb(th.mute)).child(niets)
+            div().id("poorten-leeg").role(Role::Label).aria_label(niets).p(px(thema::PAD)).text_color(rgb(th.mute)).child(niets)
         };
         let Some(root) = self.tabs.get(self.actief).map(|tab| tab.root.as_path()) else { return leeg() };
 
@@ -241,7 +249,7 @@ impl Jera {
             rijen.push(
                 groepkop(t("Poorten", "Ports").into(), th)
                     .when(!wezen.is_empty(), |d| {
-                        d.child(gevaar_knop(th, "stop-wezen", t("Stop gestopte", "Stop ended")).mr(px(t::PAD)).on_click(
+                        d.child(gevaar_knop(th, "stop-wezen", t("Stop gestopte", "Stop ended")).mr(px(thema::PAD)).on_click(
                             cx.listener(move |this, _, _, cx| wezen.iter().for_each(|poort| this.stop_poort(poort, false, cx))),
                         ))
                     })
@@ -258,7 +266,7 @@ impl Jera {
             rijen.push(
                 groepkop(t("Browsers", "Browsers").into(), th)
                     .when(!wezen.is_empty(), |d| {
-                        d.child(gevaar_knop(th, "sluit-wezen", t("Sluit gestopte", "Close ended")).mr(px(t::PAD)).on_click(
+                        d.child(gevaar_knop(th, "sluit-wezen", t("Sluit gestopte", "Close ended")).mr(px(thema::PAD)).on_click(
                             cx.listener(move |_, _, _, cx| {
                                 sluit_browsers(wezen.clone(), cx);
                             }),
@@ -312,9 +320,9 @@ impl Jera {
             .aria_label(format!("{nummer}, {kort}, {map}"))
             .flex()
             .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ))
-            .px(px(t::PAD))
+            .gap(px(thema::GAP))
+            .h(px(thema::H_RIJ))
+            .px(px(thema::PAD))
             .child(div().flex_none().w(px(42.0)).font_weight(FontWeight::BOLD).child(nummer.to_string()))
             .child(
                 div()
@@ -347,9 +355,9 @@ impl Jera {
             .aria_label(format!("browser, {wie}"))
             .flex()
             .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ))
-            .px(px(t::PAD))
+            .gap(px(thema::GAP))
+            .h(px(thema::H_RIJ))
+            .px(px(thema::PAD))
             .child(
                 div()
                     .flex()
@@ -364,18 +372,18 @@ impl Jera {
                     .on_click(cx.listener(move |_, _, _, cx| sluit_browsers(vec![dit.clone()], cx))),
             )
             .into_any_element();
-        let plaatje = self.plaatjes.get(&browser.naam).map(|beeld| {
+        let plaatje = self.poorten.plaatjes.get(&browser.naam).map(|beeld| {
             let maat = beeld.size(0);
             let (b, h) = (maat.width.0.max(1) as f32, maat.height.0.max(1) as f32);
-            let schaal = ((B_PANEEL - 2.0 * t::PAD - 2.0 * t::LIJN) / b).min(H_PLAATJE / h);
+            let schaal = ((B_PANEEL - 2.0 * thema::PAD - 2.0 * thema::LIJN) / b).min(H_PLAATJE / h);
             div()
-                .mx(px(t::PAD))
+                .mx(px(thema::PAD))
                 .mt(px(2.0))
                 .mb(px(6.0))
                 .flex()
                 .child(
                     div()
-                        .border(px(t::LIJN))
+                        .border(px(thema::LIJN))
                         .border_color(rgb(th.line))
                         .child(img(beeld.clone()).w(px(b * schaal)).h(px(h * schaal))),
                 )
@@ -395,9 +403,9 @@ fn artifact_rij(id: &str, artifact: &Artifact, wie: Option<String>, th: &Thema, 
         .aria_label(naam)
         .flex()
         .items_center()
-        .gap(px(t::GAP))
-        .h(px(t::H_RIJ))
-        .px(px(t::PAD))
+        .gap(px(thema::GAP))
+        .h(px(thema::H_RIJ))
+        .px(px(thema::PAD))
         .child(
             div()
                 .id(SharedString::from(format!("artifact-{id}-{url}")))
@@ -429,9 +437,9 @@ fn groepkop(kop: String, th: &Thema) -> Div {
     div()
         .flex()
         .items_center()
-        .h(px(t::H_RIJ + 2.0))
+        .h(px(thema::H_RIJ + 2.0))
         .mt(px(8.0))
-        .pl(px(t::PAD))
+        .pl(px(thema::PAD))
         .text_color(rgb(th.mute))
         .child(div().flex_1().min_w_0().truncate().child(kop))
 }

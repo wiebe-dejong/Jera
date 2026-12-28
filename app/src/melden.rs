@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::crash::{self, Gestopt};
 use crate::opslag::{self, Kapot};
 use crate::taal::t;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::instellingen::{self, LettersGewoon, LettersGroter, LettersKleiner, WatIsNieuw, ZoekTerminal};
 use crate::toegankelijk::{TAB_ERUIT, knop, kruis, tab_eruit, veld_naam};
 use crate::update::{VERSIE, regel as update};
@@ -130,11 +130,11 @@ impl Hoofd {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD))
+            .gap(px(thema::GAP))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD))
             .bg(rgb(th.bar))
-            .border_t(px(t::LIJN))
+            .border_t(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(div().flex_none().size(px(6.0)).rounded_full().bg(rgb(kleur)))
             .child(div().min_w_0().truncate().child(tekst))
@@ -152,13 +152,13 @@ impl Hoofd {
 
 impl Render for Hoofd {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let regels: Vec<AnyElement> = (0..self.meldingen.len())
             .rev()
             .take(MAX_IN_BEELD)
             .map(|index| self.regel(index, &self.meldingen[index], th, cx).into_any_element())
             .collect();
-        toetsen_van_venster(t::vlak(div(), th), &self.jera, window)
+        toetsen_van_venster(thema::vlak(div(), th), &self.jera, window)
             .size_full()
             .flex()
             .flex_col()
@@ -237,10 +237,10 @@ pub fn venster_kop(titel: &'static str, th: &Thema) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(t::H_TITELBALK))
-        .pl(px(t::B_LICHTEN))
+        .h(px(thema::H_TITELBALK))
+        .pl(px(thema::B_LICHTEN))
         .bg(rgb(th.bar))
-        .border_b(px(t::LIJN))
+        .border_b(px(thema::LIJN))
         .border_color(rgb(th.line))
         .font_weight(FontWeight::BOLD)
         .child(titel)
@@ -328,10 +328,10 @@ impl Melden {
 
 impl Render for Melden {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         self.editor.update(cx, |editor, _| {
             editor.set_editor_style(crate::documenten::editor_stijl(th));
-            editor.set_editor_paddings(Edges::all(px(t::PAD)));
+            editor.set_editor_paddings(Edges::all(px(thema::PAD)));
         });
         let klaar = self.gemaakt.is_some();
         let kopieer = match (klaar, self.gekopieerd) {
@@ -348,7 +348,7 @@ impl Render for Melden {
             false => knop(th, "wissen", t("Logboek wissen", "Clear log"))
                 .on_click(cx.listener(|this, _, window, cx| this.wis(window, cx))),
         };
-        t::vlak(div(), th)
+        thema::vlak(div(), th)
             .key_context("Los")
             .track_focus(&self.focus)
             .on_action(|_: &Sluit, window, _| window.remove_window())
@@ -368,8 +368,8 @@ impl Render for Melden {
                     .flex_none()
                     .items_center()
                     .gap(px(8.0))
-                    .p(px(t::PAD))
-                    .border_t(px(t::LIJN))
+                    .p(px(thema::PAD))
+                    .border_t(px(thema::LIJN))
                     .border_color(rgb(th.line))
                     .child(knop(th, "logboek", t("Logboek openen", "Open log")).on_click(|_, _, cx| toon_logboek(cx)))
                     .child(wissen)

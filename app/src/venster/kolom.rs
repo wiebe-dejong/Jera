@@ -2,6 +2,12 @@ use super::*;
 use crate::dialoog::{self, Begin, Dialoog};
 use crate::toegankelijk::andere_tab;
 
+#[derive(Default)]
+pub(super) struct Kaartje {
+    pub(super) paden: Vec<String>,
+    weg: Option<Task<()>>,
+}
+
 pub(super) struct VraagRij {
     pub(super) status: Status,
     pub(super) titel: String,
@@ -12,7 +18,7 @@ pub(super) fn vraag_rij(sessie: &Sessie, project: bool, cx: &App) -> VraagRij {
     VraagRij {
         status: if sessie.loopt { Status::Bezig } else { sessie.status },
         titel: titel(sessie, cx),
-        project: project.then(|| naam(&repo_root(&sessie.map))),
+        project: project.then(|| naam(&sessie.root)),
     }
 }
 
@@ -20,7 +26,7 @@ impl Jera {
     pub(super) fn zet_stand(&mut self, stand: Stand, cx: &mut Context<Self>) {
         self.stand = stand;
         if let Some(tab) = self.tabs.get_mut(self.actief).filter(|_| stand == Stand::Bestanden) {
-            tab.ververs();
+            tab.ververs(cx);
         }
         cx.notify();
     }
@@ -51,8 +57,8 @@ impl Jera {
                     div()
                         .flex()
                         .items_center()
-                        .pt(px(t::STREEP))
-                        .border_b(px(t::STREEP))
+                        .pt(px(thema::STREEP))
+                        .border_b(px(thema::STREEP))
                         .border_color(transparent_black())
                         .when(actief, |d| {
                             d.text_color(rgb(th.ink)).font_weight(FontWeight::BOLD).border_color(rgb(th.accent))
@@ -70,9 +76,9 @@ impl Jera {
             .flex()
             .flex_none()
             .gap(px(18.0))
-            .h(px(t::H_SCHAKELAAR))
-            .px(px(t::PAD))
-            .border_b(px(t::LIJN))
+            .h(px(thema::H_SCHAKELAAR))
+            .px(px(thema::PAD))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                 let standen = [Stand::Sessies, Stand::Bestanden];
@@ -120,18 +126,18 @@ impl Jera {
             .flex_none()
             .w(px(breed))
             .bg(rgb(th.bar))
-            .border_r(px(t::LIJN))
+            .border_r(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(schakelaar)
             .child(div().id("kolom").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.toetsen.kolom_rol).child(inhoud))
-            .when(!self.gekopieerd.is_empty(), |d| d.child(self.kaartje(th, cx)))
+            .when(!self.kaartje.paden.is_empty(), |d| d.child(self.kaartje(th, cx)))
             .when_some(self.tabs.get(self.actief).filter(|_| self.stand == Stand::Sessies), |d, tab| {
                 d.child(self.oud_blok(tab, th, window, cx))
             })
     }
 
     pub(super) fn kaartje(&self, th: &Thema, cx: &mut Context<Self>) -> impl IntoElement {
-        let paden = self.gekopieerd.iter().map(|pad| {
+        let paden = self.kaartje.paden.iter().map(|pad| {
             let naam = pad.rfind('/').map_or(0, |i| i + 1);
             let map = HighlightStyle { color: Some(rgb(th.mute).into()), ..Default::default() };
             let vet = HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() };
@@ -140,32 +146,32 @@ impl Jera {
         div()
             .id("kaartje")
             .role(Role::Status)
-            .aria_label(format!("{}: {}", t("pad gekopieerd", "path copied"), self.gekopieerd.join(", ")))
+            .aria_label(format!("{}: {}", t("pad gekopieerd", "path copied"), self.kaartje.paden.join(", ")))
             .flex_none()
             .bg(rgb(th.bg))
-            .border_t(px(t::LIJN))
+            .border_t(px(thema::LIJN))
             .border_color(rgb(th.line_strong))
             .on_hover(cx.listener(|this, erop: &bool, _, cx| match erop {
-                true => this.kaartje_weg = None,
+                true => this.kaartje.weg = None,
                 false => this.start_kaartje_weg(cx),
             }))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(t::GAP))
-                    .h(px(t::H_RIJ))
-                    .pl(px(t::PAD))
+                    .gap(px(thema::GAP))
+                    .h(px(thema::H_RIJ))
+                    .pl(px(thema::PAD))
                     .bg(rgb(th.bar))
-                    .border_b(px(t::LIJN))
+                    .border_b(px(thema::LIJN))
                     .border_color(rgb(th.line))
-                    .child(svg().data(VINK).flex_none().size(px(t::ICOON)).text_color(rgb(th.ok)))
+                    .child(svg().data(VINK).flex_none().size(px(thema::ICOON)).text_color(rgb(th.ok)))
                     .child(div().flex_1().child(t("pad gekopieerd", "path copied")))
                     .child(
                         kruis(th, "kaartje-sluit")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.gekopieerd.clear();
-                                this.kaartje_weg = None;
+                                this.kaartje.paden.clear();
+                                this.kaartje.weg = None;
                                 cx.notify();
                             })),
                     ),
@@ -175,17 +181,17 @@ impl Jera {
                     .id("kaartje-paden")
                     .max_h(px(120.0))
                     .overflow_y_scroll()
-                    .p(px(t::PAD))
+                    .p(px(thema::PAD))
                     .whitespace_normal()
                     .children(paden),
             )
     }
 
     pub(super) fn start_kaartje_weg(&mut self, cx: &mut Context<Self>) {
-        self.kaartje_weg = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        self.kaartje.weg = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(KAARTJE_DUUR).await;
             let _ = this.update(cx, |this, cx| {
-                this.gekopieerd.clear();
+                this.kaartje.paden.clear();
                 cx.notify();
             });
         }));
@@ -211,16 +217,16 @@ impl Jera {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(t::GAP))
-                .h(px(t::H_RIJ))
-                .px(px(t::PAD))
+                .gap(px(thema::GAP))
+                .h(px(thema::H_RIJ))
+                .px(px(thema::PAD))
                 .child(icoon(status, ("vraagdraai", index), th))
                 .child(div().flex_1().min_w_0().truncate().child(titel))
                 .children(project.map(|project| div().flex_none().max_w(px(140.0)).truncate().text_color(rgb(th.mute)).child(project)))
         });
         let lijst = div().id("vraag-sessies").role(Role::List).py(px(8.0)).children(rijen);
         Dialoog::new(kop, cx.listener(|this, _: &MouseDownEvent, window, cx| this.antwoord(false, window, cx)))
-            .lang(px(8.0 * t::H_RIJ + 16.0), lijst)
+            .lang(px(8.0 * thema::H_RIJ + 16.0), lijst)
             .knop(
                 knop(th, "annuleren", t("Annuleren", "Cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.antwoord(false, window, cx))),

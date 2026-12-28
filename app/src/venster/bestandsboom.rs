@@ -43,10 +43,10 @@ pub(super) enum Sub {
 }
 
 fn sub_boven(sub: Sub, in_app: bool) -> f32 {
-    let nieuw = if in_app { t::H_RIJ + H_SCHEIDING } else { 0.0 };
+    let nieuw = if in_app { thema::H_RIJ + H_SCHEIDING } else { 0.0 };
     match sub {
         Sub::Nieuw => nieuw,
-        Sub::Pad => nieuw + t::H_RIJ * 3.0 + H_SCHEIDING,
+        Sub::Pad => nieuw + thema::H_RIJ * 3.0 + H_SCHEIDING,
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) struct Gesleept(pub(super) PathBuf);
 
 impl Render for Gesleept {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let icoon = match self.0.is_dir() {
             true => bestandsicoon::map(false, th),
             false => bestandsicoon::bestand(&self.0, th),
@@ -93,7 +93,7 @@ pub(super) enum Keuze {
 
 pub(super) const VERBORGEN: [&str; 2] = [".git", ".DS_Store"];
 
-pub(super) fn lees_map(map: &Path) -> Vec<Item> {
+fn lees_map(map: &Path) -> Vec<Item> {
     let mut items: Vec<Item> = std::fs::read_dir(map)
         .into_iter()
         .flatten()
@@ -107,6 +107,27 @@ pub(super) fn lees_map(map: &Path) -> Vec<Item> {
         .collect();
     items.sort_by_cached_key(|i| (!i.map, naam(&i.pad).to_lowercase()));
     items
+}
+
+impl Tab {
+    pub(super) fn ververs(&mut self, cx: &mut Context<Jera>) {
+        let root = self.root.clone();
+        let mappen: Vec<PathBuf> = self.open.keys().cloned().collect();
+        self.leest = Some(cx.spawn(async move |this: WeakEntity<Jera>, cx: &mut AsyncApp| {
+            let lees = move || mappen.into_iter().map(|map| (map.is_dir().then(|| lees_map(&map)), map)).collect::<Vec<_>>();
+            let gelezen = cx.background_executor().spawn(async move { crash::veilig(lees) }).await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) else { return };
+                for (items, map) in gelezen {
+                    match items {
+                        Some(items) => _ = tab.open.entry(map).and_modify(|oud| *oud = items),
+                        None => _ = tab.open.remove(&map),
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
 }
 
 fn kort_pad(map: &Path) -> String {
@@ -129,7 +150,8 @@ impl Jera {
         } else if tab.open.contains_key(pad) {
             tab.open.retain(|map, _| !map.starts_with(pad));
         } else {
-            tab.open.insert(pad.to_path_buf(), lees_map(pad));
+            tab.open.insert(pad.to_path_buf(), Vec::new());
+            tab.ververs(cx);
         }
         cx.notify();
     }
@@ -144,17 +166,18 @@ impl Jera {
                 })
             })
             .unwrap_or_default();
-        self.menu = Some(Menu { pad, plek, plakbaar, sub: None });
+        self.bovenop.menu = Some(Menu { pad, plek, plakbaar, sub: None });
         cx.notify();
     }
 
     pub(super) fn kies(&mut self, keuze: Keuze, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Menu { pad, plakbaar, .. }) = self.menu.take() else { return };
+        let Some(Menu { pad, plakbaar, .. }) = self.bovenop.menu.take() else { return };
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         let map = if pad.is_dir() { pad.clone() } else { pad.parent().map(Path::to_path_buf).unwrap_or_default() };
         match keuze {
             Keuze::Nieuw(ext) => {
-                tab.open.entry(map.clone()).or_insert_with(|| lees_map(&map));
+                tab.open.entry(map.clone()).or_default();
+                tab.ververs(cx);
                 self.start_naam(Doel::Nieuw { map, ext }, ext.unwrap_or(""), 0..0, window, cx);
             }
             Keuze::Hernoem => {
@@ -184,9 +207,8 @@ impl Jera {
                     cx.background_executor().spawn(async move { crash::veilig(|| bewerk::prullenmand(&pad)) }).await;
                     let _ = this.update(cx, |this, cx| {
                         if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.root == root) {
-                            tab.ververs();
+                            tab.ververs(cx);
                         }
-                        cx.notify();
                     });
                 })
                 .detach();
@@ -198,8 +220,9 @@ impl Jera {
     pub(super) fn plak_in(&mut self, bronnen: Vec<PathBuf>, map: PathBuf, pad_kopieren: bool, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.actief) else { return };
         for m in map.ancestors().take_while(|m| m.starts_with(&tab.root)) {
-            tab.open.entry(m.to_path_buf()).or_insert_with(|| lees_map(m));
+            tab.open.entry(m.to_path_buf()).or_default();
         }
+        tab.ververs(cx);
         tab.plakken.push(map.clone());
         let root = tab.root.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -209,7 +232,7 @@ impl Jera {
                 if pad_kopieren && !nieuw.is_empty() {
                     let paden: Vec<String> = nieuw.iter().map(|p| bewerk::vanaf(p, &root)).collect();
                     cx.write_to_clipboard(ClipboardItem::new_string(paden.join(" ")));
-                    this.gekopieerd = paden;
+                    this.kaartje.paden = paden;
                     this.start_kaartje_weg(cx);
                     cx.notify();
                 }
@@ -220,7 +243,7 @@ impl Jera {
                     if pad_kopieren && !nieuw.is_empty() {
                         tab.bestand = nieuw.first().cloned();
                     }
-                    tab.ververs();
+                    tab.ververs(cx);
                     cx.notify();
                 }
             });
@@ -237,13 +260,13 @@ impl Jera {
         if let Some(rest) = tab.bestand.as_ref().and_then(|b| b.strip_prefix(bron).ok()) {
             tab.bestand = Some(nieuw.join(rest));
         }
-        tab.open.entry(map.clone()).or_insert_with(|| lees_map(&map));
-        tab.ververs();
+        tab.open.entry(map).or_default();
+        tab.ververs(cx);
         cx.notify();
     }
 
     pub(super) fn zet_sub(&mut self, sub: Option<Sub>, cx: &mut Context<Self>) {
-        if let Some(menu) = self.menu.as_mut().filter(|m| m.sub != sub) {
+        if let Some(menu) = self.bovenop.menu.as_mut().filter(|m| m.sub != sub) {
             menu.sub = sub;
             cx.notify();
         }
@@ -306,7 +329,7 @@ impl Jera {
                 Sub::Nieuw => self.nieuw_menu(th, window, cx),
                 Sub::Pad => self.pad_menu(&menu.pad, th, window, cx),
             };
-            lijst.ml(px(-t::LIJN)).mt(px(sub_boven(sub, in_app)))
+            lijst.ml(px(-thema::LIJN)).mt(px(sub_boven(sub, in_app)))
         });
         deferred(
             anchored().position(menu.plek).snap_to_window_with_margin(px(8.0)).child(
@@ -315,7 +338,7 @@ impl Jera {
                     .flex()
                     .items_start()
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.menu = None;
+                        this.bovenop.menu = None;
                         cx.notify();
                     }))
                     .child(hoofd)
@@ -359,20 +382,30 @@ impl Jera {
             .child(regel("pad-volledig", t("volledig pad", "full path"), false, pad.display().to_string()))
     }
 
-    pub(super) fn boom(&self, tab: &Tab, window: &Window, cx: &mut Context<Self>) -> UniformList {
+    pub(super) fn boom(&self, tab: &Tab, window: &Window, cx: &mut Context<Self>) -> Div {
         let gekozen = tab.bestand.clone().filter(|b| b.parent().is_some_and(|map| tab.open.contains_key(map)));
         self.toetsen.begin(Lijst::Boom, gekozen.map(Rij::Boom), window, cx);
         let mut regels = vec![BoomRegel::Item(Item { pad: tab.root.clone(), map: true }, 0)];
         self.boom_regels(tab, &tab.root, 1, &mut regels);
         for (index, regel) in regels.iter().enumerate() {
             match regel {
-                BoomRegel::Item(item, _) => self.toetsen.erbij(Lijst::Boom, Rij::Boom(item.pad.clone())),
+                BoomRegel::Item(item, _) => {
+                    self.toetsen.erbij(Lijst::Boom, Rij::Boom(item.pad.clone()));
+                    if self.hernoemt(&item.pad).is_some() {
+                        self.toetsen.boom_rol.scroll_to_item(index, ScrollStrategy::Nearest);
+                    }
+                }
                 BoomRegel::Nieuw(..) => self.toetsen.boom_rol.scroll_to_item(index, ScrollStrategy::Nearest),
             }
         }
         self.toetsen.toon_in_boom(&regels);
         let halte = self.toetsen.halte(Lijst::Boom);
-        uniform_list(
+        let buiten_beeld = halte.clone().map(|rij| self.toetsen.buiten_beeld(Lijst::Boom, &rij, cx).on_click(cx.listener(move |this, _, _, cx| {
+            if let Rij::Boom(pad) = &rij {
+                this.klik_boom(pad, cx);
+            }
+        })));
+        let lijst = uniform_list(
             "boom-lijst",
             regels.len(),
             cx.processor(move |this, zichtbaar: std::ops::Range<usize>, window, cx| {
@@ -389,7 +422,12 @@ impl Jera {
             }),
         )
         .track_scroll(&self.toetsen.boom_rol)
-        .size_full()
+        .size_full();
+        div().size_full().children(buiten_beeld).child(lijst)
+    }
+
+    fn hernoemt(&self, pad: &Path) -> Option<&NaamVeld> {
+        self.naam_veld.as_ref().filter(|veld| matches!(&veld.doel, Doel::Hernoem(p) if p == pad))
     }
 
     fn boom_regels(&self, tab: &Tab, map: &Path, diepte: usize, regels: &mut Vec<BoomRegel>) {
@@ -408,7 +446,7 @@ impl Jera {
     }
 
     fn nieuw_rij(&self, ext: Option<&'static str>, diepte: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let icoon = match ext {
             None => bestandsicoon::map(false, th),
             Some(ext) => bestandsicoon::bestand(Path::new(&format!("naam{ext}")), th),
@@ -418,9 +456,9 @@ impl Jera {
             .items_center()
             .w_full()
             .gap(px(GAP_KLEIN))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD + t::INSPRING * diepte as f32 + t::ICOON + GAP_KLEIN))
-            .pr(px(t::PAD))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD + thema::INSPRING * diepte as f32 + thema::ICOON + GAP_KLEIN))
+            .pr(px(thema::PAD))
             .child(icoon)
             .children(self.naam_veld.as_ref().map(|veld| self.naam_invoer(veld, th, cx)))
             .into_any_element()
@@ -434,9 +472,9 @@ impl Jera {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let open = item.map && tab.open.contains_key(&item.pad);
-        let gekozen = match &self.menu {
+        let gekozen = match &self.bovenop.menu {
             Some(menu) => menu.pad == item.pad,
             None => tab.bestand.as_ref() == Some(&item.pad),
         };
@@ -446,7 +484,7 @@ impl Jera {
             naam.push('/');
         }
         let pijl = match (item.map, open) {
-            (false, _) => div().flex_none().size(px(t::ICOON)).into_any_element(),
+            (false, _) => div().flex_none().size(px(thema::ICOON)).into_any_element(),
             (true, false) => pijl(PIJL_DICHT, th).into_any_element(),
             (true, true) => pijl(PIJL_OPEN, th).into_any_element(),
         };
@@ -467,10 +505,10 @@ impl Jera {
             .items_center()
             .w_full()
             .gap(px(GAP_KLEIN))
-            .h(px(t::H_RIJ))
-            .pl(px(t::PAD - t::STREEP + t::INSPRING * diepte as f32))
-            .when(!item.map, |d| d.pr(px(t::PAD)))
-            .border_l(px(t::STREEP))
+            .h(px(thema::H_RIJ))
+            .pl(px(thema::PAD - thema::STREEP + thema::INSPRING * diepte as f32))
+            .when(!item.map, |d| d.pr(px(thema::PAD)))
+            .border_l(px(thema::STREEP))
             .border_color(transparent_black())
             .hover(|d| d.bg(rgb(th.sel)))
             .when(gekozen, |d| {
@@ -484,7 +522,7 @@ impl Jera {
                     svg()
                         .data(BOOG)
                         .flex_none()
-                        .size(px(t::ICOON))
+                        .size(px(thema::ICOON))
                         .text_color(rgb(th.ok))
                         .with_transformation(volgen::draai()),
                 )
@@ -500,7 +538,7 @@ impl Jera {
     }
 
     fn boom_naam(&self, pad: &Path, naam: String, diepte: usize, th: &Thema, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(veld) = self.naam_veld.as_ref().filter(|v| matches!(&v.doel, Doel::Hernoem(p) if p == pad)) {
+        if let Some(veld) = self.hernoemt(pad) {
             return self.naam_invoer(veld, th, cx);
         }
         if diepte > 0 {
@@ -562,9 +600,9 @@ fn menu_regel(id: &'static str, icoon: AnyElement, label: &'static str, rechts: 
         .id(id)
         .flex()
         .items_center()
-        .gap(px(t::GAP))
-        .h(px(t::H_RIJ))
-        .px(px(t::PAD))
+        .gap(px(thema::GAP))
+        .h(px(thema::H_RIJ))
+        .px(px(thema::PAD))
         .child(icoon)
         .child(div().flex_1().child(label))
         .children(rechts)

@@ -156,6 +156,18 @@ impl Meting {
         slot(&GETEKEND).map_or(Duration::from_secs(3), |(toen, _)| toen.saturating_duration_since(begin))
     }
 
+    async fn open_map(&self, map: &str, cx: &mut AsyncWindowContext) -> Duration {
+        let regels = |cx: &mut AsyncWindowContext| self.jera.update(cx, |jera, _| jera.meet_boom()).unwrap_or_default();
+        let voor = regels(cx);
+        let begin = Instant::now();
+        self.stap(&format!("klik {map}"), cx);
+        while regels(cx) == voor && begin.elapsed() < Duration::from_secs(3) {
+            slaap(Duration::from_millis(1), cx).await;
+        }
+        teken(cx);
+        begin.elapsed()
+    }
+
     async fn belasting(&self, naam: &str, cx: &mut AsyncWindowContext) {
         let beelden = BEELDEN.load(Ordering::Relaxed);
         let (begin, rekentijd_voor, gewekt) = (Instant::now(), rekentijd(), verbruik().ri_interrupt_wkups);
@@ -232,16 +244,11 @@ impl Meting {
         self.stap("git", cx);
 
         self.stap("bestanden", cx);
-        self.stap("klik src", cx);
-        teken(cx);
-        let duren = (0..10)
-            .map(|i| {
-                let begin = Instant::now();
-                self.stap(&format!("klik src/deel{i:03}"), cx);
-                teken(cx);
-                begin.elapsed()
-            })
-            .collect();
+        self.open_map("src", cx).await;
+        let mut duren = Vec::new();
+        for i in 0..10 {
+            duren.push(self.open_map(&format!("src/deel{i:03}"), cx).await);
+        }
         uit("map_openen", grens(duren, 0.95));
         self.stap("sessies", cx);
 

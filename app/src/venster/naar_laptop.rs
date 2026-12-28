@@ -85,7 +85,7 @@ impl Jera {
     }
 
     pub(super) fn naar_laptop(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.sessie_menu = None;
+        self.bovenop.sessie_menu = None;
         cx.notify();
         let Some(pc) = instellingen::laptop() else { return };
         let Some(sessie) = self.sessie(id) else { return };
@@ -146,7 +146,7 @@ impl Jera {
     }
 
     pub(super) fn haal_terug(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.sessie_menu = None;
+        self.bovenop.sessie_menu = None;
         let Some(pc) = instellingen::laptop() else { return };
         let Some(sessie) = self.sessie_mut(id).filter(|s| !s.onderweg) else { return };
         let Some(weg) = sessie.laptop.clone() else { return };
@@ -186,7 +186,7 @@ impl Jera {
             div()
                 .id(("wereldbol", sessie.id))
                 .flex_none()
-                .child(svg().data(WERELDBOL).size(px(t::ICOON)).text_color(rgb(kleur)))
+                .child(svg().data(WERELDBOL).size(px(thema::ICOON)).text_color(rgb(kleur)))
                 .tooltip(move |_, cx| cx.new(|_| Tip(vec![woord.into()])).into()),
         )
     }

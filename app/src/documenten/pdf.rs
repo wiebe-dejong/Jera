@@ -11,7 +11,7 @@ use objc2_core_foundation::{CFRetained, CFURL, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColorSpace, CGContext, CGPDFBox, CGPDFDocument, CGPDFPage};
 
 use crate::taal::t;
-use crate::thema::{self as t};
+use crate::thema;
 
 const MAX_BREED: f32 = 900.0;
 const PIXELS: f64 = 1800.0;
@@ -198,7 +198,7 @@ impl Render for Pdf {
             self.breed = breed;
             self.lijst.remeasure();
         }
-        let th = t::thema(window);
+        let th = thema::thema(window);
         div()
             .size_full()
             .bg(rgb(th.bg))

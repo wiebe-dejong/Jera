@@ -21,7 +21,7 @@ use gpui_kit::{base::text::TextViewState, prelude::FluentBuilder, *};
 use crate::bestandsicoon;
 use crate::dialoog;
 use crate::taal::t;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::toegankelijk::{Bedien, Rol, andere_tab, ring, rol, schuif, schuif_lijst, zichtbaar};
 use crate::venster::{lijn, naam, tab_vak};
 use bewerk::{Bewerk, Vraag};
@@ -477,7 +477,7 @@ impl Documenten {
                 return true;
             }
         }
-        let Some(rol) = rol(toets, window.viewport_size().height - px(t::H_TITELBALK)) else { return false };
+        let Some(rol) = rol(toets, window.viewport_size().height - px(thema::H_TITELBALK)) else { return false };
         match &doc.inhoud {
             Inhoud::Markdown(stand) => schuif_lijst(stand.read(cx).list_state(), rol),
             Inhoud::Pdf(pdf) => schuif_lijst(pdf.read(cx).lijst(), rol),
@@ -502,7 +502,7 @@ impl Documenten {
         let groep = SharedString::from(format!("doc-{index}"));
         let stand = gewijzigd.then(|| t("niet bewaard", "not saved").to_string());
         let voluit = [Some(naam.clone()), map.clone(), stand].into_iter().flatten().collect::<Vec<_>>().join(", ");
-        let teken = || div().flex().justify_center().min_w(px(t::ICOON)).text_color(rgb(th.mute));
+        let teken = || div().flex().justify_center().min_w(px(thema::ICOON)).text_color(rgb(th.mute));
         let sluit = teken()
             .id(("sluit", doc.id))
             .font_weight(FontWeight::NORMAL)
@@ -588,7 +588,7 @@ impl Documenten {
                 .flex_shrink(1.0)
                 .min_w_0()
                 .items_center()
-                .px(px(t::TAB_PAD))
+                .px(px(thema::TAB_PAD))
                 .text_color(rgb(th.mute))
                 .child(div().truncate().child(melding))
         });
@@ -596,10 +596,10 @@ impl Documenten {
         div()
             .flex()
             .flex_none()
-            .h(px(t::H_TITELBALK))
-            .pl(px(t::B_LICHTEN))
+            .h(px(thema::H_TITELBALK))
+            .pl(px(thema::B_LICHTEN))
             .bg(rgb(th.bar))
-            .border_b(px(t::LIJN))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(self.tabs(th, cx))
             .children(melding)
@@ -670,7 +670,7 @@ fn regel(th: &Thema, tekst: SharedString) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .px(px(t::PAD))
+        .px(px(thema::PAD))
         .text_color(rgb(th.mute))
         .whitespace_normal()
         .child(tekst)
@@ -690,7 +690,7 @@ fn zonder_vraag<A: Action>(
 
 impl Render for Documenten {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         self.tab_in_beeld(window, cx);
         let doc = self.tabs.get(self.actief);
         if let Some(doc) = doc {
@@ -751,9 +751,9 @@ impl Render for Documenten {
             .flex_col()
             .bg(rgb(th.bg))
             .text_color(rgb(th.ink))
-            .font_family(t::LETTER)
-            .text_size(px(t::TEKST))
-            .line_height(relative(t::REGEL))
+            .font_family(thema::LETTER)
+            .text_size(px(thema::TEKST))
+            .line_height(relative(thema::REGEL))
             .whitespace_nowrap()
             .child(self.titelbalk(th, cx))
             .child(inhoud)

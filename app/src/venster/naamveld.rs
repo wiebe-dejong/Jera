@@ -70,7 +70,7 @@ impl Jera {
                     };
                     tab.open = tab.open.drain().map(|(map, items)| (verhuis(map), items)).collect();
                     tab.bestand = tab.bestand.take().map(verhuis);
-                    tab.ververs();
+                    tab.ververs(cx);
                 }
             }
         }
@@ -99,7 +99,7 @@ impl Jera {
                     .flex_1()
                     .min_w_0()
                     .px(px(4.0))
-                    .border(px(t::LIJN))
+                    .border(px(thema::LIJN))
                     .border_color(rgb(th.line_strong))
                     .child(Input::new(&veld.invoer)),
             )

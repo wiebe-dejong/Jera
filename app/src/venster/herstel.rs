@@ -10,6 +10,12 @@ use std::{
 static STRAKS: Straks<Bewaard> = Straks::new();
 static MISLUKT: AtomicBool = AtomicBool::new(false);
 
+#[derive(Default)]
+pub(super) struct Bewaren {
+    laatst: Option<Bewaard>,
+    afsluiten: bool,
+}
+
 impl Jera {
     pub fn herstel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let bewaard = herstart::lees(&herstart::bestand());
@@ -75,7 +81,7 @@ impl Jera {
                     window.activate_window();
                     if !vraag.mappen.is_empty() {
                         this.stand = Stand::Sessies;
-                        this.openen_open = false;
+                        this.bovenop.openen = false;
                         this.open_mappen(vraag.mappen.clone(), window, cx);
                         cx.notify();
                     }
@@ -104,14 +110,14 @@ impl Jera {
         cx.on_app_quit(|this, _| {
             this.bewaar_sessies();
             schrijf_sessies();
-            this.afsluiten = true;
+            this.bewaren.afsluiten = true;
             async {}
         })
         .detach();
     }
 
     fn bewaar_sessies(&mut self) -> bool {
-        if self.rand_gesleept || self.afsluiten {
+        if self.breedtes.gesleept || self.bewaren.afsluiten {
             return false;
         }
         let tabs = self.tabs.iter().map(|tab| herstart::Tab {
@@ -133,10 +139,10 @@ impl Jera {
                 .collect(),
         });
         let nu = Bewaard { actief: self.actief, tabs: tabs.collect() };
-        if self.bewaard.as_ref() == Some(&nu) && !MISLUKT.load(Ordering::Relaxed) {
+        if self.bewaren.laatst.as_ref() == Some(&nu) && !MISLUKT.load(Ordering::Relaxed) {
             return false;
         }
-        self.bewaard = Some(nu.clone());
+        self.bewaren.laatst = Some(nu.clone());
         STRAKS.zet(nu)
     }
 }

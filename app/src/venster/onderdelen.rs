@@ -5,9 +5,9 @@ pub(crate) fn tab_vak(th: &Thema, actief: bool) -> Div {
         .flex()
         .items_center()
         .gap(px(8.0))
-        .mb(px(-t::LIJN))
-        .px(px(t::TAB_PAD))
-        .border_t(px(t::STREEP))
+        .mb(px(-thema::LIJN))
+        .px(px(thema::TAB_PAD))
+        .border_t(px(thema::STREEP))
         .border_color(transparent_black())
         .text_color(rgb(th.mute))
         .when(actief, |d| {
@@ -43,11 +43,11 @@ pub(super) const PRULLENMAND: &[u8] = include_bytes!("../../iconen/prullenmand.s
 pub(super) const STOP: &[u8] = include_bytes!("../../iconen/stop.svg");
 
 pub(super) fn actie_icoon(data: &'static [u8], th: &Thema) -> AnyElement {
-    svg().data(data).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute)).into_any_element()
+    svg().data(data).flex_none().size(px(thema::ICOON)).text_color(rgb(th.mute)).into_any_element()
 }
 
 pub(crate) fn pijl(data: &[u8], th: &Thema) -> Svg {
-    svg().data(data).flex_none().size(px(t::ICOON)).text_color(rgb(th.mute))
+    svg().data(data).flex_none().size(px(thema::ICOON)).text_color(rgb(th.mute))
 }
 
 pub(super) fn kleur(status: Status, th: &Thema) -> u32 {
@@ -60,7 +60,7 @@ pub(super) fn kleur(status: Status, th: &Thema) -> u32 {
 }
 
 pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> AnyElement {
-    let maat = px(t::ICOON);
+    let maat = px(thema::ICOON);
     let beeld = |data: &[u8]| svg().data(data).flex_none().size(maat).text_color(rgb(kleur(status, th)));
     match status {
         Status::Bezig => beeld(BOOG).with_transformation(volgen::draai()).id(id).into_any_element(),
@@ -73,7 +73,7 @@ pub(super) fn icoon(status: Status, id: impl Into<ElementId>, th: &Thema) -> Any
             .rounded_full()
             .bg(rgb(th.warn))
             .text_color(rgb(th.bg))
-            .text_size(px(t::KLEIN))
+            .text_size(px(thema::KLEIN))
             .font_weight(FontWeight::BOLD)
             .child("?")
             .into_any_element(),
@@ -88,7 +88,7 @@ pub(crate) fn boog(id: impl Into<ElementId>, th: &Thema) -> AnyElement {
 }
 
 pub(crate) fn lijn(th: &Thema) -> Div {
-    div().flex_none().w(px(t::LIJN)).h_full().bg(rgb(th.line))
+    div().flex_none().w(px(thema::LIJN)).h_full().bg(rgb(th.line))
 }
 
 pub(crate) fn knop_vak(th: &Thema) -> Div {
@@ -96,7 +96,7 @@ pub(crate) fn knop_vak(th: &Thema) -> Div {
 }
 
 pub(crate) fn knop_uit(th: &Thema) -> Div {
-    div().flex().flex_none().items_center().h(px(t::H_KNOP)).px(px(8.0)).border(px(t::LIJN)).border_color(rgb(th.line_strong)).text_color(rgb(th.mute))
+    div().flex().flex_none().items_center().h(px(thema::H_KNOP)).px(px(8.0)).border(px(thema::LIJN)).border_color(rgb(th.line_strong)).text_color(rgb(th.mute))
 }
 
 pub(crate) fn menuvak(th: &Thema) -> Div {
@@ -105,16 +105,16 @@ pub(crate) fn menuvak(th: &Thema) -> Div {
         .flex_col()
         .py(px(4.0))
         .bg(rgb(th.bg))
-        .border(px(t::LIJN))
+        .border(px(thema::LIJN))
         .border_color(rgb(th.line_strong))
         .occlude()
 }
 
 const SCHEIDING_MARGE: f32 = 4.0;
-pub(super) const H_SCHEIDING: f32 = t::LIJN + 2.0 * SCHEIDING_MARGE;
+pub(super) const H_SCHEIDING: f32 = thema::LIJN + 2.0 * SCHEIDING_MARGE;
 
 pub(crate) fn scheiding(th: &Thema) -> Div {
-    div().h(px(t::LIJN)).my(px(SCHEIDING_MARGE)).bg(rgb(th.line))
+    div().h(px(thema::LIJN)).my(px(SCHEIDING_MARGE)).bg(rgb(th.line))
 }
 
 const TIP_BREED: f32 = 360.0;
@@ -123,17 +123,17 @@ pub(super) struct Tip(pub(super) Vec<SharedString>);
 
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         div()
             .px(px(10.0))
             .py(px(7.0))
             .bg(rgb(th.bg))
-            .border(px(t::LIJN))
+            .border(px(thema::LIJN))
             .border_color(rgb(th.line_strong))
             .text_color(rgb(th.ink))
-            .font_family(t::LETTER)
-            .text_size(px(t::TEKST))
-            .line_height(relative(t::REGEL))
+            .font_family(thema::LETTER)
+            .text_size(px(thema::TEKST))
+            .line_height(relative(thema::REGEL))
             .max_w(px(TIP_BREED))
             .children(
                 self.0.iter().enumerate().map(|(i, regel)| div().when(i > 0, |d| d.text_color(rgb(th.mute))).child(regel.clone())),
@@ -146,12 +146,12 @@ pub(super) fn sleepvak(th: &Thema) -> Div {
         .flex()
         .items_center()
         .gap(px(GAP_KLEIN))
-        .h(px(t::H_RIJ))
-        .px(px(t::PAD))
+        .h(px(thema::H_RIJ))
+        .px(px(thema::PAD))
         .bg(rgb(th.bg))
-        .border(px(t::LIJN))
+        .border(px(thema::LIJN))
         .border_color(rgb(th.line_strong))
         .text_color(rgb(th.ink))
-        .font_family(t::LETTER)
-        .text_size(px(t::TEKST))
+        .font_family(thema::LETTER)
+        .text_size(px(thema::TEKST))
 }

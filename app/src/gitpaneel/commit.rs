@@ -284,7 +284,7 @@ impl GitPaneel {
     }
 
     fn claude_rij(&self, view: &CommitView, th: &Thema, cx: &mut Context<Self>) -> Option<Div> {
-        let rij = div().flex().items_center().gap(px(t::GAP)).h(px(t::H_KNOP)).text_color(rgb(th.mute));
+        let rij = div().flex().items_center().gap(px(thema::GAP)).h(px(thema::H_KNOP)).text_color(rgb(th.mute));
         let kruis = |cx: &mut Context<Self>| kruis(th, "zonder-claude").aria_label(taal::t("zonder Claude", "without Claude")).on_click(cx.listener(|p, _, window, cx| p.zonder_claude(window, cx)));
         let woord = |s: &'static str| div().flex_1().min_w_0().truncate().child(s);
         let eigen = view.invoer.read(cx).value() != view.voorstel;
@@ -315,10 +315,10 @@ impl GitPaneel {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(t::GAP))
-            .h(px(t::H_RIJ + 8.0))
-            .px(px(t::PAD))
-            .border_b(px(t::LIJN))
+            .gap(px(thema::GAP))
+            .h(px(thema::H_RIJ + 8.0))
+            .px(px(thema::PAD))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::BOLD).child(view.branch.clone()))
             .child(div().flex_none().text_color(rgb(th.mute)).child(teller.clone()))
@@ -342,19 +342,19 @@ impl GitPaneel {
             vak.when(kan, |d| d.on_click(cx.listener(move |p, _, window, cx| p.bevestig(push, window, cx))))
         };
         let (ok, en_push) = (knop("commit-ok", "commit", false), knop("commit-push", taal::t("commit en push", "commit and push"), true));
-        let veld = || div().px(px(4.0)).border(px(t::LIJN)).border_color(rgb(th.line_strong));
+        let veld = || div().px(px(4.0)).border(px(thema::LIJN)).border_color(rgb(th.line_strong));
         let onder = div()
             .flex()
             .flex_col()
             .flex_none()
             .gap(px(8.0))
-            .p(px(t::PAD))
-            .border_t(px(t::LIJN))
+            .p(px(thema::PAD))
+            .border_t(px(thema::LIJN))
             .border_color(rgb(th.line))
             .children(view.wie.iter().flatten().map(|v| veld().child(Input::new(v))))
             .children(self.claude_rij(view, th, cx))
             .child(veld().child(Textarea::new(&view.invoer)))
-            .child(div().flex().justify_end().gap(px(t::GAP)).child(ok).when(push, |d| d.child(en_push)));
+            .child(div().flex().justify_end().gap(px(thema::GAP)).child(ok).when(push, |d| d.child(en_push)));
 
         Some(
             tab_eruit(div())
@@ -399,7 +399,7 @@ impl GitPaneel {
     }
 
     fn bestand_regels(&mut self, bereik: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let Some(view) = &self.commit else { return Vec::new() };
         let (nu, ring_om) = (view.regel.min(view.bestanden.len().saturating_sub(1)), zichtbaar(&view.focus, window));
         let regel = |i: usize| {
@@ -418,9 +418,9 @@ impl GitPaneel {
                 .flex()
                 .w_full()
                 .items_center()
-                .gap(px(t::GAP))
-                .h(px(t::H_RIJ))
-                .px(px(t::PAD))
+                .gap(px(thema::GAP))
+                .h(px(thema::H_RIJ))
+                .px(px(thema::PAD))
                 .hover(|d| d.bg(rgb(th.sel)))
                 .child(vinkje(aan, th))
                 .child(div().flex_none().text_color(rgb(if w.soort == 'U' { th.bad } else { th.mute })).child(w.soort.to_string()))
@@ -471,8 +471,8 @@ fn vinkje(aan: bool, th: &Thema) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(t::ICOON))
-        .border(px(t::LIJN))
+        .size(px(thema::ICOON))
+        .border(px(thema::LIJN))
         .border_color(rgb(th.line_strong))
         .when(aan, |d| d.child(gpui_kit::svg().data(crate::venster::VINK).size(px(10.0)).text_color(rgb(th.ink))))
 }

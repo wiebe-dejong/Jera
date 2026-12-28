@@ -4,11 +4,11 @@ use calamine::{Data, Reader};
 use gpui_kit::{prelude::FluentBuilder, *};
 
 use crate::taal::t;
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::toegankelijk::{Bedien, andere_tab};
 use crate::venster::{lijn, tab_vak};
 
-const TEKEN: f32 = t::TEKST * 0.6;
+const TEKEN: f32 = thema::TEKST * 0.6;
 const CEL_PAD: f32 = 8.0;
 const MAX_TEKENS: usize = 40;
 const MIN_TEKENS: usize = 3;
@@ -174,7 +174,7 @@ fn gesleept(begin_breedte: f32, begin_x: f32, x: f32) -> f32 {
 }
 
 fn breedte(tekens: usize) -> f32 {
-    tekens as f32 * TEKEN + 2.0 * CEL_PAD + t::LIJN
+    tekens as f32 * TEKEN + 2.0 * CEL_PAD + thema::LIJN
 }
 
 fn is_getal(tekst: &str) -> bool {
@@ -256,9 +256,9 @@ impl Tabel {
             }))
             .flex()
             .flex_none()
-            .h(px(t::H_RIJ + t::STREEP))
+            .h(px(thema::H_RIJ + thema::STREEP))
             .bg(rgb(th.bar))
-            .border_t(px(t::LIJN))
+            .border_t(px(thema::LIJN))
             .border_color(rgb(th.line))
             .overflow_x_scroll()
             .children(bladen.flat_map(|blad| [blad.into_any_element(), lijn(th).into_any_element()]))
@@ -274,7 +274,7 @@ fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[Shar
             .w(px(breed))
             .h_full()
             .px(px(CEL_PAD))
-            .border_r(px(t::LIJN))
+            .border_r(px(thema::LIJN))
             .border_color(rgb(th.line))
     };
     div()
@@ -284,8 +284,8 @@ fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[Shar
         .flex()
         .flex_none()
         .w(px(gemeten.nummers + breedtes.iter().sum::<f32>()))
-        .h(px(t::H_RIJ))
-        .border_b(px(t::LIJN))
+        .h(px(thema::H_RIJ))
+        .border_b(px(thema::LIJN))
         .border_color(rgb(if kop { th.line_strong } else { th.line }))
         .when(kop, |d| d.font_weight(FontWeight::BOLD))
         .child(cel(gemeten.nummers).justify_end().text_color(rgb(th.mute)).font_weight(FontWeight::NORMAL).child(nummer))
@@ -298,7 +298,7 @@ fn rij(gemeten: &Gemeten, breedtes: &[f32], nummer: SharedString, cellen: &[Shar
 
 impl Render for Tabel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let Some(gemeten) = self.bladen.get(self.gekozen).cloned() else {
             return super::regel(th, t("Leeg.", "Empty.").into());
         };
@@ -332,7 +332,7 @@ impl Render for Tabel {
             let gemeten = gemeten.clone();
             let breedtes = breedtes.clone();
             uniform_list("rijen", rijen, move |bereik, window, _| {
-                let th = t::thema(window);
+                let th = thema::thema(window);
                 bereik
                     .map(|i| {
                         let nummer = SharedString::from((gemeten.blad.begin.0 + i + 1).to_string());

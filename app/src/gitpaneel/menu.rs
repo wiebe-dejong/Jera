@@ -182,7 +182,7 @@ impl GitPaneel {
         let (naam, plek) = self.menu.clone()?;
         let repo = self.repo()?;
         let b = repo.branches.iter().find(|b| b.naam == naam)?;
-        let regel = |id: &'static str| div().id(id).flex().items_center().gap(px(t::GAP)).h(px(t::H_RIJ)).px(px(t::PAD));
+        let regel = |id: &'static str| div().id(id).flex().items_center().gap(px(thema::GAP)).h(px(thema::H_RIJ)).px(px(thema::PAD));
         let mut vak = crate::venster::menuvak(th).id("branchmenu").min_w(px(200.0)).max_w(px(320.0))
             .role(Role::Menu)
             .aria_label(naam.clone())
@@ -199,7 +199,7 @@ impl GitPaneel {
         if kort(&naam) != naam {
             let tekens: Vec<char> = naam.chars().collect();
             let regels = tekens.chunks(36).map(|r| div().child(r.iter().collect::<String>()));
-            vak = vak.child(div().px(px(t::PAD)).py(px(4.0)).text_color(rgb(th.mute)).children(regels)).child(crate::venster::scheiding(th));
+            vak = vak.child(div().px(px(thema::PAD)).py(px(4.0)).text_color(rgb(th.mute)).children(regels)).child(crate::venster::scheiding(th));
         }
         let lijst = acties(repo, b);
         if lijst.is_empty() {

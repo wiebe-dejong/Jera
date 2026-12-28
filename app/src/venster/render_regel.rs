@@ -287,9 +287,9 @@ impl RenderRegel {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .p(px(t::PAD))
+            .p(px(thema::PAD))
             .child(t("API-sleutel", "API key"))
-            .child(div().px(px(4.0)).border(px(t::LIJN)).border_color(rgb(th.line_strong)).child(Input::new(&vraag.invoer)))
+            .child(div().px(px(4.0)).border(px(thema::LIJN)).border_color(rgb(th.line_strong)).child(Input::new(&vraag.invoer)))
             .children(vraag.fout.clone().map(|fout| {
                 div().id("sleutel-fout").role(Role::Alert).aria_label(fout.clone()).whitespace_normal().text_color(rgb(th.bad)).child(fout)
             }));
@@ -317,7 +317,7 @@ fn service_vak(regel: &Regel, focus: Option<&FocusHandle>, oud: bool, th: &Thema
     let beeld = match stand {
         render::Stand::Live => icoon(Status::NetKlaar, id.clone(), th),
         render::Stand::Bezig => icoon(Status::Bezig, SharedString::from(format!("draai-{id}")), th),
-        render::Stand::Mislukt => svg().data(KRUIS).flex_none().size(px(t::ICOON)).text_color(rgb(th.bad)).into_any_element(),
+        render::Stand::Mislukt => svg().data(KRUIS).flex_none().size(px(thema::ICOON)).text_color(rgb(th.bad)).into_any_element(),
         render::Stand::Gepauzeerd | render::Stand::Onbekend => icoon(Status::Idle, id.clone(), th),
     };
     let mut tip: Vec<SharedString> = vec![stand.woord().into()];
@@ -333,7 +333,7 @@ fn service_vak(regel: &Regel, focus: Option<&FocusHandle>, oud: bool, th: &Thema
         .items_center()
         .gap(px(GAP_KLEIN))
         .h_full()
-        .px(px(t::PAD))
+        .px(px(thema::PAD))
         .hover(|d| d.bg(rgb(th.sel)))
         .child(beeld)
         .child(div().font_weight(FontWeight::BOLD).child(regel.naam.clone()))
@@ -361,7 +361,7 @@ fn lees(api: &Api, root: &Path, services: Option<Vec<Service>>) -> Gelezen {
 
 impl Render for RenderRegel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
+        let th = thema::thema(window);
         let regels = self.root.as_ref().and_then(|root| self.regels.get(root)).cloned();
         let (regels, oud) = regels.map_or((Vec::new(), false), |(regels, gelezen)| (regels, gelezen.elapsed() > VEROUDERD));
         self.volg_focus(&regels, window, cx);
@@ -386,8 +386,8 @@ impl Jera {
         div()
             .flex()
             .flex_none()
-            .h(px(t::H_RENDER))
-            .border_b(px(t::LIJN))
+            .h(px(thema::H_RENDER))
+            .border_b(px(thema::LIJN))
             .border_color(rgb(th.line))
             .child(div().flex_1().min_w_0().child(self.render.clone()))
             .child(lijn(th))
@@ -397,9 +397,9 @@ impl Jera {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .px(px(t::TAB_PAD))
-                    .pt(px(t::STREEP))
-                    .border_b(px(t::STREEP))
+                    .px(px(thema::TAB_PAD))
+                    .pt(px(thema::STREEP))
+                    .border_b(px(thema::STREEP))
                     .border_color(transparent_black())
                     .text_color(rgb(th.mute))
                     .when(self.git_open, |d| d.text_color(rgb(th.ink)).border_color(rgb(th.accent)))

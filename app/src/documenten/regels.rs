@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-use crate::thema as t;
+use crate::thema;
 
 const MAX_TEKENS: usize = 2000;
 
@@ -19,7 +19,7 @@ pub fn lees(bytes: &[u8]) -> Vec<SharedString> {
 pub(super) fn toon(id: usize, regels: &Arc<Vec<SharedString>>, greep: &UniformListScrollHandle) -> AnyElement {
     let regels = regels.clone();
     uniform_list(("regels", id), regels.len(), move |bereik, _, _| {
-        bereik.map(|i| div().id(i).role(Role::Paragraph).aria_label(regels[i].clone()).h(px(t::TEKST * t::TERMINAL_REGEL)).px(px(t::PAD)).child(regels[i].clone())).collect()
+        bereik.map(|i| div().id(i).role(Role::Paragraph).aria_label(regels[i].clone()).h(px(thema::TEKST * thema::TERMINAL_REGEL)).px(px(thema::PAD)).child(regels[i].clone())).collect()
     })
     .track_scroll(greep)
     .size_full()

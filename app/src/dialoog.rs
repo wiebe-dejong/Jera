@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui_kit::{base::FocusTrapElement, *};
 
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 use crate::toegankelijk::{Bedien, rol, schuif, stap_in};
 
 pub fn hoofd(th: &Thema, id: impl Into<ElementId>, woord: &'static str) -> Stateful<Div> {
@@ -13,15 +13,15 @@ pub fn hoofd(th: &Thema, id: impl Into<ElementId>, woord: &'static str) -> State
         spread_radius: px(dik),
         inset: false,
     };
-    let randen = vec![rand(th.ink, 2.0 * t::STREEP), rand(th.bg, t::STREEP)];
+    let randen = vec![rand(th.ink, 2.0 * thema::STREEP), rand(th.bg, thema::STREEP)];
     div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
-        .h(px(t::H_KNOP))
+        .h(px(thema::H_KNOP))
         .px(px(8.0))
-        .border(px(t::LIJN))
+        .border(px(thema::LIJN))
         .bg(rgb(th.ink))
         .border_color(rgb(th.ink))
         .text_color(rgb(th.bg))
@@ -124,7 +124,7 @@ fn pak_focus(focus: &FocusHandle, begin: Begin, window: &mut Window, cx: &mut Ap
 
 impl RenderOnce for Dialoog {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (th, maat, begin) = (t::thema(window), window.viewport_size(), self.begin);
+        let (th, maat, begin) = (thema::thema(window), window.viewport_size(), self.begin);
         let staat = window.use_keyed_state("dialoog-focus", cx, |window, cx| {
             let open = Open { venster: window.window_handle(), focus: cx.focus_handle(), terug: window.focused(cx) };
             cx.default_global::<Dialogen>().0.push(open.clone());
@@ -157,7 +157,7 @@ impl RenderOnce for Dialoog {
             .flex_col()
             .w(px(420.0))
             .bg(rgb(th.bg))
-            .border(px(t::LIJN))
+            .border(px(thema::LIJN))
             .border_color(rgb(th.line_strong))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_key_down(move |e: &KeyDownEvent, window, cx| {
@@ -178,10 +178,10 @@ impl RenderOnce for Dialoog {
                 div()
                     .flex()
                     .items_center()
-                    .h(px(t::H_TITELBALK))
-                    .px(px(t::PAD))
+                    .h(px(thema::H_TITELBALK))
+                    .px(px(thema::PAD))
                     .bg(rgb(th.bar))
-                    .border_b(px(t::LIJN))
+                    .border_b(px(thema::LIJN))
                     .border_color(rgb(th.line))
                     .font_weight(FontWeight::BOLD)
                     .child(div().min_w_0().truncate().child(self.kop)),
@@ -202,8 +202,8 @@ impl RenderOnce for Dialoog {
                     .flex()
                     .justify_end()
                     .gap(px(8.0))
-                    .p(px(t::PAD))
-                    .border_t(px(t::LIJN))
+                    .p(px(thema::PAD))
+                    .border_t(px(thema::LIJN))
                     .border_color(rgb(th.line))
                     .children(self.knoppen),
             )

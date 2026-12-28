@@ -8,7 +8,7 @@ use crate::documenten::{Bewaar, SluitTab, VolgendeTab, VorigeTab, Wissel};
 use crate::melden::{Escape, Sluit, venster_kop, venster_opties};
 use crate::openen::{NieuwProject, OpenProject};
 use crate::taal::t;
-use crate::thema as t;
+use crate::thema;
 use crate::toegankelijk::{rol, schuif};
 
 struct Venster(AnyWindowHandle);
@@ -24,7 +24,7 @@ pub fn open(cx: &mut App) {
     }
     let rijen: usize = groepen(&cx.key_bindings().borrow()).iter().map(|(_, rijen)| rijen.len() + 1).sum();
     let scherm = cx.primary_display().map_or(900.0, |scherm| f32::from(scherm.visible_bounds().size.height));
-    let hoog = (t::H_TITELBALK + 16.0 + rijen as f32 * t::H_RIJ).min(scherm);
+    let hoog = (thema::H_TITELBALK + 16.0 + rijen as f32 * thema::H_RIJ).min(scherm);
     let options = venster_opties(t("Sneltoetsen", "Keyboard Shortcuts"), size(px(420.0), px(hoog)), cx);
     let geopend = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| {
@@ -113,9 +113,9 @@ struct Sneltoetsen {
 
 impl Render for Sneltoetsen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = t::thema(window);
-        let hoog = window.viewport_size().height - px(t::H_TITELBALK);
-        let regel = || div().flex().flex_none().items_center().h(px(t::H_RIJ)).px(px(t::PAD));
+        let th = thema::thema(window);
+        let hoog = window.viewport_size().height - px(thema::H_TITELBALK);
+        let regel = || div().flex().flex_none().items_center().h(px(thema::H_RIJ)).px(px(thema::PAD));
         let rijen = groepen(&cx.key_bindings().borrow()).into_iter().flat_map(|(kop, rijen)| {
             let rijen = rijen.into_iter().map(move |(wat, toets)| {
                 regel()
@@ -128,7 +128,7 @@ impl Render for Sneltoetsen {
             let kop = regel().id(kop).role(Role::Heading).aria_label(kop).font_weight(FontWeight::BOLD).child(kop);
             std::iter::once(kop).chain(rijen.collect::<Vec<_>>())
         });
-        t::vlak(div(), th)
+        thema::vlak(div(), th)
             .key_context("Los")
             .track_focus(&self.focus)
             .on_action(|_: &Sluit, window, _| window.remove_window())

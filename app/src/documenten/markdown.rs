@@ -5,7 +5,7 @@ use gpui_kit::{
     *,
 };
 
-use crate::thema::{self as t, Thema};
+use crate::thema::{self, Thema};
 
 pub(super) const BREED: f32 = 760.0;
 
@@ -39,15 +39,15 @@ fn stijl(th: &Thema) -> TextViewStyle {
         .with_inline_code(HighlightStyle { color: Some(kleur(th.ink)), background_color: Some(kleur(th.bar)), ..Default::default() })
         .with_border(lijn)
         .with_table_head(StyleRefinement::default().bg(kleur(th.bar)).font_weight(FontWeight::BOLD))
-        .with_heading(|_| StyleRefinement::default().text_size(px(t::TEKST)).font_weight(FontWeight::BOLD))
+        .with_heading(|_| StyleRefinement::default().text_size(px(thema::TEKST)).font_weight(FontWeight::BOLD))
         .with_code_block(
             StyleRefinement::default()
-                .font_family(t::LETTER)
-                .text_size(px(t::TEKST))
+                .font_family(thema::LETTER)
+                .text_size(px(thema::TEKST))
                 .bg(kleur(th.bg))
                 .border_1()
                 .border_color(lijn)
-                .p(px(t::PAD)),
+                .p(px(thema::PAD)),
         )
         .with_dark(!th.licht)
 }

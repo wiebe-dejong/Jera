@@ -6,7 +6,7 @@ Een tab hoort bij de hoofdmap van een repo. Jera zoekt die bij het starten van e
 
 ## Besluit
 
-- **Alleen bestanden** (`venster.rs`, `repo_root`): de hoofdmap is waar `.git` staat. Een worktree valt onder zijn repo, en een map zonder git is zijn eigen hoofdmap. De functie kijkt alleen in bestanden, daarom mag ze op de main thread.
+- **Alleen bestanden** (`venster.rs`, `repo_root`): de hoofdmap is waar `.git` staat. Een worktree valt onder zijn repo, en een map zonder git is zijn eigen hoofdmap. De functie kijkt alleen in bestanden, daarom mag ze op de main thread. Tijdens het tekenen niet: een sessie onthoudt haar hoofdmap in `Sessie::root`.
 - **`.git` als bestand** (`venster.rs`, `repo_root`): een worktree of submodule heeft een bestand dat met `gitdir:` naar de echte map wijst. Zonder `commondir` in die map is het een submodule, en die is haar eigen repo.
 - **De thuismap** (`venster.rs`, `OpenenEvent::Gekozen`): elke map ligt onder de thuismap. Daarom telt de tab van de thuismap alleen als ik de thuismap zelf kies.
 
