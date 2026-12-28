@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use gpui_kit::{
@@ -21,7 +21,7 @@ use crate::instellingen::{self, LettersGewoon, LettersGroter, LettersKleiner, Wa
 use crate::toegankelijk::{TAB_ERUIT, knop, kruis, tab_eruit, veld_naam};
 use crate::update::{VERSIE, regel as update};
 use crate::venster::{Jera, knop_uit, toetsen_van_venster};
-use crate::{dialoog, logboek, programma};
+use crate::{dialoog, logboek, proces, programma};
 
 const ISSUE: &str = "https://github.com/wiebe-dejong/Jera/issues/new";
 const REGELS: usize = 60;
@@ -431,18 +431,7 @@ fn versies() -> String {
 fn versie(naam: &str) -> Option<String> {
     programma::vind(naam)?;
     let nummer = || {
-        let mut kind =
-            programma::commando(naam).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-        let begin = Instant::now();
-        while matches!(kind.try_wait(), Ok(None)) {
-            if begin.elapsed() > VERSIE_WACHT {
-                let _ = kind.kill();
-                let _ = kind.wait();
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let uit = String::from_utf8_lossy(&kind.wait_with_output().ok()?.stdout).into_owned();
+        let (_, uit) = proces::uitvoer(programma::commando(naam).arg("--version"), VERSIE_WACHT).ok()?;
         regex::Regex::new(r"\d+(\.\d+)+").ok()?.find(&uit).map(|n| n.as_str().to_string())
     };
     Some(nummer().unwrap_or_else(|| "?".into()))

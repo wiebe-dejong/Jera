@@ -1,8 +1,8 @@
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Read},
+    io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::{
         Mutex,
         atomic::{AtomicU32, Ordering},
@@ -490,28 +490,7 @@ pub fn kort(commando: &str) -> String {
 }
 
 fn uitvoer(mut commando: Command, wacht: Duration) -> Option<String> {
-    let mut kind = commando.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut pijp = kind.stdout.take()?;
-    let (stuur, krijg) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut tekst = Vec::new();
-        let _ = pijp.read_to_end(&mut tekst);
-        let _ = stuur.send(tekst);
-    });
-    let begin = Instant::now();
-    let gelukt = loop {
-        match kind.try_wait() {
-            Ok(Some(status)) => break status.success(),
-            Ok(None) if begin.elapsed() < wacht => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
-                let _ = kind.kill();
-                let _ = kind.wait();
-                return None;
-            }
-        }
-    };
-    let tekst = krijg.recv_timeout(Duration::from_secs(1)).ok()?;
-    gelukt.then(|| String::from_utf8_lossy(&tekst).into_owned())
+    proces::uitvoer(&mut commando, wacht).ok().filter(|(status, _)| status.success()).map(|(_, tekst)| tekst)
 }
 
 pub fn stop(proces: Proces, hard: bool) -> io::Result<()> {
@@ -581,6 +560,7 @@ pub fn plaatje(naam: &str) -> Option<image::RgbaImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{io::Read, process::Stdio};
 
     #[test]
     fn commando_kort() {
