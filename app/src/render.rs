@@ -197,12 +197,8 @@ fn regel(service: &Service, mut deploys: Vec<&Value>) -> Regel {
 
 fn repo(adres: &str) -> Option<String> {
     let rest = match adres.split_once("://") {
-        Some((soort, rest)) => {
-            if soort == "file" {
-                return None;
-            }
-            rest.to_string()
-        }
+        Some(("file", _)) => return None,
+        Some((_, rest)) => rest.to_string(),
         None => adres.split_once(':').map(|(host, pad)| format!("{host}/{pad}"))?,
     };
     let (host, pad) = rest.split_once('/')?;

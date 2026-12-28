@@ -240,25 +240,28 @@ fn mislukt(versie: &str, waarom: Waarom, fout: &str) {
 
 type Fout = (Waarom, String);
 
+fn van_io(fout: io::Error) -> Fout {
+    (soort(&fout, Waarom::Anders), fout.to_string())
+}
+
 fn plaats(app: &Path, nieuw: &str) -> Result<(), Fout> {
     let bestand = map().join("pakket").join(pakket(nieuw));
     self_update::verify_signature(&bestand, &[sleutel()]).map_err(|fout| (Waarom::Handtekening, fout.to_string()))?;
     kan_vervangen(app)?;
     let naast = naast(app);
     let (vers, vorige) = (naast.join("nieuw"), naast.join("vorige"));
-    let plaatsen = |fout: io::Error| (soort(&fout, Waarom::Anders), fout.to_string());
-    leeg(&vers).map_err(plaatsen)?;
+    leeg(&vers).map_err(van_io)?;
     self_update::Extract::from_source(&bestand).extract_into(&vers).map_err(|fout| (waarom(&fout), fout.to_string()))?;
     noemt_versie(&vers.join("Jera.app"), nieuw)?;
     match fs::remove_dir_all(&vorige) {
-        Err(fout) if fout.kind() != io::ErrorKind::NotFound => return Err(plaatsen(fout)),
-        _ => fs::rename(&vers, &vorige).map_err(plaatsen)?,
+        Err(fout) if fout.kind() != io::ErrorKind::NotFound => return Err(van_io(fout)),
+        _ => fs::rename(&vers, &vorige).map_err(van_io)?,
     }
     let proef = Proef { versie: nieuw.into(), vorige: versie().into(), starts: 0 };
-    wijzig(|stand| (stand.klaar, stand.proef) = (None, Some(proef))).map_err(plaatsen)?;
+    wijzig(|stand| (stand.klaar, stand.proef) = (None, Some(proef))).map_err(van_io)?;
     wissel(&vorige.join("Jera.app"), app).map_err(|fout| {
         let _ = wijzig(|stand| (stand.klaar, stand.proef) = (Some(nieuw.into()), None));
-        plaatsen(fout)
+        van_io(fout)
     })
 }
 
@@ -449,10 +452,9 @@ fn kijk(app: &Path, gevraagd: bool) -> bool {
 
 fn haal(nieuw: &str) -> Result<(), Fout> {
     zet(Staat::Ophalen(nieuw.into(), None));
-    let klaarzetten = |fout: io::Error| (soort(&fout, Waarom::Anders), fout.to_string());
     let (uitgepakt, klaar) = (map().join("uitgepakt"), map().join("pakket"));
-    leeg(&uitgepakt).map_err(klaarzetten)?;
-    fs::create_dir_all(&klaar).map_err(klaarzetten)?;
+    leeg(&uitgepakt).map_err(van_io)?;
+    fs::create_dir_all(&klaar).map_err(van_io)?;
     let (naam, voor, doel) = (pakket(nieuw), nieuw.to_string(), klaar.join(pakket(nieuw)));
     let mut updater = updater(OPHALEN);
     updater
@@ -472,7 +474,7 @@ fn haal(nieuw: &str) -> Result<(), Fout> {
     let gehaald = updater.build().and_then(|updater| updater.update()).map_err(|fout| (waarom(&fout), fout.to_string()));
     let gehaald = gehaald.and_then(|_| noemt_versie(&uitgepakt.join("Jera.app"), nieuw));
     let _ = fs::remove_dir_all(&uitgepakt);
-    let klaargezet = gehaald.and_then(|()| wijzig(|stand| stand.klaar = Some(nieuw.into())).map_err(klaarzetten));
+    let klaargezet = gehaald.and_then(|()| wijzig(|stand| stand.klaar = Some(nieuw.into())).map_err(van_io));
     let blijft = Stand::lees().klaar.map(|klaar| pakket(&klaar));
     for ander in fs::read_dir(&klaar).into_iter().flatten().flatten() {
         if blijft.as_ref().is_none_or(|blijft| ander.file_name() != **blijft) {
