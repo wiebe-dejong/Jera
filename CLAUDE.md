@@ -48,7 +48,7 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 
 **Venster**
 - `main.rs`: de start, de gegevensmap en het Dock-icoon. `enkel.rs`: één Jera per gegevensmap.
-- `venster.rs` en `venster/`: `titelbalk` (de tabs), `kolom` (de linkerkolom), `sessielijst`, `bestandsboom`, `naamveld`, `naast` (de tweede terminal), `render_regel`, `poortenpaneel` (de teller en de lade), `update_regel`, `eerste_start`, `naar_laptop`, `afsluiten` (de vraag bij het stoppen), `herstel` (tabs en sessies terugzetten en bewaren), `volgen` (wat Jera steeds opnieuw leest) en `onderdelen`.
+- `venster.rs` en `venster/`: `titelbalk` (de tabs), `kolom` (de linkerkolom), `sessielijst`, `bestandsboom`, `naamveld`, `naast` (de tweede terminal), `render_regel`, `poortenpaneel` (de teller en de lade), `eerste_start`, `naar_laptop`, `afsluiten` (de vraag bij het stoppen), `herstel` (tabs en sessies terugzetten en bewaren), `volgen` (wat Jera steeds opnieuw leest) en `onderdelen`.
 - De vaste eerste tab (het teken, met de tooltip `kernel`) is de Jera-sessie: Claude in de thuismap. `open_thuis` in `venster.rs` start haar.
 - `venster/toetsenbord.rs`: ⌘J, de pijlen door de lijsten en de menu's, en waar de focus heen gaat als er iets opengaat of verdwijnt.
 - `toegankelijk.rs`, voor elk venster: met `Bedien` krijgt wat te klikken is een rol, een naam, Tab en de ring van de focus; `knop`, `tekenknop` en `kruis` hebben dat al. `dialoog.rs`: elke vraag midden in een venster.
@@ -76,7 +76,7 @@ Geen commentaar in code, ook geen `///` of docstring. Een reden die de code niet
 - `openen.rs`: het scherm Openen, klonen en een nieuw project.
 
 **Rondom**
-- `update.rs`: de updater. Hij haalt een release op de achtergrond op en controleert hem, plaatst hem bij de volgende start voor het venster opent, en gaat terug naar de vorige versie als de nieuwe niet tot een venster komt.
+- `update.rs`: de updater, en `update/regel.rs`: zijn regel in de statusbalk. Hij haalt een release op de achtergrond op en controleert hem, plaatst hem bij de volgende start voor het venster opent, en gaat terug naar de vorige versie als de nieuwe niet tot een venster komt.
 - `klaar.rs`: wat er op deze Mac staat van wat Jera gebruikt. `programma.rs`: het PATH uit de eigen shell, en git zonder het nepprogramma van macOS te starten.
 - `logboek.rs` (fouten, zonder geheimen), `melden.rs` (de regels onderaan en Probleem melden), `meldingen.rs` (meldingen van macOS) en `crash.rs`.
 - `render.rs`: de services bij Render. De sleutel staat in de sleutelhanger van macOS.

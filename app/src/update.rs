@@ -14,7 +14,6 @@ use serde_json::json;
 
 use crate::{logboek::noteer, opslag, proces};
 
-#[path = "venster/update_regel.rs"]
 pub mod regel;
 
 pub const VERSIE: &str = env!("CARGO_PKG_VERSION");

@@ -12,7 +12,7 @@ Het Dock en uitloggen stoppen een app buiten de menubalk om, en GPUI luistert da
 - **Sessies die bij het afsluiten stoppen** (`venster/herstel.rs`, `volg_wijzigingen`; `venster.rs`, `Jera::afsluiten`): die blijven in het bestand staan, want ze komen juist wel terug. Jera bewaart eerst en zet dan `afsluiten` aan; daarna bewaart ze niets meer.
 - **Niet bewaren tijdens het slepen** (`venster/herstel.rs`, `bewaar_sessies`; `venster.rs`, `bewaar_breedtes`): zolang ik een rand versleep, bewaart Jera niet bij elke stap van de muis. De verdeling van twee terminals staat bij de tab en niet bij de breedtes; de `notify` bij het loslaten zorgt dat ze dan wel bewaard wordt.
 - **Het rode knopje naspelen** (`venster/teststappen.rs`, stap `sluitvenster`): `performClose:` komt pas na de stap, want macOS vraagt het venster dan meteen iets. De `unsafe` is veilig: het gebeurt op de main thread, en een venster kent `performClose:`.
-- **De herstart van een update naspelen** (`venster/update_regel.rs`, `test_stap`): de stap `herstart` doet alleen iets als er een update klaarstaat. Na de herstart staat er niets meer klaar; anders bleef een proef herstarten.
+- **De herstart van een update naspelen** (`update/regel.rs`, `test_stap`): de stap `herstart` doet alleen iets als er een update klaarstaat. Na de herstart staat er niets meer klaar; anders bleef een proef herstarten.
 
 ## Gevolgen
 
